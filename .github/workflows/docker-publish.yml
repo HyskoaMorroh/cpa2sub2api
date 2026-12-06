@@ -323,6 +323,8 @@ jobs:
             --env "SUB2API_REPO=${SUB2API_REPO}"
             --env "CPA_REPO=${CPA_REPO}"
             --env "CPAMP_REPO=${CPAMP_REPO}"
+            # The smoke test asserts direct Sub2API fields, not runtime route tokens.
+            --env CPA2SUB2API_OFFICIAL_RUNTIME=native
           )
           offline=(
             --network none
