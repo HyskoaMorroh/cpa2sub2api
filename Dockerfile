@@ -34,7 +34,7 @@ COPY --chown=app:app tool.py admin_io.py model_selection.py model_probe.py prici
      native_enum_roles.py admin_route_contract.py \
      native_export.py native_runtime.py native_prepare.py native_calibration.py native_cli.py smart_sync.py \
      native_supported_export.py native_supported_calibration.py \
-     native_supported_sync.py supported_apply.py scheduled_plans.py build_sub2api_release.py compare_native_exports.py \
+     native_supported_sync.py supported_apply.py scheduled_plans.py build_sub2api_release.py compare_native_exports.py priority_policy.py \
      reviewed_dynamic_contracts.json entrypoint.sh ./
 COPY --chown=app:app official_cpa_runtime.py ./
 COPY --from=official-cpa --chown=app:app /CLIProxyAPI/CLIProxyAPI /CLIProxyAPI/CLIProxyAPI

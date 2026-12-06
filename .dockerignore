@@ -34,6 +34,7 @@
 !native_calibration.py
 !native_cli.py
 !smart_sync.py
+!priority_policy.py
 !native_supported_export.py
 !native_supported_calibration.py
 !native_supported_sync.py

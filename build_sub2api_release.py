@@ -1550,21 +1550,37 @@ def _plan_entries(entries, cooldown_seconds, contract, report, concurrency, keep
         report.pop("response_alias_mappings_unverified", None)
     # CPA priority 越大越优先；Sub2API 越小越优先。按「类型」（CPA 的段）各自保序倒置：同一类型里
     # 各上游的先后顺序与 CPA 完全一致，同档仍同档；不同类型互不影响（它们在 Sub2API 里分属不同分组）。
+    # CPA and Sub2API have opposite numeric priority directions:
+    # CPA higher wins, Sub2API lower wins. Group by type + host, preserve the
+    # CPA order, then project the ranks to both numeric systems.
+    import priority_policy
     by_site: dict = {}
     for item in plan:
         site = (item["section"], urllib.parse.urlsplit(item["identity"][1]).hostname or item["identity"][1])
         item["_priority_site"] = site
-        by_site[site] = max(by_site.get(site, item["_cpa_priority"]), item["_cpa_priority"])
-    by_section: dict = {}
-    for (section, _host), priority in by_site.items():
-        by_section.setdefault(section, set()).add(priority)
-    ranks = {section: {value: index for index, value in enumerate(sorted(values, reverse=True),
-                                                                  start=contract.get("priority_minimum", 1))}
-             for section, values in by_section.items()}
+        by_site.setdefault(site, []).append(item)
+    by_section = {}
+    for site, items in by_site.items():
+        priorities = {item["_cpa_priority"] for item in items}
+        if len(priorities) != 1:
+            raise NativeProjectionError(
+                "同类型同上游的 CPA priority 不一致，无法生成 Sub2API 单账号：%s %s"
+                % (site[0], site[1]))
+        by_section.setdefault(site[0], []).append((site, max(priorities)))
+    total_sites = 0
+    for section, rows in by_section.items():
+        rows.sort(key=lambda pair: (-pair[1], pair[0][1]))
+        total_sites += len(rows)
+        for rank, (site, source_priority) in enumerate(rows):
+            for item in by_site[site]:
+                item["account"]["priority"] = priority_policy.sub2api_priority(rank)
+                item["account"]["extra"]["cpa_source_priority"] = source_priority
+    report["priority_policy"] = {"minimum": priority_policy.MINIMUM,
+                                 "step": priority_policy.STEP,
+                                 "sites": total_sites}
     for item in plan:
-        source_priority = item.pop("_cpa_priority")
-        item["account"]["priority"] = ranks[item["section"]][by_site[item.pop("_priority_site")]]
-        item["account"]["extra"]["cpa_source_priority"] = source_priority
+        item.pop("_priority_site", None)
+        item.pop("_cpa_priority", None)
     return plan
 
 
