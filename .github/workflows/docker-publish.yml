@@ -314,6 +314,7 @@ jobs:
             --memory 384m --cpus 0.5 --pids-limit 64
             --cap-drop ALL --security-opt no-new-privileges
             --tmpfs /tmp:rw,nosuid,noexec,size=32m
+            --tmpfs /app/state:rw,nosuid,nodev,size=32m
             --mount "type=bind,source=${ci_root}/config.yaml,target=/config.yaml,readonly"
             --mount "type=bind,source=${ci_root}/settings.json,target=/app/state/settings.json,readonly"
             --mount "type=bind,source=${ci_root}/out,target=/app/out"
