@@ -196,6 +196,10 @@ jobs:
       DOCKERHUB_READY: >-
         ${{ ((vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME) != ''
              && secrets.DOCKERHUB_TOKEN != '') && 'yes' || '' }}
+      # Source repositories are repository variables, not hardcoded in the image.
+      SUB2API_REPO: ${{ vars.SUB2API_REPO }}
+      CPA_REPO: ${{ vars.CPA_REPO }}
+      CPAMP_REPO: ${{ vars.CPAMP_REPO }}
     steps:
       - name: Mask private event emails
         shell: bash
@@ -236,8 +240,8 @@ jobs:
       - name: 检查镜像构建变量
         shell: bash
         run: |
-          if [ -z "${{ vars.PYTHON_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_IMAGE }}" ]; then
-            echo "::error::缺少仓库变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE；本工作流不内置基础镜像，请先在 Settings → Variables 配置。"
+          if [ -z "${{ vars.PYTHON_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_IMAGE }}" ] || [ -z "${{ vars.SUB2API_REPO }}" ] || [ -z "${{ vars.CPA_REPO }}" ] || [ -z "${{ vars.CPAMP_REPO }}" ]; then
+            echo "::error::缺少仓库变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE / SUB2API_REPO / CPA_REPO / CPAMP_REPO；本工作流不内置镜像或源码仓库，请先在 Settings → Variables 配置。"
             exit 1
           fi
 
@@ -313,6 +317,9 @@ jobs:
             --mount "type=bind,source=${ci_root}/config.yaml,target=/config.yaml,readonly"
             --mount "type=bind,source=${ci_root}/settings.json,target=/app/state/settings.json,readonly"
             --mount "type=bind,source=${ci_root}/out,target=/app/out"
+            --env "SUB2API_REPO=${SUB2API_REPO}"
+            --env "CPA_REPO=${CPA_REPO}"
+            --env "CPAMP_REPO=${CPAMP_REPO}"
           )
           offline=(
             --network none
