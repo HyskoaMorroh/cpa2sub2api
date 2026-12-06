@@ -1,0 +1,654 @@
+"""Run a complete, unmodified CPA source behind source-bound Sub2API accounts."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import copy
+import hashlib
+import hmac
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+from relay.config import _atomic_write, _private_dir, _state_lock
+
+
+FORMAT = "cpa2sub2api-official-runtime"
+SCOPE_HEADER = "x-cpa-request-scope"
+SCOPE_TEMPLATE = "{{user_id}}/{{api_key_id}}/{{request_id}}"
+ROOT = Path(__file__).resolve().parent
+HOP_HEADERS = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+                         "te", "trailer", "transfer-encoding", "upgrade"})
+AUTH_HEADERS = frozenset({"authorization", "x-api-key", "x-goog-api-key"})
+
+
+class OfficialRuntimeError(RuntimeError):
+    pass
+
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                      allow_nan=False).encode("utf-8")
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def client_keys(document):
+    access = document.get("access")
+    keys = access.get("api-keys") if isinstance(access, dict) and "api-keys" in access else document.get("api-keys")
+    if not isinstance(keys, list) or any(not isinstance(key, str) or not key.strip() for key in keys):
+        return []
+    return list(keys)
+
+
+def available(document):
+    return os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME", "auto").lower() != "native"
+
+
+def _signing_key(document):
+    keys = client_keys(document)
+    if keys:
+        return keys[0].encode("utf-8")
+    private = []
+    pending = [document]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in {"api-key", "secret-key"} and isinstance(value, str) and value:
+                    private.append(value)
+                elif isinstance(value, (dict, list)):
+                    pending.append(value)
+        elif isinstance(node, list):
+            pending.extend(node)
+    return canonical(private or [document])
+
+
+def settings(document):
+    server = document.get("server") if isinstance(document.get("server"), dict) else {}
+    port = server.get("port", document.get("port", 8317))
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise OfficialRuntimeError("official_cpa_server_port_invalid")
+    tls = server.get("tls", document.get("tls", {}))
+    scheme = "https" if isinstance(tls, dict) and tls.get("enable") is True else "http"
+    return {
+        "base_url": os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL", "http://official-cpa-runtime:8381"),
+        "cpa_base_url": os.environ.get("CPA2SUB2API_OFFICIAL_CPA_BASE_URL", "%s://127.0.0.1:%d" % (scheme, port)),
+    }
+
+
+def state_directory():
+    return Path(os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_STATE", str(ROOT / "state" / "official-cpa-runtime")))
+
+
+def _origin(value):
+    parsed = urlsplit(value)
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None
+            or parsed.password is not None or parsed.query or parsed.fragment or parsed.path.rstrip("/")):
+        raise OfficialRuntimeError("official_runtime_origin_invalid")
+    return value.rstrip("/")
+
+
+def build_plan(document, entries, seconds, contract, report, concurrency, keep_plain, empty, binding=None, *, source_yaml=None):
+    scope_template = contract.get("request_scope_template")
+    if not scope_template:
+        if contract.get("current_heads"):
+            raise OfficialRuntimeError("official_runtime_target_request_scope_unverified")
+        scope_template = SCOPE_TEMPLATE
+    import build_sub2api_release as release
+    from model_fidelity import target_alias_rows
+
+    binding = copy.deepcopy(binding or settings(document))
+    if set(binding) != {"base_url", "cpa_base_url"}:
+        raise OfficialRuntimeError("official_runtime_binding_invalid")
+    binding = {key: _origin(value) for key, value in binding.items()}
+    if source_yaml is None:
+        import yaml
+        source_yaml = yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+    if (not isinstance(source_yaml, str)
+            or release._read_direct_cpa_document("<private-source>", source_text=source_yaml) != document):
+        raise OfficialRuntimeError("official_runtime_source_changed_during_generation")
+    signer = _signing_key(document)
+    source_sha = digest(document)
+    projected = []
+    for entry in entries:
+        item = copy.deepcopy(entry)
+        item["headers"] = {}
+        item["rules"] = []
+        item["proxy_configured"] = False
+        item.pop("v8_fields", None)
+        item.pop("model_metadata_source", None)
+        # Apply Sub2API's public-name policy to actual CPA registrations.
+        # A projection-only bare name has no corresponding CPA route.
+        declared = {id(model) for model in item["models"]}
+        item["models"] = [{key: value for key, value in model.items() if key in {"name", "alias"}}
+                          for model in target_alias_rows(item["models"], item["excluded"], keep_plain)
+                          if id(model) in declared]
+        projected.append(item)
+    plan = release._plan_entries(projected, seconds, contract, report, concurrency, keep_plain, empty)
+    routes = {}
+    for item in plan:
+        identity = list(item["identity"])
+        route_id = digest(identity)[:40]
+        token = hmac.new(signer, canonical([FORMAT, identity]), hashlib.sha256).hexdigest()
+        account = item["account"]
+        mapping = account["credentials"]["model_mapping"]
+        original = copy.deepcopy(account["extra"]["cpa2sub2api_source"])
+        source_entries = [{key: copy.deepcopy(value) for key, value in entry.items() if key not in {"api_key", "headers", "v8_fields"}}
+                          for entry in entries if release._identity(entry["section"], entry["base_url"],
+                          hashlib.sha256(entry["api_key"].encode()).hexdigest()) == item["identity"]]
+        routes[route_id] = {"identity": identity, "token": token, "models": list(mapping), "model_mapping": mapping.copy(),
+                            "disabled": account["extra"]["cpa2sub2api_desired_status"] == "inactive"}
+        account["credentials"].update({"base_url": binding["base_url"] + "/r/" + route_id,
+                                       "api_key": token,
+                                       "header_override_enabled": True,
+                                       "header_overrides": {SCOPE_HEADER: scope_template},
+                                       "temp_unschedulable_enabled": False, "temp_unschedulable_rules": [],
+                                       "custom_error_codes_enabled": False, "custom_error_codes": []})
+        account["extra"]["cpa2sub2api_official_runtime"] = {
+            "format": 1, "source_sha256": source_sha, "route_id": route_id,
+            "source": original, "source_entries": source_entries,
+        }
+        if account["platform"] == contract.get("platforms", {}).get("PlatformOpenAI"):
+            account["extra"].update(openai_passthrough=True, openai_passthrough_model_filter=True)
+        if account["platform"] == contract.get("platforms", {}).get("PlatformAnthropic"):
+            account["extra"]["anthropic_passthrough"] = True
+    bundle = {"format": FORMAT, "version": 1, "source_document": copy.deepcopy(document),
+              "source_sha256": source_sha, "binding": binding, "routes": routes,
+              "source_yaml": source_yaml,
+              "cpa_sources": copy.deepcopy(contract.get("refs", {})),
+              "control_token": hmac.new(signer, canonical([FORMAT, source_sha, "full-cpa"]), hashlib.sha256).hexdigest()}
+    if contract.get("current_heads") and contract.get("header_variable_open"):
+        bundle["scope_variable_open"] = contract["header_variable_open"]
+    bundle["sha256"] = digest(bundle)
+    report.pop("unrepresented_model_flags", None)
+    report.pop("response_alias_mappings_unverified", None)
+    # The native projection was discarded. These counts do not describe the final plan.
+    for key in ("unsupported_platform_headers", "filtered_header_entries", "replaced_case_variant_headers",
+                "headers_beyond_entry_limit", "dropped_variable_headers"):
+        report.pop(key, None)
+    report["official_cpa_runtime"] = {"source_sha256": source_sha, "accounts": len(plan),
+                                       "source_fields": sum(1 for _ in field_paths(document)),
+                                       "full_cpa_path": binding["base_url"] + "/cpa"}
+    return plan, bundle
+
+
+def field_paths(value, prefix=""):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from field_paths(child, prefix + ("." if prefix else "") + str(key))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from field_paths(child, prefix + "[%d]" % index)
+    else:
+        yield prefix
+
+
+def validate_bundle(bundle):
+    required = {"format", "version", "source_document", "source_yaml", "source_sha256", "binding", "routes", "cpa_sources", "control_token", "sha256"}
+    if (not isinstance(bundle, dict) or set(bundle) - {"scope_variable_open"} != required or bundle["format"] != FORMAT
+            or type(bundle["version"]) is not int or bundle["version"] != 1
+            or ("scope_variable_open" in bundle and
+                (not isinstance(bundle["scope_variable_open"], str) or not bundle["scope_variable_open"]))
+            or not isinstance(bundle["source_document"], dict) or not isinstance(bundle["routes"], dict)
+            or digest(bundle["source_document"]) != bundle["source_sha256"]
+            or digest({key: value for key, value in bundle.items() if key != "sha256"}) != bundle["sha256"]):
+        raise OfficialRuntimeError("official_runtime_bundle_binding_invalid")
+    import build_sub2api_release as release
+    if (not isinstance(bundle["source_yaml"], str)
+            or release._read_direct_cpa_document("<private-source>", source_text=bundle["source_yaml"]) != bundle["source_document"]):
+        raise OfficialRuntimeError("official_runtime_source_yaml_invalid")
+    signer = _signing_key(bundle["source_document"])
+    if set(bundle["binding"]) != {"base_url", "cpa_base_url"}:
+        raise OfficialRuntimeError("official_runtime_bundle_credentials_invalid")
+    control = hmac.new(signer, canonical([FORMAT, bundle["source_sha256"], "full-cpa"]), hashlib.sha256).hexdigest()
+    if not isinstance(bundle["control_token"], str) or not hmac.compare_digest(control, bundle["control_token"]):
+        raise OfficialRuntimeError("official_runtime_control_token_invalid")
+    for value in bundle["binding"].values():
+        _origin(value)
+    for route_id, route in bundle["routes"].items():
+        if (not isinstance(route, dict) or set(route) - {"model_mapping"} != {"identity", "token", "models", "disabled"}
+                or not isinstance(route["identity"], list) or len(route["identity"]) != 3
+                or route_id != digest(route["identity"])[:40] or type(route["disabled"]) is not bool
+                or not isinstance(route["models"], list) or any(not isinstance(model, str) for model in route["models"])):
+            raise OfficialRuntimeError("official_runtime_route_invalid")
+        if "model_mapping" in route and (not isinstance(route["model_mapping"], dict)
+                or set(route["model_mapping"]) != set(route["models"])
+                or any(not isinstance(target, str) or not target for target in route["model_mapping"].values())):
+            raise OfficialRuntimeError("official_runtime_route_invalid")
+        expected = hmac.new(signer, canonical([FORMAT, route["identity"]]), hashlib.sha256).hexdigest()
+        if not isinstance(route["token"], str) or not hmac.compare_digest(expected, route["token"]):
+            raise OfficialRuntimeError("official_runtime_route_token_invalid")
+    return bundle
+
+
+def export_bundle(bundle, state_dir=None):
+    import yaml
+
+    validate_bundle(bundle)
+    root = Path(state_dir or state_directory())
+    with _state_lock(root):
+        try:
+            current = load_bundle(root, staged=True)
+            if current == bundle:
+                return {"state_dir": str(root), "source_sha256": bundle["source_sha256"], "generation": bundle["sha256"]}
+        except (OfficialRuntimeError, OSError, ValueError):
+            pass
+        generation = root / "generations" / bundle["sha256"]
+        _private_dir(generation)
+        source_bytes = bundle["source_yaml"].encode("utf-8")
+        _atomic_write(generation / "source.yaml", source_bytes)
+        _atomic_write(generation / "bundle.json", canonical(bundle))
+        if yaml.safe_load((generation / "source.yaml").read_bytes()) != bundle["source_document"]:
+            raise OfficialRuntimeError("official_runtime_source_write_changed_data")
+        _atomic_write(root / "STAGED", (bundle["sha256"] + "\n").encode("ascii"))
+        if not (root / "CURRENT").exists():
+            _atomic_write(root / "source.yaml", source_bytes)
+            _atomic_write(root / "CURRENT", (bundle["sha256"] + "\n").encode("ascii"))
+    return {"state_dir": str(root), "source_sha256": bundle["source_sha256"], "generation": bundle["sha256"]}
+
+
+def load_bundle(state_dir, *, staged=False):
+    root = Path(state_dir)
+    generation = (root / ("STAGED" if staged else "CURRENT")).read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", generation):
+        raise OfficialRuntimeError("official_runtime_generation_invalid")
+    bundle = validate_bundle(json.loads((root / "generations" / generation / "bundle.json").read_text(encoding="utf-8")))
+    if generation != bundle["sha256"]:
+        raise OfficialRuntimeError("official_runtime_generation_binding_invalid")
+    return bundle
+
+
+def activate_bundle(bundle, state_dir=None):
+    import yaml
+
+    validate_bundle(bundle)
+    root = Path(state_dir or state_directory())
+    with _state_lock(root):
+        if load_bundle(root, staged=True) != bundle:
+            raise OfficialRuntimeError("official_runtime_staged_generation_changed")
+        source_path = root / "generations" / bundle["sha256"] / "source.yaml"
+        source_bytes = source_path.read_bytes()
+        if digest(yaml.safe_load(source_bytes)) != bundle["source_sha256"]:
+            raise OfficialRuntimeError("official_runtime_staged_source_changed")
+        _atomic_write(root / "source.yaml", source_bytes)
+        _atomic_write(root / "CURRENT", (bundle["sha256"] + "\n").encode("ascii"))
+    return {"generation": bundle["sha256"], "source_sha256": bundle["source_sha256"]}
+
+
+def _token(headers):
+    authorization = headers.get("Authorization", "")
+    if authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    return headers.get("x-api-key") or headers.get("x-goog-api-key") or ""
+
+
+def _headers(headers, *, request=False, preserve_auth=False, preserve_scope=False):
+    blocked = set(HOP_HEADERS)
+    blocked.update(part.strip().lower() for part in headers.get("Connection", "").split(",") if part.strip())
+    if request:
+        if not preserve_auth:
+            blocked.update(AUTH_HEADERS)
+        blocked.update({"host", "content-length"})
+        if not preserve_scope:
+            blocked.add(SCOPE_HEADER)
+    return [(key, value) for key, value in headers.items() if key.lower() not in blocked]
+
+
+def _path(path):
+    decoded = unquote(path)
+    if (any(part in {".", ".."} for part in decoded.split("/")) or "\\" in decoded
+            or not any(decoded == root or decoded.startswith(root + "/") for root in
+                       ("/v1/models", "/v1/responses", "/v1/messages", "/v1/chat/completions", "/v1beta/models"))):
+        raise OfficialRuntimeError("official_runtime_path_invalid")
+    return path
+
+
+def _registered_model(route, model):
+    if not isinstance(model, str) or model.startswith(("__cpa", "cpa-disabled-placeholder")):
+        raise ValueError("source_model_unavailable")
+    mapping = route.get("model_mapping", {})
+    if model in route["models"]:
+        if mapping.get(model, model) != model and model in mapping.values():
+            raise ValueError("source_model_ambiguous")
+        return model
+    # Some Sub2API protocols apply the target before forwarding. CPA itself
+    # accepts the registered public name and handles the final upstream call.
+    matches = [public for public, wire in mapping.items() if wire == model]
+    if len(matches) == 1:
+        return matches[0]
+    raise ValueError("source_model_ambiguous" if matches else "source_model_unavailable")
+
+
+class OfficialRuntime:
+    def __init__(self, state_dir, source_config=None, consumer_binary=None, consumer_workdir=None):
+        self.state_dir = Path(state_dir)
+        self.source_config = Path(source_config) if source_config else None
+        self.client = None
+        self.errors = {}
+        self.pending = {}
+        self.consumer_binary = Path(consumer_binary).resolve() if consumer_binary else None
+        self.consumer_workdir = Path(consumer_workdir).resolve() if consumer_workdir else None
+        self.consumer = None
+        self.consumer_proof = None
+        self.consumer_generation = None
+        self.consumer_home = None
+        self.consumer_run = None
+        self.activate_lock = asyncio.Lock()
+        self.active = 0
+
+    def bound_bundle(self):
+        import build_sub2api_release as release
+
+        bundle = load_bundle(self.state_dir)
+        try:
+            source_path = self.source_config or self.state_dir / "generations" / bundle["sha256"] / "source.yaml"
+            source = release._read_direct_cpa_document(str(source_path))
+        except release.LocalFileError:
+            raise OfficialRuntimeError("official_cpa_source_invalid") from None
+        if digest(source) != bundle["source_sha256"]:
+            raise OfficialRuntimeError("official_cpa_source_binding_mismatch")
+        return bundle
+
+    async def start(self, _app):
+        import aiohttp
+
+        self.client = aiohttp.ClientSession(trust_env=False, auto_decompress=False,
+            cookie_jar=aiohttp.DummyCookieJar(), timeout=aiohttp.ClientTimeout(total=None),
+            skip_auto_headers={"User-Agent", "Content-Type"})
+
+    async def close(self, _app):
+        if self.client is not None:
+            await self.client.close()
+        await self._stop_consumer()
+
+    async def _stop_consumer(self):
+        if self.consumer is not None:
+            if self.consumer.returncode is None:
+                self.consumer.terminate()
+                try:
+                    await asyncio.wait_for(self.consumer.wait(), timeout=10)
+                except asyncio.TimeoutError:
+                    self.consumer.kill()
+                    await self.consumer.wait()
+            self.consumer = None
+        self.consumer_generation = None
+        self.consumer_proof = None
+        if self.consumer_run is not None:
+            self.consumer_run.unlink(missing_ok=True)
+            self.consumer_run = None
+
+    async def _ensure_consumer(self, bundle):
+        if self.consumer_binary is None:
+            return
+        async with self.activate_lock:
+            if (self.consumer_generation == bundle["sha256"] and self.consumer is not None
+                    and self.consumer.returncode is None):
+                return
+            while self.active:
+                await asyncio.sleep(0.05)
+            await self._stop_consumer()
+            response = await asyncio.to_thread(subprocess.run, [str(self.consumer_binary), "-h"],
+                                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+            output = response.stdout.decode("utf-8", errors="replace")
+            version = re.search(r"CLIProxyAPI Version:\s*([^,\s]+).*?Commit:\s*([^,\s]+)", output)
+            if version is None:
+                raise OfficialRuntimeError("official_cpa_binary_version_unverified")
+            expected = bundle["cpa_sources"].get("router-for-me/CLIProxyAPI", "")
+            if re.fullmatch(r"[0-9a-f]{40}", expected) and (not re.fullmatch(r"[0-9a-f]{7,40}", version[2]) or not expected.startswith(version[2])):
+                raise OfficialRuntimeError("official_cpa_binary_commit_mismatch")
+            if re.fullmatch(r"v\d+\.\d+\.\d+", expected) and version[1].lstrip("v") != expected.lstrip("v"):
+                raise OfficialRuntimeError("official_cpa_binary_version_mismatch")
+            generation = self.state_dir / "generations" / bundle["sha256"]
+            workdir = self.consumer_workdir or self.consumer_binary.parent
+            descriptor, config_name = tempfile.mkstemp(prefix=".cpa2sub2api-" + bundle["sha256"][:16] + "-", suffix=".yaml", dir=workdir)
+            os.close(descriptor)
+            self.consumer_run = Path(config_name)
+            import yaml
+            source_path = self.consumer_run
+            source_bytes = bundle["source_yaml"].encode("utf-8")
+            _atomic_write(source_path, source_bytes)
+            if digest(yaml.safe_load(source_path.read_bytes())) != bundle["source_sha256"]:
+                raise OfficialRuntimeError("official_cpa_execution_copy_mismatch")
+            self.consumer_home = self.state_dir / "consumer-home"
+            _private_dir(self.consumer_home)
+            env = dict(os.environ)
+            env["HOME"] = str(self.consumer_home)
+            if os.name == "nt":
+                env["USERPROFILE"] = str(self.consumer_home)
+            self.consumer = await asyncio.create_subprocess_exec(str(self.consumer_binary), "-config", str(source_path),
+                cwd=str(workdir), env=env,
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+            required = {model for route in bundle["routes"].values() if not route["disabled"] for model in route["models"]}
+            deadline = time.monotonic() + 30
+            keys = client_keys(bundle["source_document"])
+            auth = {"Authorization": "Bearer " + keys[0]} if keys else {}
+            while time.monotonic() < deadline and self.consumer.returncode is None:
+                try:
+                    import aiohttp
+                    async with self.client.get(bundle["binding"]["cpa_base_url"] + "/v1/models",
+                        headers=auth,
+                        allow_redirects=False, timeout=aiohttp.ClientTimeout(total=3)) as listing:
+                        value = await listing.json()
+                        names = {model.get("id") for model in value.get("data", []) if isinstance(model, dict)}
+                        if listing.status == 200 and required <= names:
+                            self.consumer_generation = bundle["sha256"]
+                            self.consumer_proof = {"version": version[1], "commit": version[2],
+                                "binary_sha256": hashlib.sha256(self.consumer_binary.read_bytes()).hexdigest(),
+                                "source_sha256": bundle["source_sha256"], "execution_copy_sha256": hashlib.sha256(source_bytes).hexdigest()}
+                            return
+                except Exception:
+                    pass
+                await asyncio.sleep(0.1)
+            await self._stop_consumer()
+            raise OfficialRuntimeError("official_cpa_model_registry_not_ready")
+
+    async def health(self, _request):
+        from aiohttp import web
+
+        try:
+            bundle = self.bound_bundle()
+            await self._ensure_consumer(bundle)
+        except (OfficialRuntimeError, OSError, ValueError):
+            return web.json_response({"status": "unavailable", "error": "source_binding_invalid"}, status=503)
+        return web.json_response({"status": "ready", "source_sha256": bundle["source_sha256"],
+                                  "generation": bundle["sha256"], "official_cpa": True,
+                                  "consumer": self.consumer_proof, "external_consumer": self.consumer_binary is None})
+
+    async def forward(self, request):
+        from aiohttp import web
+        from yarl import URL
+
+        leased = False
+        try:
+            bundle = self.bound_bundle()
+            await self._ensure_consumer(bundle)
+            self.active += 1
+            leased = True
+            raw = request.rel_url.raw_path
+            token = _token(request.headers)
+            full = raw.startswith("/cpa/")
+            route = None
+            if full:
+                path = raw[4:]
+                if not any(hmac.compare_digest(token, key) for key in client_keys(bundle["source_document"]) + [bundle["control_token"]]):
+                    return web.json_response({"error": "authentication_required"}, status=401)
+            else:
+                match = re.fullmatch(r"/r/([0-9a-f]{40})(/.*)", raw)
+                if not match:
+                    raise OfficialRuntimeError("official_runtime_route_invalid")
+                route = bundle["routes"].get(match[1])
+                path = match[2]
+                if route is None or not hmac.compare_digest(token, route["token"]):
+                    try:
+                        staged = load_bundle(self.state_dir, staged=True)["routes"].get(match[1])
+                        if staged is not None and hmac.compare_digest(token, staged["token"]):
+                            return web.json_response({"error": "source_generation_pending_activation"}, status=503)
+                    except (OfficialRuntimeError, OSError, ValueError):
+                        pass
+                    return web.json_response({"error": "authentication_required"}, status=401)
+                if route["disabled"]:
+                    return web.json_response({"error": "source_account_inactive"}, status=403)
+            path = _path(path)
+            if path == "/v1/models" and route is not None:
+                return web.json_response({"object": "list", "data": [
+                    {"id": model, "object": "model", "owned_by": "cpa"} for model in route["models"]]})
+            body = await request.read()
+            websocket = request.headers.get("Upgrade", "").lower() == "websocket"
+            if route is not None and not websocket:
+                if path.startswith("/v1beta/models/"):
+                    resource, separator, operation = path[len("/v1beta/models/"):].rpartition(":")
+                    model = unquote(resource if separator else operation)
+                else:
+                    value = json.loads(body) if body else {}
+                    model = value.get("model") if isinstance(value, dict) else None
+                try:
+                    registered = _registered_model(route, model)
+                except ValueError as error:
+                    return web.json_response({"error": str(error)}, status=400)
+                if registered != model:
+                    if path.startswith("/v1beta/models/"):
+                        path = "/v1beta/models/" + quote(registered, safe="") + (separator + operation if separator else "")
+                    else:
+                        value["model"] = registered
+                        body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            query = "&".join(part for part in request.rel_url.raw_query_string.split("&")
+                             if unquote(part.split("=", 1)[0]).lower() not in {"key", "api_key", "api-key"})
+            target = URL(bundle["binding"]["cpa_base_url"] + path + ("?" + query if query else ""), encoded=True)
+            keys = client_keys(bundle["source_document"])
+            original_auth = full and token in keys
+            headers = _headers(request.headers, request=True, preserve_auth=original_auth, preserve_scope=full)
+            if keys and not original_auth:
+                headers.append(("Authorization", "Bearer " + keys[0]))
+            if websocket:
+                return await self._websocket(request, target, headers, route)
+            scope = request.headers.get(SCOPE_HEADER, "") if route is not None else ""
+            scope_key = scope if scope and bundle.get("scope_variable_open", "{{") not in scope else None
+            now = time.monotonic()
+            self.errors = {key: value for key, value in self.errors.items() if value[0] > now}
+            if scope_key in self.pending:
+                await self.pending[scope_key].wait()
+            if scope_key in self.errors:
+                _, status, response_headers, response_body = self.errors[scope_key]
+                return web.Response(status=status, headers=response_headers, body=response_body)
+            if scope_key is not None:
+                self.pending[scope_key] = asyncio.Event()
+            try:
+                async with self.client.request(request.method, target, data=body, headers=headers, allow_redirects=False) as response:
+                    response_headers = _headers(response.headers)
+                    if response.status >= 400:
+                        response_body = await response.read()
+                        if scope_key is not None:
+                            self.errors[scope_key] = (time.monotonic() + 3600, response.status, response_headers, response_body)
+                        return web.Response(status=response.status, headers=response_headers, body=response_body)
+                    result = web.StreamResponse(status=response.status, headers=response_headers)
+                    await result.prepare(request)
+                    async for chunk in response.content.iter_any():
+                        await result.write(chunk)
+                    await result.write_eof()
+                    return result
+            finally:
+                event = self.pending.pop(scope_key, None)
+                if event is not None:
+                    event.set()
+        except (OfficialRuntimeError, OSError, ValueError):
+            return web.json_response({"error": "official_cpa_runtime_source_or_request_invalid"}, status=503)
+        finally:
+            if leased:
+                self.active -= 1
+
+    async def _websocket(self, request, target, headers, route):
+        import aiohttp
+        from aiohttp import web
+
+        blocked = {"sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions", "sec-websocket-protocol"}
+        headers = [(key, value) for key, value in headers if key.lower() not in blocked]
+        protocols = tuple(value.strip() for value in request.headers.get("Sec-WebSocket-Protocol", "").split(",") if value.strip())
+        async with self.client.ws_connect(target, headers=headers, protocols=protocols, autoping=False, max_msg_size=0) as upstream:
+            downstream = web.WebSocketResponse(protocols=(upstream.protocol,) if upstream.protocol else (), autoping=False, max_msg_size=0)
+            await downstream.prepare(request)
+
+            async def pump(source, destination):
+                async for message in source:
+                    if message.type == aiohttp.WSMsgType.TEXT:
+                        if source is downstream and route is not None:
+                            try:
+                                value = json.loads(message.data)
+                            except ValueError:
+                                value = None
+                            if isinstance(value, dict) and "model" in value:
+                                try:
+                                    registered = _registered_model(route, value["model"])
+                                except ValueError as error:
+                                    reason = str(error).encode("ascii")
+                                    await destination.close(code=1008, message=reason)
+                                    await source.close(code=1008, message=reason)
+                                    break
+                                if registered != value["model"]:
+                                    value["model"] = registered
+                                    await destination.send_str(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+                                    continue
+                        await destination.send_str(message.data)
+                    elif message.type == aiohttp.WSMsgType.BINARY:
+                        await destination.send_bytes(message.data)
+                    elif message.type == aiohttp.WSMsgType.PING:
+                        await destination.ping(message.data)
+                    elif message.type == aiohttp.WSMsgType.PONG:
+                        await destination.pong(message.data)
+                    elif message.type == aiohttp.WSMsgType.ERROR:
+                        break
+                await destination.close(code=source.close_code or 1000)
+
+            tasks = [asyncio.create_task(pump(downstream, upstream)), asyncio.create_task(pump(upstream, downstream))]
+            try:
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            return downstream
+
+
+def create_app(runtime):
+    from aiohttp import web
+
+    app = web.Application(client_max_size=0)
+    app.on_startup.append(runtime.start)
+    app.on_cleanup.append(runtime.close)
+    app.router.add_get("/health", runtime.health)
+    app.router.add_route("*", "/{path:.*}", runtime.forward)
+    return app
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="使用官方 CPA 完整源配置执行请求，按来源绑定 Sub2API 账号。")
+    parser.add_argument("--state-dir", default=str(state_directory()))
+    parser.add_argument("--source-config", default="", help="复用既有官方 CPA 时填写其实际挂载的配置；默认使用私有 source.yaml。")
+    parser.add_argument("--listen", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8381)
+    parser.add_argument("--consumer-binary", default=os.environ.get("CPA2SUB2API_OFFICIAL_CPA_BINARY", ""),
+                        help="官方 CPA 二进制路径；填写后由本项目启动并排空更新完整源执行副本。")
+    parser.add_argument("--consumer-workdir", default="", help="官方 CPA 的工作目录，保留源配置相对资源路径。")
+    parser.add_argument("--activate-staged", action="store_true", help="目标同步完成后激活已暂存的完整源批次。")
+    options = parser.parse_args(argv)
+    if options.activate_staged:
+        result = activate_bundle(load_bundle(options.state_dir, staged=True), options.state_dir)
+        print(json.dumps(result))
+        return 0
+    from aiohttp import web
+
+    runtime = OfficialRuntime(options.state_dir, options.source_config or None,
+                              options.consumer_binary or None, options.consumer_workdir or None)
+    web.run_app(create_app(runtime), host=options.listen, port=options.port, access_log=None, print=None)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,461 @@
+# 多架构镜像构建与发布。
+#
+# 触发：推 master / main、推 tag（v*）、PR、手动。
+# 目标：PR 只构建、不推送。其余触发方式下 GHCR 始终发；Docker Hub 仅当
+#       DOCKERHUB_USERNAME 与 DOCKERHUB_TOKEN 两个都已设置时才发。
+#
+# ── 零硬编码 ────────────────────────────────────────────────────────
+# 镜像名、仓库地址、owner 全部来自 GitHub 上下文或仓库变量，fork 后无需改动：
+#   GHCR       ghcr.io/${{ github.repository }}                    自动
+#   Docker Hub ${{ vars.DOCKERHUB_USERNAME }}/${{ vars.DOCKERHUB_IMAGE }}
+#
+# ── 首次使用需要配置（在仓库 Settings 里） ─────────────────────────
+#
+#   GHCR：什么都不用配。GITHUB_TOKEN 自带 packages:write 权限。
+#
+#   Docker Hub（可选，不配就只发 GHCR，那一步会被跳过而不是失败）：
+#     Settings → Secrets and variables → Actions
+#
+#       Variables 标签 → New repository variable
+#         DOCKERHUB_USERNAME  Docker Hub 用户名。**必填**，它和下面的
+#                             DOCKERHUB_TOKEN 一起决定「要不要发 Docker Hub」：
+#                             两个都有才发，缺任何一个都安静跳过、不报错。
+#                             放进 Secrets 也能用（本工作流两处都读），
+#                             但**推荐 Variables**：放 Secrets 会让它在日志里
+#                             被打成 ***，镜像名跟着显示成 ***/xxx，
+#                             出问题时看不出到底推到哪个命名空间去了
+#         DOCKERHUB_IMAGE     镜像名，可选。留空 = 用 GitHub 仓库名
+#                             （即 cpa2sub2api）
+#
+#       Secrets 标签 → New repository secret
+#         DOCKERHUB_TOKEN     hub.docker.com/settings/security 生成的
+#                             Access Token。**不要填登录密码** —— token
+#                             可单独吊销、可限定权限（Read & Write 即够），
+#                             密码泄露等于整个 Docker Hub 账号失守
+#
+#   为什么 USERNAME 放 Variables 而 TOKEN 放 Secrets：Variables 在日志里是
+#   明文（用户名本来就公开，明文便于排查），Secrets 会被 Actions 自动打码。
+#   把 token 放进 Variables 等于把它印在每一次构建日志里。
+
+name: build
+
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: 'false'
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "构建目标平台（逗号分隔）"
+        required: false
+        default: "linux/amd64,linux/arm64"
+      legacy_regressions:
+        description: "顺带跑旧流程回归集（仅供参考，不阻断构建）"
+        type: boolean
+        required: false
+        default: false
+
+# 同一分支的新推送取消旧的构建 —— 多架构构建很贵，别让队列堆积
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── 先测再构建。测试失败就不该产出镜像 ────────────────────────────
+  test:
+    # Keep Python 3.9 on a runner with official tool-cache builds.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.9 是下限：代码只用到 dict 有序、f-string、类型注解，
+        # 没用 match/结构化模式。3.9 能跑说明兼容面够宽。
+        python: ["3.9", "3.12", "3.13"]
+    steps:
+      - name: Mask private event emails
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          emails = set()
+          pending = [event]
+          while pending:
+              value = pending.pop()
+              if isinstance(value, dict):
+                  for key, item in value.items():
+                      if key.lower() == "email" and isinstance(item, str) and item.strip():
+                          emails.add(item)
+                      elif isinstance(item, (dict, list)):
+                          pending.append(item)
+              elif isinstance(value, list):
+                  pending.extend(value)
+          for email in sorted(emails):
+              escaped = email.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print("::add-mask::" + escaped)
+          PY
+      - uses: actions/checkout@v4
+
+      - name: 隔离每个 Python 测试任务的运行状态
+        shell: bash
+        env:
+          CI_PYTHON_VERSION: ${{ matrix.python }}
+        run: |
+          printf 'SETTINGS_PATH=%s/ci-settings-%s.json\n' "$RUNNER_TEMP" "$CI_PYTHON_VERSION" >> "$GITHUB_ENV"
+          printf 'REQUEST_RELAY_STATE_DIR=%s/ci-relay-%s\n' "$RUNNER_TEMP" "$CI_PYTHON_VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: 装依赖
+        run: |
+          pip install -r requirements.txt
+          # Test-only local TLS certificates; not part of the runtime image.
+          pip install "cryptography; python_version >= '3.10'"
+
+      - name: 语法编译（先于测试 —— 编译不过就没必要跑）
+        run: |
+          python -m compileall -q tool.py model_selection.py model_probe.py probe_policy.py probe_web.py request_relay.py relay \
+            converter.py model_fidelity.py provider_policy.py dynamic_source_contract.py source_compatibility.py \
+            native_export.py native_runtime.py native_prepare.py native_calibration.py native_cli.py smart_sync.py \
+            new_remap_priority.py pricing.py extract.py run.py 一键导入.py build_sub2api_release.py e2e scripts/ci tests
+
+      - name: 代码规范（只拦语法错误与未定义名称）
+        run: |
+          pip install flake8
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: 推荐流程回归（不联网，干净检出即可通过）
+        # 生成与同步、菜单接线、容器入口、镜像打包、本机验证的配置隔离五组测试，全部用合成数据。
+        # 这是产出镜像前的门禁：任何一项失败都不构建。
+        working-directory: tests
+        run: |
+          python -m unittest test_build_sub2api_release_direct test_scheduled_plan_cleanup test_recommended_flow_wiring \
+            test_entrypoint_stdin test_runtime_packaging test_e2e_isolation
+
+      - name: V8 转换与官方 CPA 执行层回归
+        run: |
+          if [ "${{ matrix.python }}" != "3.9" ]; then python -c "import aiohttp"; fi
+          python -m unittest tests.test_direct_v8_fidelity tests.test_official_cpa_runtime
+
+      - name: 旧流程回归集（手动触发时才跑，仅供参考）
+        # 这一组要读 .upstream_cache 里事先联网准备好的已审查源码缓存。缓存不进版本库，
+        # 干净检出里没有，所以它只能在准备过缓存的开发机上通过：
+        #     python tests/run_local_regressions.py
+        # 在这里保留为手动触发、不阻断的参考项。
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_regressions
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          python tests/run_local_regressions.py
+
+  # ── 构建多架构镜像 ────────────────────────────────────────────────
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write        # 推 GHCR 需要
+
+    # Docker Hub 的三个输入在这里统一算好，后面的步骤只看这三个 env。
+    #
+    # 为什么不能在 steps 的 if: 里直接写 secrets.DOCKERHUB_TOKEN != ''：
+    # `secrets` 上下文在 steps.if 里**不可用**。官方 Context availability 表
+    # 给 jobs.<job_id>.steps.if 列的是
+    #     github, needs, strategy, matrix, job, runner, env, vars, steps, inputs
+    # 没有 secrets。写了不报错，只是恒为空 —— 那一步会永远被跳过，
+    # 「配好了却不发布」还没有任何提示，比直接失败更难查。
+    # jobs.<job_id>.env 那一行**允许** secrets，所以在这里算。
+    #
+    # 用户名同时接受 Variables 与 Secrets 两种放法（vars 优先）。
+    #
+    # 注意 DOCKERHUB_READY 里必须把表达式重算一遍，不能引用上面的
+    # DOCKERHUB_USER —— jobs.<job_id>.env 允许的上下文里**没有 env**，
+    # 同一个 env 块内互相引用取不到值。
+    env:
+      DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_REPO: ${{ vars.DOCKERHUB_IMAGE || github.event.repository.name }}
+      DOCKERHUB_READY: >-
+        ${{ ((vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME) != ''
+             && secrets.DOCKERHUB_TOKEN != '') && 'yes' || '' }}
+    steps:
+      - name: Mask private event emails
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          emails = set()
+          pending = [event]
+          while pending:
+              value = pending.pop()
+              if isinstance(value, dict):
+                  for key, item in value.items():
+                      if key.lower() == "email" and isinstance(item, str) and item.strip():
+                          emails.add(item)
+                      elif isinstance(item, (dict, list)):
+                          pending.append(item)
+              elif isinstance(value, list):
+                  pending.extend(value)
+          for email in sorted(emails):
+              escaped = email.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print("::add-mask::" + escaped)
+          PY
+      - uses: actions/checkout@v4
+
+      # QEMU 让 x86 runner 能构建 arm64 镜像
+      - name: 装 QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: 装 buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: provenance-add-gha=false
+
+      - name: 构建本机一次性转换测试镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: runtime
+          platforms: ${{ vars.BUILD_PLATFORM || 'linux/amd64' }}
+          build-args: |
+            PYTHON_IMAGE=${{ vars.PYTHON_IMAGE }}
+            OFFICIAL_CPA_IMAGE=${{ vars.OFFICIAL_CPA_IMAGE }}
+          load: true
+          push: false
+          tags: cpa2sub2api-ci:${{ github.sha }}
+          cache-from: type=gha,scope=cpa-local-ci
+          cache-to: type=gha,scope=cpa-local-ci,mode=max
+
+      - name: 镜像冒烟：推荐流程生成（联网核对线上契约）、参数透传、帮助
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_image="cpa2sub2api-ci:${GITHUB_SHA}"
+          ci_name="cpa2sub2api-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ci_root="$(mktemp -d "${RUNNER_TEMP}/local-image-smoke.XXXXXX")"
+          trap 'docker rm -f "${ci_name}-release" "${ci_name}-python" "${ci_name}-sync" "${ci_name}-help" >/dev/null 2>&1 || true; rm -rf "$ci_root"' EXIT
+          mkdir -p "$ci_root/out" "$ci_root/hooks"
+          chmod 0777 "$ci_root/out"
+          chmod 0755 "$ci_root/hooks"
+          python3 - "$ci_root" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          source = {"codex-api-key": [{
+              "api-key": "synthetic-invalid-ci-key",
+              "base-url": "https://example.invalid/v1",
+              "models": [{"name": "gpt-synthetic-upstream", "alias": "synthetic-client-model"}],
+          }]}
+          (root / "config.yaml").write_text(json.dumps(source), encoding="utf-8")
+          (root / "settings.json").write_text("{}", encoding="utf-8")
+          PY
+          # sitecustomize records every socket attempt of the commands that must stay offline.
+          cat > "$ci_root/hooks/sitecustomize.py" <<'PY'
+          import atexit
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          attempts = []
+
+          def reject_socket(event, args):
+              if event.startswith("socket."):
+                  attempts.append(event)
+                  raise RuntimeError("CI socket access forbidden: " + event)
+
+          def report():
+              Path(os.environ["CI_SOCKET_AUDIT_PATH"]).write_text(
+                  json.dumps({"socket_attempts": attempts}), encoding="utf-8")
+
+          sys.addaudithook(reject_socket)
+          atexit.register(report)
+          PY
+          chmod 0644 "$ci_root/config.yaml" "$ci_root/settings.json" "$ci_root/hooks/sitecustomize.py"
+          hardened=(
+            --rm --pull=never --read-only
+            --memory 384m --cpus 0.5 --pids-limit 64
+            --cap-drop ALL --security-opt no-new-privileges
+            --tmpfs /tmp:rw,nosuid,noexec,size=32m
+            --mount "type=bind,source=${ci_root}/config.yaml,target=/config.yaml,readonly"
+            --mount "type=bind,source=${ci_root}/settings.json,target=/app/state/settings.json,readonly"
+            --mount "type=bind,source=${ci_root}/out,target=/app/out"
+          )
+          offline=(
+            --network none
+            --mount "type=bind,source=${ci_root}/hooks,target=/ci-hooks,readonly"
+            --env PYTHONPATH=/ci-hooks
+          )
+          # 1) 推荐流程：release 子命令。字段名每次到 CPA 与 Sub2API 两个官方仓库的线上源码里核对，
+          #    所以这一项联网；它同时验证“上游发了新版之后仍然能生成”。合成配置里的上游地址是
+          #    example.invalid，不联系任何上游站点。根文件系统只读：缓存写不进去也必须能生成。
+          for attempt in 1 2 3; do
+            if timeout 180s docker run "${hardened[@]}" \
+                --name "${ci_name}-release" "$ci_image" \
+                release --direct --config /config.yaml \
+                --output /app/out/generated-release.json \
+                --sanitized-output /app/out/generated-release.sanitized.json > "$ci_root/release-summary.json"; then
+              break
+            fi
+            docker rm -f "${ci_name}-release" >/dev/null 2>&1 || true
+            if [ "$attempt" = 3 ]; then
+              echo "release smoke failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep 20
+          done
+          # 2) 其余三项不需要网络：断网，并记录每一次套接字访问。
+          timeout 60s docker run "${hardened[@]}" "${offline[@]}" \
+            --name "${ci_name}-python" \
+            --env CI_SOCKET_AUDIT_PATH=/app/out/socket-audit-python.json "$ci_image" \
+            python -c 'import sys; assert sys.argv == ["-c", "argument with spaces", "--literal-flag"]; print("Explicit Python argv preserved")' \
+            "argument with spaces" --literal-flag
+          timeout 60s docker run "${hardened[@]}" "${offline[@]}" \
+            --name "${ci_name}-sync" \
+            --env CI_SOCKET_AUDIT_PATH=/app/out/socket-audit-sync.json "$ci_image" \
+            sync --help > "$ci_root/sync-help.txt"
+          timeout 60s docker run "${hardened[@]}" "${offline[@]}" \
+            --name "${ci_name}-help" \
+            --env CI_SOCKET_AUDIT_PATH=/app/out/socket-audit-help.json "$ci_image" \
+            release --help > "$ci_root/release-help.txt"
+          python3 - "$ci_root" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          output = root / "out"
+          summary = json.loads((root / "release-summary.json").read_text(encoding="utf-8").strip().splitlines()[-1])
+          assert summary["mode"] == "direct" and summary["accounts"] == 1, summary
+          assert summary["contract"]["online"] is True, summary
+          heads = summary["contract"]["current_heads"]
+          assert set(heads) == {"cpamp-hq/cpamp", "router-for-me/CLIProxyAPI", "Wei-Shaw/sub2api"}, heads
+          assert all(len(sha) == 40 and set(sha) <= set("0123456789abcdef") for sha in heads.values()), heads
+          assert summary["contract"]["cached_sources"] == summary["contract"]["reused_recent"] == 0
+          assert summary["contract"]["sub2api"] and summary["contract"]["cpa"], summary
+          payload = json.loads((output / "generated-release.json").read_text(encoding="utf-8"))
+          assert payload["type"] == "sub2api-data", payload["type"]
+          assert len(payload["accounts"]) == 1
+          account = payload["accounts"][0]
+          assert (account["platform"], account["type"]) == ("openai", "apikey"), account
+          credentials = account["credentials"]
+          assert credentials["api_key"] == "synthetic-invalid-ci-key"
+          assert credentials["base_url"] == "https://example.invalid/v1"
+          assert credentials["model_mapping"] == {"synthetic-client-model": "gpt-synthetic-upstream"}
+          # 上游报错只做限时冷却，不触发“自定义错误码”的永久停用。
+          assert credentials["custom_error_codes_enabled"] is False, credentials
+          assert credentials["temp_unschedulable_enabled"] is True and credentials["temp_unschedulable_rules"], credentials
+          sanitized = (output / "generated-release.sanitized.json").read_text(encoding="utf-8")
+          assert "synthetic-invalid-ci-key" not in sanitized
+          for command in ("python", "sync", "help"):
+              audit = json.loads((output / ("socket-audit-" + command + ".json")).read_text(encoding="utf-8"))
+              assert audit == {"socket_attempts": []}, (command, audit)
+          help_text = (root / "sync-help.txt").read_text(encoding="utf-8")
+          assert "tool.py sync" in help_text
+          assert all(flag in help_text for flag in ("--config", "--output-dir", "--preview", "--yes"))
+          release_help = (root / "release-help.txt").read_text(encoding="utf-8")
+          assert all(flag in release_help for flag in ("--direct", "--sync-preview", "--sync", "--offline", "--admin-key-file"))
+          print("Image smoke passed: 1 synthetic account generated against sub2api %s / CLIProxyAPI %s; "
+                "offline commands made no socket attempts." % (summary["contract"]["sub2api"], summary["contract"]["cpa"]))
+          PY
+
+      - name: 登录 GHCR
+        # PR 不推镜像（fork 的 PR 拿不到写权限，推了也会失败）
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 登录 Docker Hub
+        # 两个都要有才登录。缺任何一个都安静跳过，GHCR 照常发 ——
+        # 「先设用户名、稍后再加 token」这个正常的操作顺序
+        # 不该让每次构建都红。
+        if: >-
+          github.event_name != 'pull_request' &&
+          env.DOCKERHUB_READY == 'yes'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 算镜像名与标签
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ghcr.io/${{ github.repository }}
+            ${{ env.DOCKERHUB_READY == 'yes' &&
+                format('{0}/{1}', env.DOCKERHUB_USER, env.DOCKERHUB_REPO) || '' }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=long
+
+      - name: 构建并推送
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          # 默认双架构。手动触发时可覆盖（比如只发 amd64 省时间）。
+          platforms: ${{ inputs.platforms || vars.BUILD_PLATFORMS || 'linux/amd64,linux/arm64' }}
+          build-args: |
+            PYTHON_IMAGE=${{ vars.PYTHON_IMAGE }}
+            OFFICIAL_CPA_IMAGE=${{ vars.OFFICIAL_CPA_IMAGE }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # 构建缓存：多架构构建很贵，缓存能显著缩短后续构建
+          cache-from: |
+            type=gha
+            type=gha,scope=cpa-local-ci
+          cache-to: type=gha,mode=max
+
+      - name: 构建摘要
+        if: github.event_name != 'pull_request'
+        run: |
+          {
+            echo "## 镜像构建结果"
+            echo ""
+            echo "**标签**"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+            echo ""
+            echo "**平台**：${{ inputs.platforms || 'linux/amd64,linux/arm64' }}"
+            echo ""
+            if [ "${{ env.DOCKERHUB_READY }}" = "yes" ]; then
+              echo "**推送到**：GHCR 与 Docker Hub"
+            else
+              echo "**推送到**：GHCR（没有发 Docker Hub：DOCKERHUB_USERNAME 与 DOCKERHUB_TOKEN 要两个都设置）"
+            fi
+            echo ""
+            echo "**拉取**（本次实际推送的每一个标签）"
+            echo '```bash'
+            printf '%s\n' "${{ steps.meta.outputs.tags }}" | while IFS= read -r tag; do
+              if [ -n "$tag" ]; then printf 'docker pull %s\n' "$tag"; fi
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,24 @@
+# ====================================
+# Python 依赖包
+# ====================================
+PyYAML>=6.0.1
+# Optional request relay; direct CLI/compiler remain usable on Python 3.9.
+# Relay runtime requires Python >=3.10 (the bundled container uses 3.11).
+aiohttp>=3.14.5,<4; python_version >= "3.10"
+curl_cffi>=0.17.0,<0.18; python_version >= "3.10"
+
+
+# ====================================
+# 可选依赖（开发/测试）
+# ====================================
+
+# 代码质量检查
+# pylint>=2.17.0
+# flake8>=6.0.0
+
+# 测试框架
+# pytest>=7.4.0
+# pytest-cov>=4.1.0
+
+# 类型检查
+# mypy>=1.4.0

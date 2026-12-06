@@ -1,0 +1,155 @@
+# ====================================
+# Git 忽略文件
+# ====================================
+
+# 敏感配置文件（包含密钥）
+# 设置文件（含 sub2api / CPA 的管理密钥）。通配符必须覆盖所有变体 ——
+# 只写 `设置.json` 会漏掉 `设置.json.bak-<时间戳>` 这类备份，
+# 而备份里同样是明文密钥。
+设置.json
+设置.json.*
+设置.json.bak*
+settings.json
+settings.json.*
+!settings.json.template
+*设置*.json
+*设置*.json.bak*
+config.yaml
+.env
+.env.*
+runtime.env
+*.runtime.env
+relay-state/
+!.env.example
+.env.local
+.env.*.local
+
+# Mihomo 配置（可能包含代理信息）
+mihomo/config.yaml
+mihomo/cache/
+# 自举产物（运行时生成，含订阅地址与节点）
+mihomo-manager/mihomo/config.yaml
+mihomo-manager/providers/
+# 订阅清单含**机场订阅 token**，绝对不进版本库。
+# 格式示例见 mihomo-manager/mihomo-subscriptions.conf.example。
+mihomo-manager/mihomo-subscriptions.conf
+
+# 输出目录
+out/
+output/
+*.json
+!package.json
+!reviewed_dynamic_contracts.json
+# Reviewed public source/build contract; generated credentials/provenance stay ignored.
+!third_party/patches/consumer_patch_manifest.json
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+*.manifest
+*.spec
+
+# 虚拟环境
+venv/
+env/
+ENV/
+.venv
+
+# IDE 配置
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# 日志文件
+*.log
+logs/
+
+# 备份文件
+*.bak
+*.backup
+*.old
+*.tmp
+*~
+
+# 临时文件
+*.swp
+*.swo
+*.swn
+.DS_Store
+Thumbs.db
+
+# 测试输出
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 上游缓存
+upstream-cache/
+.upstream_cache/
+
+# graphify 代码图谱（本机分析产物，含全量路径与符号表，不进版本库）
+graphify-out/
+.graphify/
+state/
+audit/
+audit-*/
+*.sqlite3
+*.sqlite3-*
+*.har
+*.trace.zip
+
+# 需求文档抽取出的临时图片
+repo_docx_check/
+
+# 文档临时文件
+~$*.docx
+~$*.xlsx
+
+# 需求/说明类文档：含真实上游域名与**明文 API Key 的界面截图**，
+# 是二进制文件、无法靠文本 grep 审出来，一律不进版本库。
+*.docx
+*.pdf
+mhtml-snapshot/
+*.mhtml
+docx_temp/
+
+# 原生支持范围入口的产物与缓存。产物含明文密钥（包括源配置副本
+# source-original.config.yaml，不被上面的 *.json / config.yaml 规则覆盖）。
+native-supported-*/
+.native-supported-cache/
+.native-calibration-private/
+source-original.config.yaml
+*.private.yaml
+native-runtime-env.not-applied.txt
+
+# 私有：禁止探测的站点名单；二次同步与计划清理的私有产物
+probe-denied-hosts.txt
+.native-sync-private/
+native-supported-sync-*/
+输出/
+
+# 本机私有凭据与临时备份：一律不进版本库
+.local-*
+*.bak-*
+
+# 本机 Docker 端到端验证的运行时目录（含一次性测试口令与日志）
+e2e/.work/

@@ -1,0 +1,15 @@
+CLIProxyAPI v8.1.17 (MIT)
+
+This image bundles the unmodified official /CLIProxyAPI/CLIProxyAPI binary for
+the explicitly enabled official CPA execution service.
+It is not started by the default importer entrypoint.
+
+Official source: https://github.com/router-for-me/CLIProxyAPI/tree/v8.1.17
+License source: https://raw.githubusercontent.com/router-for-me/CLIProxyAPI/v8.1.17/LICENSE
+Official image: eceasy/cli-proxy-api
+Pinned multi-platform index:
+sha256:e82783f73cfa5032d0b8f6c028117574b2d1c2ddca22b3f00aff41708d3e03ac
+
+The complete upstream MIT license is in CLIProxyAPI.LICENSE beside this notice.
+Bundling the consumer does not confer client identity, signatures, account
+entitlement, or access to provider-restricted client groups.
