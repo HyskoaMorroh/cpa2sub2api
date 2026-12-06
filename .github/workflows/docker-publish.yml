@@ -312,10 +312,11 @@ jobs:
           chmod 0644 "$ci_root/config.yaml" "$ci_root/settings.json" "$ci_root/hooks/sitecustomize.py"
           hardened=(
             --rm --pull=never --read-only
+            --user "$(id -u):$(id -g)"
             --memory 384m --cpus 0.5 --pids-limit 64
             --cap-drop ALL --security-opt no-new-privileges
             --tmpfs /tmp:rw,nosuid,noexec,size=32m
-            --tmpfs /app/state:rw,nosuid,nodev,size=32m,uid=1000,gid=1000,mode=0770
+            --tmpfs /app/state:rw,nosuid,nodev,size=32m,uid=$(id -u),gid=$(id -g),mode=0770
             --mount "type=bind,source=${ci_root}/config.yaml,target=/config.yaml,readonly"
             --mount "type=bind,source=${ci_root}/settings.json,target=/app/state/settings.json,readonly"
             --mount "type=bind,source=${ci_root}/out,target=/app/out"
