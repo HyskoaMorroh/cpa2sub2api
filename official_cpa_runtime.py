@@ -442,6 +442,10 @@ class OfficialRuntime:
             deadline = time.monotonic() + 30
             keys = client_keys(bundle["source_document"])
             auth = {"Authorization": "Bearer " + keys[0]} if keys else {}
+            # The session disables transparent decompression for proxy fidelity;
+            # ask this internal registry probe for an uncompressed body so
+            # listing.json() can decode it.
+            auth["Accept-Encoding"] = "identity"
             while time.monotonic() < deadline and self.consumer.returncode is None:
                 try:
                     import aiohttp
