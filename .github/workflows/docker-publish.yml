@@ -272,6 +272,7 @@ jobs:
           mkdir -p "$ci_root/out" "$ci_root/hooks"
           chmod 0777 "$ci_root/out"
           chmod 0755 "$ci_root/hooks"
+          chmod -R a+rX "$ci_root/out"
           python3 - "$ci_root" <<'PY'
           import json
           import sys
