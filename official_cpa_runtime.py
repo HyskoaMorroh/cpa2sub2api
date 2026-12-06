@@ -341,6 +341,7 @@ class OfficialRuntime:
         self.consumer_generation = None
         self.consumer_home = None
         self.consumer_run = None
+        self.last_consumer_error = None
         self.activate_lock = asyncio.Lock()
         self.active = 0
 
@@ -455,11 +456,12 @@ class OfficialRuntime:
                                 "binary_sha256": hashlib.sha256(self.consumer_binary.read_bytes()).hexdigest(),
                                 "source_sha256": bundle["source_sha256"], "execution_copy_sha256": hashlib.sha256(source_bytes).hexdigest()}
                             return
-                except Exception:
-                    pass
+                except Exception as exc:
+                    self.last_consumer_error = "%s: %s" % (type(exc).__name__, exc)
                 await asyncio.sleep(0.1)
             await self._stop_consumer()
-            raise OfficialRuntimeError("official_cpa_model_registry_not_ready")
+            detail = (": " + self.last_consumer_error) if self.last_consumer_error else ""
+            raise OfficialRuntimeError("official_cpa_model_registry_not_ready" + detail)
 
     async def health(self, _request):
         from aiohttp import web
