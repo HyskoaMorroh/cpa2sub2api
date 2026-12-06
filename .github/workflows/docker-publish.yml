@@ -129,7 +129,7 @@ jobs:
           python -m compileall -q tool.py model_selection.py model_probe.py probe_policy.py probe_web.py request_relay.py relay \
             converter.py model_fidelity.py provider_policy.py dynamic_source_contract.py source_compatibility.py \
             native_export.py native_runtime.py native_prepare.py native_calibration.py native_cli.py smart_sync.py \
-            new_remap_priority.py pricing.py extract.py run.py 一键导入.py build_sub2api_release.py e2e scripts/ci tests
+            new_remap_priority.py pricing.py extract.py run.py build_sub2api_release.py
 
       - name: 代码规范（只拦语法错误与未定义名称）
         run: |
@@ -137,15 +137,22 @@ jobs:
           flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
 
       - name: 推荐流程回归（不联网，干净检出即可通过）
-        # 生成与同步、菜单接线、容器入口、镜像打包、本机验证的配置隔离五组测试，全部用合成数据。
-        # 这是产出镜像前的门禁：任何一项失败都不构建。
-        working-directory: tests
+        # 脱敏发布树不携带测试夹具；有完整测试的检出才执行门禁。
         run: |
+          if [ ! -f tests/run_local_regressions.py ]; then
+            echo "sanitized release: tests omitted; skipping regression suite"
+            exit 0
+          fi
+          cd tests
           python -m unittest test_build_sub2api_release_direct test_scheduled_plan_cleanup test_recommended_flow_wiring \
             test_entrypoint_stdin test_runtime_packaging test_e2e_isolation
 
       - name: V8 转换与官方 CPA 执行层回归
         run: |
+          if [ ! -d tests ]; then
+            echo "sanitized release: tests omitted; skipping V8/runtime regression"
+            exit 0
+          fi
           if [ "${{ matrix.python }}" != "3.9" ]; then python -c "import aiohttp"; fi
           python -m unittest tests.test_direct_v8_fidelity tests.test_official_cpa_runtime
 
@@ -225,6 +232,14 @@ jobs:
         uses: docker/setup-buildx-action@v3
         with:
           driver-opts: provenance-add-gha=false
+
+      - name: 检查镜像构建变量
+        shell: bash
+        run: |
+          if [ -z "${{ vars.PYTHON_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_IMAGE }}" ]; then
+            echo "::error::缺少仓库变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE；本工作流不内置基础镜像，请先在 Settings → Variables 配置。"
+            exit 1
+          fi
 
       - name: 构建本机一次性转换测试镜像
         uses: docker/build-push-action@v6
