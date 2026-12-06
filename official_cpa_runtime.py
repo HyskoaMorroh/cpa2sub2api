@@ -418,10 +418,12 @@ class OfficialRuntime:
             # private writable auth directory; the source document and bundle
             # binding remain authoritative for all other fields.
             execution_document = copy.deepcopy(bundle["source_document"])
-            if isinstance(execution_document.get("auth-dir"), str) and execution_document["auth-dir"].strip():
-                execution_auth = self.state_dir / "consumer-auth"
-                _private_dir(execution_auth)
-                execution_document["auth-dir"] = str(execution_auth)
+            # Always point the execution copy at a writable auth directory.
+            # The source config is commonly /root/.cli-proxy-api, which uid 1000
+            # cannot read; an absent auth-dir also defaults to an inaccessible path.
+            execution_auth = self.state_dir / "consumer-auth"
+            _private_dir(execution_auth)
+            execution_document["auth-dir"] = str(execution_auth)
             source_bytes = yaml.safe_dump(execution_document, sort_keys=False, allow_unicode=True).encode("utf-8")
             _atomic_write(source_path, source_bytes)
             if yaml.safe_load(source_path.read_bytes()) != execution_document:
