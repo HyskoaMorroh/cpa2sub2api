@@ -136,6 +136,9 @@ jobs:
           pip install flake8
           flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
 
+      - name: 发布验收回归（合成配置、本机回环）
+        run: python -m unittest discover -s tests -p test_release_acceptance.py
+
       - name: 推荐流程回归（不联网，干净检出即可通过）
         # 脱敏发布树不携带测试夹具；有完整测试的检出才执行门禁。
         run: |
@@ -149,7 +152,7 @@ jobs:
 
       - name: V8 转换与官方 CPA 执行层回归
         run: |
-          if [ ! -d tests ]; then
+          if [ ! -f tests/test_direct_v8_fidelity.py ] || [ ! -f tests/test_official_cpa_runtime.py ]; then
             echo "sanitized release: tests omitted; skipping V8/runtime regression"
             exit 0
           fi
@@ -240,8 +243,8 @@ jobs:
       - name: 检查镜像构建变量
         shell: bash
         run: |
-          if [ -z "${{ vars.PYTHON_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_IMAGE }}" ] || [ -z "${{ vars.SUB2API_REPO }}" ] || [ -z "${{ vars.CPA_REPO }}" ] || [ -z "${{ vars.CPAMP_REPO }}" ]; then
-            echo "::error::缺少仓库变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE / SUB2API_REPO / CPA_REPO / CPAMP_REPO；本工作流不内置镜像或源码仓库，请先在 Settings → Variables 配置。"
+          if [ -z "${{ vars.PYTHON_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_GO_IMAGE }}" ] || [ -z "${{ vars.SUB2API_REPO }}" ] || [ -z "${{ vars.CPA_REPO }}" ] || [ -z "${{ vars.CPAMP_REPO }}" ]; then
+            echo "::error::缺少仓库变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE / OFFICIAL_CPA_GO_IMAGE / SUB2API_REPO / CPA_REPO / CPAMP_REPO；本工作流不内置镜像或源码仓库，请先在 Settings → Variables 配置。"
             exit 1
           fi
 
@@ -255,6 +258,7 @@ jobs:
           build-args: |
             PYTHON_IMAGE=${{ vars.PYTHON_IMAGE }}
             OFFICIAL_CPA_IMAGE=${{ vars.OFFICIAL_CPA_IMAGE }}
+            OFFICIAL_CPA_GO_IMAGE=${{ vars.OFFICIAL_CPA_GO_IMAGE }}
           load: true
           push: false
           tags: cpa2sub2api-ci:${{ github.sha }}
@@ -451,6 +455,7 @@ jobs:
           build-args: |
             PYTHON_IMAGE=${{ vars.PYTHON_IMAGE }}
             OFFICIAL_CPA_IMAGE=${{ vars.OFFICIAL_CPA_IMAGE }}
+            OFFICIAL_CPA_GO_IMAGE=${{ vars.OFFICIAL_CPA_GO_IMAGE }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

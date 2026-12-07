@@ -1372,7 +1372,7 @@ def direct_plan(config_path: str, contract: dict, report: dict | None = None, co
                            keep_forced_alias_plain=keep_forced_alias_plain)
         if document.get("config-version") == 8 or isinstance(document.get("api-keys"), dict) and document["api-keys"]:
             site_import["v8_document"] = copy.deepcopy(document)
-    if execution_fields:
+    if execution_fields or os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME", "").lower() == "official":
         plan = None
     else:
         try:
@@ -1414,6 +1414,7 @@ def _plan_entries(entries, cooldown_seconds, contract, report, concurrency, keep
     source_headers = {}
     configuration_updates_by_account = {}
     proxy_accounts = set()
+    priority_by_site = {}
     report.pop("unrepresented_model_flags", None)
     for entry in entries:
         section = entry["section"]
@@ -1430,6 +1431,11 @@ def _plan_entries(entries, cooldown_seconds, contract, report, concurrency, keep
             report["skipped_unsupported"] += 1
             continue
         configuration_updates = set() if section in ("codex-api-key", "xai-api-key") else None
+        source_priority = _source_priority(entry["priority"])
+        hostname = urllib.parse.urlsplit(entry["base_url"]).hostname or entry["base_url"]
+        site = (section, hostname)
+        if priority_by_site.setdefault(site, source_priority) != source_priority:
+            raise LocalFileError("同类型同主机的 CPA priority 不一致，已停止：%s / %s" % site)
         mapping = _model_mapping(entry["models"], entry["excluded"], keep_forced_alias_plain, report,
                                  configuration_updates=configuration_updates)
         base_mapping = mapping
@@ -1468,7 +1474,6 @@ def _plan_entries(entries, cooldown_seconds, contract, report, concurrency, keep
             report["merged_duplicates"] += 1
             for public, upstream in mapping.items():
                 existing["account"]["credentials"]["model_mapping"].setdefault(public, upstream)
-            existing["_cpa_priority"] = max(existing["_cpa_priority"], _source_priority(entry["priority"]))
             if disabled:
                 existing["account"]["extra"]["cpa2sub2api_desired_status"] = "inactive"
             continue
@@ -1516,7 +1521,7 @@ def _plan_entries(entries, cooldown_seconds, contract, report, concurrency, keep
             extra["openai_apikey_responses_websockets_v2_enabled"] = True
         items[identity] = {
             "section": section, "group": group, "identity": identity,
-            "_cpa_priority": _source_priority(entry["priority"]),
+            "_cpa_priority": source_priority,
             "account": {"name": "%s-%s-%s" % (section.split("-", 1)[0].upper(), host, digest[:8]),
                         "notes": "cpa2sub2api: %s @ %s" % (section, host),
                         "platform": platform, "type": "apikey", "credentials": credentials,
@@ -1557,16 +1562,12 @@ def _plan_entries(entries, cooldown_seconds, contract, report, concurrency, keep
     by_site: dict = {}
     for item in plan:
         host = urllib.parse.urlsplit(item["identity"][1]).hostname or item["identity"][1]
-        # Keys of one upstream may legitimately carry different CPA priorities
-        # (a key-level override).  Rank each priority tier separately instead of
-        # rejecting the whole config: higher CPA priority must still map to a
-        # better Sub2API rank, and each account keeps its own projection.
-        site = (item["section"], host, item["_cpa_priority"])
+        site = (item["section"], host)
         item["_priority_site"] = site
         by_site.setdefault(site, []).append(item)
     by_section = {}
     for site, items in by_site.items():
-        by_section.setdefault(site[0], []).append((site, site[2]))
+        by_section.setdefault(site[0], []).append((site, items[0]["_cpa_priority"]))
     total_sites = 0
     for section, rows in by_section.items():
         rows.sort(key=lambda pair: (-pair[1], pair[0][1]))
@@ -3097,7 +3098,9 @@ def main(argv=None) -> int:
     redacted_full_path = (os.path.splitext(args.sanitized_output)[0] + ".full.json"
                           if full_path and args.sanitized_output else None)
     site_path = os.path.splitext(args.output)[0] + ".site-import.json" if args.direct else None
-    _check_output_paths(inputs, (args.output, full_path, args.sanitized_output, redacted_full_path, report_path, site_path))
+    runtime_receipt_path = os.path.splitext(args.output)[0] + ".receipt.json" if runtime_bundle else None
+    _check_output_paths(inputs, (args.output, full_path, args.sanitized_output, redacted_full_path, report_path,
+                                 site_path, runtime_receipt_path))
     _write_json(args.output, data, "输出文件")
     if full_path:
         _write_json(full_path, full_data, "完整转换文件")
@@ -3112,7 +3115,27 @@ def main(argv=None) -> int:
         if runtime_bundle:
             import official_cpa_runtime
             receipt["official_cpa_runtime_export"] = official_cpa_runtime.export_bundle(runtime_bundle)
+        routes = runtime_bundle["routes"]
+        _write_json(runtime_receipt_path, {
+            "format": "cpa2sub2api-official-release-receipt",
+            "version": 1,
+            "release_sha256": hashlib.sha256(Path(args.output).read_bytes()).hexdigest(),
+            "source_file_sha256": hashlib.sha256(runtime_bundle["source_yaml"].encode("utf-8")).hexdigest(),
+            "source_sha256": runtime_bundle["source_sha256"],
+            "generation": runtime_bundle["sha256"],
+            "import_accounts": len(import_accounts),
+            "routes": len(routes),
+            "active_routes": sum(not route["disabled"] for route in routes.values()),
+            "routes_with_signed_binding": sum("pin" in route for route in routes.values()),
+        }, "官方 Runtime 生成回执")
+        receipt["official_cpa_runtime_receipt"] = runtime_receipt_path
     print(json.dumps(receipt, ensure_ascii=False))
+
+    if args.sync and runtime_bundle and client is not None:
+        try:
+            official_cpa_runtime.require_ready(runtime_bundle)
+        except official_cpa_runtime.OfficialRuntimeError as exc:
+            raise SyncError(str(exc)) from None
 
     if args.all_targets and client is not None:
         completed = sync_targets(targets, plan, args, contract, empty_credential_scopes, output_dir)
