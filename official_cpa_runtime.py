@@ -892,7 +892,11 @@ class OfficialRuntime:
                                     response_body = retry_body_response
                                     response_headers = retry_headers
                                     status = retried.status
-                        if scope_key is not None:
+                        # A client-side 400/413 (for example an oversized image)
+                        # belongs to this attempt only.  Never cache it for the
+                        # session scope, or a later valid request would inherit
+                        # the previous failure for an hour.
+                        if scope_key is not None and status in {429, 500, 502, 503, 504, 524}:
                             self.errors[scope_key] = (time.monotonic() + 3600, status, response_headers, response_body)
                         return web.Response(status=status, headers=response_headers, body=response_body)
                     result = web.StreamResponse(status=response.status, headers=response_headers)
