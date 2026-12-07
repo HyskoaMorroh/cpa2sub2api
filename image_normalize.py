@@ -57,12 +57,61 @@ def _shrink(data: bytes, max_bytes: int) -> tuple[bytes, str] | None:
     return None
 
 
+_MIME = {"JPEG": "image/jpeg", "PNG": "image/png"}
+
+
+def _shrink_b64(value: str, max_bytes: int) -> tuple[str, str] | None:
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except (ValueError, base64.binascii.Error):
+        return None
+    if len(raw) <= max_bytes:
+        return None
+    shrunk = _shrink(raw, max_bytes)
+    if shrunk is None:
+        return None
+    encoded, fmt = shrunk
+    return base64.b64encode(encoded).decode("ascii"), _MIME.get(fmt, "image/png")
+
+
 def normalize(value: Any, max_bytes: int = MAX_IMAGE_BYTES) -> tuple[Any, int]:
-    """Return (value, number_of_images_changed).  Recurses into dict/list."""
+    """Return (value, number_of_images_changed).
+
+    Supports OpenAI image_url data URLs, Anthropic base64 image sources, and
+    Gemini inline_data/inlineData blocks.  Remote URLs are never fetched.
+    """
     changed = 0
     if isinstance(value, dict):
+        # Anthropic: {"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}
+        source = value.get("source")
+        if isinstance(source, dict) and source.get("type") == "base64":
+            media = str(source.get("media_type") or "").lower()
+            raw = source.get("data")
+            if media.startswith("image/") and isinstance(raw, str):
+                shrunk = _shrink_b64(raw, max_bytes)
+                if shrunk is not None:
+                    data, mime = shrunk
+                    source["data"] = data
+                    source["media_type"] = mime
+                    changed += 1
+        # Gemini: {"inline_data":{"mime_type":"image/png","data":"..."}}
+        for block_key in ("inline_data", "inlineData"):
+            block = value.get(block_key)
+            if isinstance(block, dict):
+                mime_key = "mime_type" if "mime_type" in block else "mimeType"
+                media = str(block.get(mime_key) or "").lower()
+                raw = block.get("data")
+                if media.startswith("image/") and isinstance(raw, str):
+                    shrunk = _shrink_b64(raw, max_bytes)
+                    if shrunk is not None:
+                        data, mime = shrunk
+                        block["data"] = data
+                        block[mime_key] = mime
+                        changed += 1
         for key, item in list(value.items()):
-            if key in ("image_url", "url") and isinstance(item, str):
+            if key in ("image_url", "url", "image", "data") and isinstance(item, str):
+                if key == "data" and isinstance(value.get("source"), dict):
+                    continue
                 match = _DATA_URL.match(item)
                 if not match:
                     continue
@@ -76,9 +125,9 @@ def normalize(value: Any, max_bytes: int = MAX_IMAGE_BYTES) -> tuple[Any, int]:
                 if shrunk is None:
                     continue
                 encoded, fmt = shrunk
-                value[key] = f"data:image/{fmt.lower()};base64," + base64.b64encode(encoded).decode("ascii")
+                value[key] = f"data:{_MIME.get(fmt, 'image/png')};base64," + base64.b64encode(encoded).decode("ascii")
                 changed += 1
-            else:
+            elif key not in ("source", "inline_data", "inlineData"):
                 child, count = normalize(item, max_bytes)
                 if count:
                     value[key] = child
