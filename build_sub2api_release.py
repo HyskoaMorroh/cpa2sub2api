@@ -3112,22 +3112,22 @@ def main(argv=None) -> int:
         _write_json(site_path, {"format": SITE_IMPORT_FORMAT, "version": 1, "source": site_source,
                                 "sha256": _site_plan_digest(plan, empty_credential_scopes, site_source)}, "站内导入文件")
         receipt["site_import_output"] = site_path
-        if runtime_bundle:
+        if runtime_bundle and runtime_bundle.get("routes"):
             import official_cpa_runtime
             receipt["official_cpa_runtime_export"] = official_cpa_runtime.export_bundle(runtime_bundle)
-        routes = runtime_bundle["routes"]
-        _write_json(runtime_receipt_path, {
-            "format": "cpa2sub2api-official-release-receipt",
-            "version": 1,
-            "release_sha256": hashlib.sha256(Path(args.output).read_bytes()).hexdigest(),
-            "source_file_sha256": hashlib.sha256(runtime_bundle["source_yaml"].encode("utf-8")).hexdigest(),
-            "source_sha256": runtime_bundle["source_sha256"],
-            "generation": runtime_bundle["sha256"],
-            "import_accounts": len(import_accounts),
-            "routes": len(routes),
-            "active_routes": sum(not route["disabled"] for route in routes.values()),
-            "routes_with_signed_binding": sum("pin" in route for route in routes.values()),
-        }, "官方 Runtime 生成回执")
+            routes = runtime_bundle["routes"]
+            _write_json(runtime_receipt_path, {
+                "format": "cpa2sub2api-official-release-receipt",
+                "version": 1,
+                "release_sha256": hashlib.sha256(Path(args.output).read_bytes()).hexdigest(),
+                "source_file_sha256": hashlib.sha256(runtime_bundle["source_yaml"].encode("utf-8")).hexdigest(),
+                "source_sha256": runtime_bundle["source_sha256"],
+                "generation": runtime_bundle["sha256"],
+                "import_accounts": len(import_accounts),
+                "routes": len(routes),
+                "active_routes": sum(not route["disabled"] for route in routes.values()),
+                "routes_with_signed_binding": sum("pin" in route for route in routes.values()),
+            }, "官方 Runtime 生成回执")
         receipt["official_cpa_runtime_receipt"] = runtime_receipt_path
     print(json.dumps(receipt, ensure_ascii=False))
 
