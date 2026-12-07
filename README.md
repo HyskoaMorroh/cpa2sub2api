@@ -837,3 +837,25 @@ master commit 29bfce7
 ```
 
 注意：这只能让“其他上游确实支持该模型”的情况自动换路；如果所有候选都不支持，503 仍是正确结果。
+
+
+### 2026-12-08 01:04 runanytime 实测
+
+本机用当前 config 的 runanytime openai 条目，对 4 个真实 Key 执行 `/v1/models`：
+
+```text
+credential#cb262252: 缺 gemini-2.5-pro / gemini-3.1-pro-preview / gemini-3.1-pro-preview-customtools
+credential#75f444ef: 缺 claude-sonnet-4-6 / gemini 三项 / grok-4.7
+credential#c6fa48d8: 缺 claude-sonnet-4-6 / gemini 三项 / grok-4.7
+credential#4d29546c: 缺 claude-sonnet-4-6 / gemini 三项 / grok-4.7
+```
+
+按并集处理：
+
+```text
+保留 claude-sonnet-4-6、gpt-6-astra、grok-4.7
+删除所有 4 个 Key 都没有的 3 个 gemini 模型
+校验不再抛“逐凭据终检失败”，配置可以写出
+```
+
+单 Key 缺模型不再拖累整条；请求遇到 404/model_not_found 会冷却该 Key 的该模型并尝试下一个上游。
