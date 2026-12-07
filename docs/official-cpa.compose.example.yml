@@ -1,0 +1,76 @@
+# 示例：将两项 services 和卷合并到另行准备的主 compose，沿用已有的 Sub2API 网络。
+services:
+  cpa2sub2api-release:
+    image: ${CPA2SUB2API_OFFICIAL_IMAGE:?设置 CPA2SUB2API_OFFICIAL_IMAGE}
+    platform: ${CPA2SUB2API_PLATFORM:?设置 CPA2SUB2API_PLATFORM}
+    profiles: [official-cpa]
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        attempt=1
+        while [ "$$attempt" -le 3 ]; do
+          if python /app/build_sub2api_release.py --direct \
+            --config /app/config.yaml \
+            --output /app/out/generated-release.json &&
+            python /app/official_cpa_runtime.py --activate-staged; then
+            exit 0
+          fi
+          attempt=$$((attempt + 1))
+          sleep 10
+        done
+        exit 1
+    environment:
+      CPA2SUB2API_OFFICIAL_RUNTIME: official
+      CPA2SUB2API_OFFICIAL_RUNTIME_STATE: /app/state/official-cpa-runtime
+      SUB2API_REPO: ${SUB2API_REPO:?设置 SUB2API_REPO}
+      CPA_REPO: ${CPA_REPO:?设置 CPA_REPO}
+      CPAMP_REPO: ${CPAMP_REPO:?设置 CPAMP_REPO}
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro,z
+      - cpa2sub2api-official-state:/app/state
+      - cpa2sub2api-official-out:/app/out
+    networks: [sub2api-network]
+
+  official-cpa-runtime:
+    image: ${CPA2SUB2API_OFFICIAL_IMAGE:?设置 CPA2SUB2API_OFFICIAL_IMAGE}
+    platform: ${CPA2SUB2API_PLATFORM:?设置 CPA2SUB2API_PLATFORM}
+    profiles: [official-cpa]
+    init: true
+    environment:
+      SUB2API_REPO: ${SUB2API_REPO:?设置 SUB2API_REPO}
+      CPA_REPO: ${CPA_REPO:?设置 CPA_REPO}
+      CPAMP_REPO: ${CPAMP_REPO:?设置 CPAMP_REPO}
+    command:
+      - official-runtime
+      - --listen
+      - 0.0.0.0
+      - --state-dir
+      - /app/state/official-cpa-runtime
+      - --source-config
+      - /app/config.yaml
+      - --consumer-binary
+      - /CLIProxyAPI/CLIProxyAPI
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro,z
+      - cpa2sub2api-official-state:/app/state
+    networks: [default, sub2api-network]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "import json; from urllib.request import urlopen; response = urlopen('http://127.0.0.1:8381/health', timeout=35); raise SystemExit(0 if json.load(response).get('status') == 'ready' else 1)"]
+      interval: 30s
+      timeout: 40s
+      retries: 3
+
+volumes:
+  cpa2sub2api-official-state:
+  cpa2sub2api-official-out:
+
+networks:
+  sub2api-network:
+    external: true
+    name: ${SUB2API_DOCKER_NETWORK:-sub2api-network}

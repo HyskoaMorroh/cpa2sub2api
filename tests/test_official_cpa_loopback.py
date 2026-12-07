@@ -1,0 +1,307 @@
+import asyncio
+import contextlib
+import hashlib
+import io
+import json
+import os
+import runpy
+import socket
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import build_sub2api_release as release
+import official_cpa_runtime as runtime
+from test_release_acceptance import CONTRACT
+
+
+def unused_port():
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        return server.getsockname()[1]
+
+
+MODEL = "gpt-5.4"
+SOURCE_COMMIT = "b2e9927fc1f8be7e4c801f1bec58a8fe6c2a3f00"
+CPA_BINARY = os.environ.get("CPA2SUB2API_TEST_CPA_BINARY")
+
+
+@unittest.skipUnless(CPA_BINARY, "set CPA2SUB2API_TEST_CPA_BINARY to the locally built adapter")
+class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
+    async def serve(self, app, port=0):
+        from aiohttp import web
+
+        runner = web.AppRunner(app)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        site = web.TCPSite(runner, "127.0.0.1", port)
+        await site.start()
+        return "http://127.0.0.1:%d" % runner.addresses[0][1]
+
+    async def upstream(self, label):
+        from aiohttp import WSMsgType, web
+
+        def capture(request, transport, body):
+            self.upstream_calls.append((label, transport, request.headers.get("Authorization"),
+                request.headers.get("X-Fixture-Tenant"), request.headers.get(runtime.PIN_HEADER), body["model"]))
+            return {"type": "response.completed", "sequence_number": 1, "response": {
+                "id": "resp-" + label, "object": "response", "model": MODEL, "status": "completed", "output": [],
+                "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            }}
+
+        async def http(request):
+            event = capture(request, "http", await request.json())
+            return web.Response(text="data: " + json.dumps(event) + "\n\n", content_type="text/event-stream")
+
+        async def websocket(request):
+            ws = web.WebSocketResponse(compress=False)
+            await ws.prepare(request)
+            async for message in ws:
+                if message.type == WSMsgType.TEXT:
+                    await ws.send_json(capture(request, "ws", message.json()))
+            return ws
+
+        app = web.Application()
+        app.router.add_post("/v1/responses", http)
+        app.router.add_get("/v1/responses", websocket)
+        return await self.serve(app) + "/v1"
+
+    async def asyncSetUp(self):
+        import aiohttp
+        import yaml
+
+        self.upstream_calls = []
+        upstreams = {label: await self.upstream(label) for label in ("a", "b")}
+        temp = tempfile.TemporaryDirectory(prefix="cpa-loopback-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.root = root
+        self.source = root / "fixture.yaml"
+        self.source.write_text(yaml.safe_dump({
+            "config-version": 8,
+            "server": {"host": "127.0.0.1", "port": unused_port()},
+            "management": {"disable-control-panel": True},
+            "oauth": {"auth-dir": str(root / "source-auth")},
+            "access": {"api-keys": ["fixture-cpa-client"]},
+            "api-keys": {"codex": [{"name": "fixture-" + label,
+                "base-url": endpoint, "proxy-url": "direct", "priority": 2,
+                "headers": {"X-Fixture-Tenant": "tenant-" + label},
+                "keys": [{"api-key": "fixture-" + label, "websockets": True}],
+                "models": [{"name": MODEL}],
+            } for label, endpoint in upstreams.items()]},
+        }), encoding="utf-8")
+        self.state = root / "state"
+        self.cpa = "http://127.0.0.1:%d" % unused_port()
+        port = unused_port()
+        self.origin = "http://127.0.0.1:%d" % port
+        self.bundle = {}
+        self.contract = dict(CONTRACT, refs={release.CPA_REPO: SOURCE_COMMIT})
+        with patch.dict(os.environ, {"CPA2SUB2API_OFFICIAL_RUNTIME": "official",
+                    "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": self.origin,
+                    "CPA2SUB2API_OFFICIAL_CPA_BASE_URL": self.cpa}):
+            release.direct_plan(str(self.source), self.contract, runtime_bundle=self.bundle)
+        runtime.export_bundle(self.bundle, self.state)
+        self.engine = runtime.OfficialRuntime(self.state, self.source, CPA_BINARY, root)
+        await self.serve(runtime.create_app(self.engine), port)
+        self.client = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40), trust_env=False)
+        self.addAsyncCleanup(self.client.close)
+        self.routes = {label: next(route_id for route_id, route in self.bundle["routes"].items()
+                                  if route["identity"][1] == endpoint) for label, endpoint in upstreams.items()}
+        dead_proxy = "http://127.0.0.1:%d" % unused_port()
+        with patch.dict(os.environ, {"HTTP_PROXY": dead_proxy, "HTTPS_PROXY": dead_proxy,
+                    "ALL_PROXY": dead_proxy, "NO_PROXY": "127.0.0.1,localhost,::1"}):
+            async with self.client.get(self.origin + "/health") as response:
+                proof = await response.json()
+                self.assertEqual(response.status, 200, proof.get("error"))
+        self.assertEqual(proof["status"], "ready")
+        self.assertEqual(proof["generation"], self.bundle["sha256"])
+        self.assertEqual(proof["consumer"]["commit"], SOURCE_COMMIT)
+        self.assertEqual(proof["consumer"]["bound_routes"], 2)
+        self.assertFalse((root / "source-auth").exists())
+
+    def scoped(self, label):
+        route_id = self.routes[label]
+        return self.origin + "/r/" + route_id + "/v1/responses", {
+            "Authorization": "Bearer " + self.bundle["routes"][route_id]["token"],
+            "X-Fixture-Tenant": "incoming-fixture-tenant",
+            runtime.PIN_HEADER: "incoming-fixture-pin",
+        }
+
+    def binding(self, label="a", **changes):
+        route_id = self.routes[label]
+        route = self.bundle["routes"][route_id]
+        data = {"bundle": self.bundle, "route_id": route_id, "auth_id": self.engine.consumer_routes[route_id],
+                "credential_sha": route["identity"][2], "headers_sha": route["pin"]["headers_sha256"],
+                "method": "POST", "request_uri": "/v1/responses"}
+        data.update(changes)
+        return runtime._pin_header(self.engine.consumer_pin, **data)
+
+    async def test_same_model_exact_credentials_across_json_sse_and_websocket(self):
+        import aiohttp
+
+        for label in self.routes:
+            endpoint, headers = self.scoped(label)
+            async with self.client.post(endpoint, json={"model": MODEL, "input": []}, headers=headers) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual((await response.json())["id"], "resp-" + label)
+            async with self.client.post(endpoint, json={"model": MODEL, "input": [], "stream": True},
+                                        headers=headers) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.content_type, "text/event-stream")
+                event = await response.content.readline()
+                self.assertIn(b"response.completed", event)
+                self.assertIn(("resp-" + label).encode(), event)
+                await response.read()
+            async with self.client.ws_connect(endpoint, headers=headers,
+                                               timeout=aiohttp.ClientWSTimeout(ws_receive=5)) as ws:
+                await ws.send_json({"type": "response.create", "model": MODEL, "input": []})
+                event = await ws.receive_json()
+                self.assertEqual(event["type"], "response.completed", event.get("error"))
+                self.assertEqual(event["response"]["id"], "resp-" + label)
+        self.assertEqual(self.upstream_calls, [
+            (label, transport, "Bearer fixture-" + label, "tenant-" + label, None, MODEL)
+            for label in self.routes for transport in ("http", "http", "ws")
+        ])
+
+    async def test_missing_forged_expired_mismatched_and_replayed_binding_has_no_fallback(self):
+        from aiohttp import WSServerHandshakeError
+
+        endpoint = self.cpa + "/v1/responses"
+        fresh = self.binding()
+        payload, signature = fresh.split(".")
+        forged = payload + "." + ("A" if signature[0] != "A" else "B") + signature[1:]
+        with patch.object(runtime.time, "time", return_value=time.time() - 120):
+            expired = self.binding()
+        stale_generation = self.binding(bundle=dict(self.bundle, sha256="a" * 64))
+        stale_source = self.binding(bundle=dict(self.bundle, source_sha256="b" * 64))
+        wrong_key = self.binding(credential_sha="c" * 64)
+        wrong_headers = self.binding(headers_sha="d" * 64)
+        wrong_method = self.binding(method="GET")
+        wrong_uri = self.binding(request_uri="/v1/responses?different=1")
+        valid_shared_key = {"Authorization": "Bearer fixture-cpa-client"}
+
+        async def post(headers):
+            async with self.client.post(endpoint, json={"model": MODEL, "input": []}, headers=headers) as response:
+                await response.read()
+                return response.status
+
+        self.assertEqual(await post({}), 401)
+        for token in (forged, expired, stale_generation, stale_source, wrong_key, wrong_headers, wrong_method, wrong_uri):
+            self.assertEqual(await post(dict(valid_shared_key, **{runtime.PIN_HEADER: token})), 403)
+        self.assertFalse(self.upstream_calls)
+        self.assertEqual(await post({runtime.PIN_HEADER: fresh}), 200)
+        self.assertEqual(await post(dict(valid_shared_key, **{runtime.PIN_HEADER: fresh})), 403)
+        self.assertEqual(len(self.upstream_calls), 1)
+        self.assertEqual(self.upstream_calls[0][0], "a")
+
+        scoped, _headers = self.scoped("b")
+        async with self.client.post(scoped, json={"model": MODEL, "input": []}, headers=valid_shared_key) as response:
+            self.assertEqual(response.status, 401)
+        scoped, headers = self.scoped("b")
+        with patch.object(self.engine, "consumer_pin", bytes(32)):
+            with self.assertRaises(WSServerHandshakeError) as error:
+                await self.client.ws_connect(scoped, headers=headers)
+            self.assertEqual(error.exception.status, 403)
+        auth_id = self.engine.consumer_routes.pop(self.routes["b"])
+        try:
+            scoped, headers = self.scoped("b")
+            async with self.client.post(scoped, json={"model": MODEL, "input": []}, headers=headers) as response:
+                self.assertEqual(response.status, 403)
+        finally:
+            self.engine.consumer_routes[self.routes["b"]] = auth_id
+        self.assertEqual(len(self.upstream_calls), 1)
+
+    async def test_menu_18_imports_and_reads_back_only_matching_generation(self):
+        from aiohttp import web
+        import tool
+
+        accounts, groups, writes = [], [], []
+
+        async def admin(request):
+            if request.headers.get("x-api-key") != "fixture-admin":
+                return web.json_response({}, status=401)
+            method, path = request.method, request.match_info["path"]
+            if method == "GET":
+                data = {"system/version": {"version": "9.9.9"}, "groups/all": groups,
+                        "accounts": {"items": accounts, "total": len(accounts)},
+                        "accounts/data": {"accounts": accounts, "proxies": []}}.get(path)
+            elif method == "POST" and path == "groups":
+                data = dict(await request.json(), id=len(groups) + 1)
+                groups.append(data)
+                writes.append((method, path))
+            elif method == "POST" and path == "accounts/batch":
+                entries = (await request.json())["accounts"]
+                for entry in entries:
+                    accounts.append(dict(entry, id=len(accounts) + 1, status="active", schedulable=True))
+                data = {"results": [{"success": True} for _ in entries]}
+                writes.append((method, path))
+            else:
+                data = None
+            return web.json_response({"data": data}, status=200 if data is not None else 404)
+
+        app = web.Application()
+        app.router.add_route("*", "/api/v1/admin/{path:.*}", admin)
+        admin_origin = await self.serve(app)
+        output = self.root / "out"
+        launcher = Path(release.__file__).parent / "run.py"
+
+        def menu_import(runtime_origin):
+            settings = dict(tool.DEFAULTS, sub2api_base_url=admin_origin,
+                            sub2api_admin_key="fixture-admin", sub2api_targets=[])
+            env = {"CPA2SUB2API_OFFICIAL_RUNTIME": "official",
+                   "CPA2SUB2API_OFFICIAL_RUNTIME_STATE": str(self.state),
+                   "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": runtime_origin,
+                   "CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN": self.origin,
+                   "CPA2SUB2API_OFFICIAL_CPA_BASE_URL": self.cpa}
+
+            def run_release(command, **_kwargs):
+                self.assertEqual(Path(command[3]).name, "build_sub2api_release.py")
+                self.assertTrue({"--sync", "--yes", "--all-targets", "--mirror-upstreams"}.issubset(command))
+                return release.main(command[4:])
+
+            with patch.dict(os.environ, env), patch.object(tool, "OUT_DIR", str(output)), \
+                    patch.object(tool, "load_settings", return_value=settings), \
+                    patch.object(release, "verify_contract", return_value=self.contract), \
+                    patch.object(sys, "argv", [str(launcher), "--config", str(self.source)]), \
+                    patch.object(sys, "stdin", io.StringIO("18\nYES\n0\n")), \
+                    patch("subprocess.call", side_effect=run_release), \
+                    contextlib.redirect_stdout(io.StringIO()) as log, contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as result:
+                    runpy.run_path(str(launcher), run_name="__main__")
+                return result.exception.code, log.getvalue()
+
+        code, log = await asyncio.to_thread(menu_import, self.origin)
+        self.assertEqual(code, 0, log)
+        self.assertEqual(writes, [("POST", "groups"), ("POST", "accounts/batch")])
+        self.assertEqual(len(accounts), 2)
+        self.assertEqual({row["extra"]["cpa2sub2api_official_runtime"]["route_id"] for row in accounts},
+                         set(self.routes.values()))
+        report_path = output / "targets" / "target" / release.SYNC_REPORT_NAME
+        report = json.loads(report_path.read_bytes())
+        self.assertEqual((report["phase"], report["done"]["created"], report["verify"]["unchanged"]),
+                         ("complete", 2, 2))
+        artifact_path = output / "generated-release.json"
+        receipt = json.loads((output / "generated-release.receipt.json").read_bytes())
+        self.assertEqual(receipt, {"format": "cpa2sub2api-official-release-receipt", "version": 1,
+            "release_sha256": hashlib.sha256(artifact_path.read_bytes()).hexdigest(),
+            "source_file_sha256": hashlib.sha256(self.source.read_bytes()).hexdigest(),
+            "source_sha256": self.bundle["source_sha256"], "generation": self.bundle["sha256"],
+            "import_accounts": 2, "routes": 2, "active_routes": 2, "routes_with_signed_binding": 2})
+        self.assertEqual(len(json.loads(artifact_path.read_bytes())["accounts"]), 2)
+
+        code, log = await asyncio.to_thread(menu_import, self.origin)
+        self.assertEqual(code, 0, log)
+        report = json.loads(report_path.read_bytes())
+        self.assertEqual((report["phase"], report["writes"]), ("complete", 0))
+        different_generation_origin = "http://127.0.0.1:%d" % unused_port()
+        code, log = await asyncio.to_thread(menu_import, different_generation_origin)
+        self.assertEqual(code, 1)
+        self.assertIn("已停止同步", log)
+        staged = runtime.load_bundle(self.state, staged=True)
+        self.assertEqual(staged["source_sha256"], self.bundle["source_sha256"])
+        self.assertNotEqual(staged["sha256"], self.bundle["sha256"])
+        self.assertEqual(len(writes), 2)
+        self.assertFalse(self.upstream_calls)

@@ -58,10 +58,15 @@ relay/**
 third_party/**
 !third_party/CLIProxyAPI.LICENSE
 !third_party/CLIProxyAPI.NOTICE.txt
+!third_party/cpa_pin/
+!third_party/cpa_pin/apply.py
+!third_party/cpa_pin/cpa2sub2api_pin.go
 
 !docs/
 docs/**
 !docs/dynamic-source-contracts.md
+!docs/official-cpa.compose.example.yml
+!.env.example
 
 # These three user documents and the license were reviewed for public release.
 !README.md

@@ -4,8 +4,28 @@
 # tag, or architecture-specific digest in the Dockerfile.
 ARG PYTHON_IMAGE
 ARG OFFICIAL_CPA_IMAGE
+ARG OFFICIAL_CPA_GO_IMAGE
 
 FROM ${OFFICIAL_CPA_IMAGE} AS official-cpa
+
+FROM ${PYTHON_IMAGE} AS cpa-pin-source
+WORKDIR /src
+ADD https://codeload.github.com/router-for-me/CLIProxyAPI/tar.gz/b2e9927fc1f8be7e4c801f1bec58a8fe6c2a3f00 /tmp/cpa.tar.gz
+RUN python -c 'import tarfile; archive = tarfile.open("/tmp/cpa.tar.gz"); archive.extractall("/tmp/cpa-source", filter="data")' \
+    && mv /tmp/cpa-source/CLIProxyAPI-*/* /src/
+COPY third_party/cpa_pin/ /cpa-pin/
+RUN python /cpa-pin/apply.py /src
+
+FROM --platform=$BUILDPLATFORM ${OFFICIAL_CPA_GO_IMAGE} AS cpa-pinned
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY --from=cpa-pin-source /src/ ./
+COPY --from=official-cpa /CLIProxyAPI/CLIProxyAPI /tmp/official-cpa-reference
+RUN test -s /tmp/official-cpa-reference \
+    && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+       -ldflags "-s -w -X main.Version=v8.1.17 -X main.Commit=b2e9927fc1f8be7e4c801f1bec58a8fe6c2a3f00" \
+       -o /CLIProxyAPI/CLIProxyAPI ./cmd/server
 
 FROM ${PYTHON_IMAGE} AS runtime
 
@@ -37,9 +57,10 @@ COPY --chown=app:app tool.py admin_io.py model_selection.py model_probe.py prici
      native_supported_sync.py supported_apply.py scheduled_plans.py build_sub2api_release.py compare_native_exports.py priority_policy.py \
      reviewed_dynamic_contracts.json entrypoint.sh ./
 COPY --chown=app:app official_cpa_runtime.py ./
-COPY --from=official-cpa --chown=app:app /CLIProxyAPI/CLIProxyAPI /CLIProxyAPI/CLIProxyAPI
+COPY --from=cpa-pinned --chown=app:app /CLIProxyAPI/CLIProxyAPI /CLIProxyAPI/CLIProxyAPI
 COPY --chown=app:app third_party/CLIProxyAPI.LICENSE third_party/CLIProxyAPI.NOTICE.txt ./third_party/
-COPY --chown=app:app docs/dynamic-source-contracts.md ./docs/
+COPY --chown=app:app docs/dynamic-source-contracts.md docs/official-cpa.compose.example.yml ./docs/
+COPY --chown=app:app .env.example ./
 COPY --chown=app:app relay/__init__.py relay/config.py ./relay/
 COPY --chown=app:app README.md DOCKER_DEPLOY.md tutorial.html LICENSE ./
 RUN chmod 0755 /app/entrypoint.sh

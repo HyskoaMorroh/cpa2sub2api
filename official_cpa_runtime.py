@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import copy
 import hashlib
 import hmac
@@ -14,13 +15,17 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import quote, unquote, urlsplit
+from urllib.request import ProxyHandler, build_opener
 
 from relay.config import _atomic_write, _private_dir, _state_lock
 
 
 FORMAT = "cpa2sub2api-official-runtime"
 SCOPE_HEADER = "x-cpa-request-scope"
+PIN_HEADER = "x-cpa2sub2api-pin"
+PIN_REGISTRY = "/__cpa2sub2api/registry"
 SCOPE_TEMPLATE = "{{user_id}}/{{api_key_id}}/{{request_id}}"
 ROOT = Path(__file__).resolve().parent
 HOP_HEADERS = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -32,6 +37,10 @@ class OfficialRuntimeError(RuntimeError):
     pass
 
 
+class RoutePinError(OfficialRuntimeError):
+    pass
+
+
 def canonical(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
                       allow_nan=False).encode("utf-8")
@@ -39,6 +48,60 @@ def canonical(value):
 
 def digest(value):
     return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def _header_snapshot(headers):
+    names = {}
+    for name, value in headers.items():
+        key = name.lower()
+        if (not re.fullmatch(r"[!#$%&'*+.^_\x60|~0-9a-z-]+", key) or key in names
+                or not isinstance(value, str) or any(mark in value for mark in ("\x00", "\r", "\n"))):
+            raise RoutePinError("source_route_headers_invalid")
+        names[key] = value
+    snapshot = b"".join(key.encode() + b"\0" + names[key].encode() + b"\0" for key in sorted(names))
+    return {"headers_sha256": hashlib.sha256(snapshot).hexdigest(), "header_names": sorted(names)}
+
+
+def _pin_header(key, bundle, route_id, auth_id, credential_sha, headers_sha, method, request_uri):
+    def encoded(data):
+        return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+    payload = encoded(canonical({
+        "v": 1, "generation": bundle["sha256"], "source_sha256": bundle["source_sha256"],
+        "route_id": route_id, "auth_id": auth_id, "credential_sha256": credential_sha,
+        "headers_sha256": headers_sha, "ts": int(time.time()), "nonce": os.urandom(16).hex(),
+        "method": method, "request_uri": request_uri,
+    }))
+    signature = hmac.digest(key, b"cpa2sub2api-pin-v1." + payload, "sha256")
+    return (payload + b"." + encoded(signature)).decode("ascii")
+
+
+def _pin_routes(bundle, registry):
+    import build_sub2api_release as release
+
+    if (not isinstance(registry, dict) or registry.get("generation") != bundle["sha256"]
+            or registry.get("source_sha256") != bundle["source_sha256"]
+            or not isinstance(registry.get("entries"), list)):
+        raise RoutePinError("source_route_registry_generation_mismatch")
+    by_identity = {}
+    for entry in registry["entries"]:
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(field), str) and entry[field] for field in (
+                "section", "base_url", "credential_sha256", "headers_sha256", "auth_id")):
+            raise RoutePinError("source_route_registry_invalid")
+        if any(not re.fullmatch(r"[0-9a-f]{64}", entry[field]) for field in ("credential_sha256", "headers_sha256")):
+            raise RoutePinError("source_route_registry_invalid")
+        identity = release._identity(entry["section"], entry["base_url"], entry["credential_sha256"])
+        by_identity.setdefault((tuple(identity), entry["headers_sha256"]), []).append(entry["auth_id"])
+    routes = {}
+    for route_id, route in bundle["routes"].items():
+        if route["disabled"]:
+            continue
+        pin = route.get("pin")
+        matches = by_identity.get((tuple(route["identity"]), pin["headers_sha256"]), ()) if pin else ()
+        if len(matches) != 1:
+            raise RoutePinError("source_route_binding_missing_or_ambiguous")
+        routes[route_id] = matches[0]
+    return routes
 
 
 def client_keys(document):
@@ -77,11 +140,9 @@ def settings(document):
     port = server.get("port", document.get("port", 8317))
     if type(port) is not int or not 1 <= port <= 65535:
         raise OfficialRuntimeError("official_cpa_server_port_invalid")
-    tls = server.get("tls", document.get("tls", {}))
-    scheme = "https" if isinstance(tls, dict) and tls.get("enable") is True else "http"
     return {
         "base_url": os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL", "http://official-cpa-runtime:8381"),
-        "cpa_base_url": os.environ.get("CPA2SUB2API_OFFICIAL_CPA_BASE_URL", "%s://127.0.0.1:%d" % (scheme, port)),
+        "cpa_base_url": os.environ.get("CPA2SUB2API_OFFICIAL_CPA_BASE_URL", "http://127.0.0.1:%d" % port),
     }
 
 
@@ -95,6 +156,27 @@ def _origin(value):
             or parsed.password is not None or parsed.query or parsed.fragment or parsed.path.rstrip("/")):
         raise OfficialRuntimeError("official_runtime_origin_invalid")
     return value.rstrip("/")
+
+
+def require_ready(bundle):
+    origin = os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN") or bundle["binding"]["base_url"]
+    try:
+        opener = build_opener(ProxyHandler({}))
+        with opener.open(_origin(origin) + "/health", timeout=35) as response:
+            if response.status != 200:
+                raise OfficialRuntimeError("official_cpa_runtime_health_unavailable")
+            health = json.loads(response.read(65536))
+    except HTTPError as exc:
+        exc.close()
+        raise OfficialRuntimeError("官方 CPA runtime 健康检查返回 HTTP %d，已停止同步。" % exc.code) from None
+    except (OSError, ValueError, OfficialRuntimeError):
+        raise OfficialRuntimeError("官方 CPA runtime 健康检查无法读取，已停止同步。") from None
+    if (not isinstance(health, dict) or health.get("status") != "ready"
+            or health.get("source_sha256") != bundle["source_sha256"]
+            or (any(route.get("pin") for route in bundle.get("routes", {}).values()) and
+                (health.get("generation") != bundle["sha256"]
+                 or (health.get("consumer") or {}).get("pin_protocol") != 1))):
+        raise OfficialRuntimeError("官方 CPA runtime 尚未 ready 或源配置不匹配，已停止同步。")
 
 
 def build_plan(document, entries, seconds, contract, report, concurrency, keep_plain, empty, binding=None, *, source_yaml=None):
@@ -142,11 +224,17 @@ def build_plan(document, entries, seconds, contract, report, concurrency, keep_p
         account = item["account"]
         mapping = account["credentials"]["model_mapping"]
         original = copy.deepcopy(account["extra"]["cpa2sub2api_source"])
-        source_entries = [{key: copy.deepcopy(value) for key, value in entry.items() if key not in {"api_key", "headers", "v8_fields"}}
-                          for entry in entries if release._identity(entry["section"], entry["base_url"],
-                          hashlib.sha256(entry["api_key"].encode()).hexdigest()) == item["identity"]]
+        sources = [entry for entry in entries if release._identity(entry["section"], entry["base_url"],
+                   hashlib.sha256(entry["api_key"].encode()).hexdigest()) == item["identity"]]
+        source_entries = [{key: copy.deepcopy(value) for key, value in entry.items()
+                           if key not in {"api_key", "headers", "v8_fields"}} for entry in sources]
         routes[route_id] = {"identity": identity, "token": token, "models": list(mapping), "model_mapping": mapping.copy(),
                             "disabled": account["extra"]["cpa2sub2api_desired_status"] == "inactive"}
+        if not routes[route_id]["disabled"]:
+            snapshots = [_header_snapshot(entry["headers"]) for entry in sources]
+            if not snapshots or any(snapshot != snapshots[0] for snapshot in snapshots):
+                raise RoutePinError("source_route_headers_ambiguous")
+            routes[route_id]["pin"] = snapshots[0]
         account["credentials"].update({"base_url": binding["base_url"] + "/r/" + route_id,
                                        "api_key": token,
                                        "header_override_enabled": True,
@@ -215,7 +303,7 @@ def validate_bundle(bundle):
     for value in bundle["binding"].values():
         _origin(value)
     for route_id, route in bundle["routes"].items():
-        if (not isinstance(route, dict) or set(route) - {"model_mapping"} != {"identity", "token", "models", "disabled"}
+        if (not isinstance(route, dict) or set(route) - {"model_mapping", "pin"} != {"identity", "token", "models", "disabled"}
                 or not isinstance(route["identity"], list) or len(route["identity"]) != 3
                 or route_id != digest(route["identity"])[:40] or type(route["disabled"]) is not bool
                 or not isinstance(route["models"], list) or any(not isinstance(model, str) for model in route["models"])):
@@ -224,6 +312,13 @@ def validate_bundle(bundle):
                 or set(route["model_mapping"]) != set(route["models"])
                 or any(not isinstance(target, str) or not target for target in route["model_mapping"].values())):
             raise OfficialRuntimeError("official_runtime_route_invalid")
+        if "pin" in route:
+            pin = route["pin"]
+            if (not isinstance(pin, dict) or set(pin) != {"headers_sha256", "header_names"}
+                    or not isinstance(pin["headers_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", pin["headers_sha256"])
+                    or not isinstance(pin["header_names"], list)
+                    or any(not isinstance(name, str) or name != name.lower() for name in pin["header_names"])):
+                raise RoutePinError("source_route_binding_invalid")
         expected = hmac.new(signer, canonical([FORMAT, route["identity"]]), hashlib.sha256).hexdigest()
         if not isinstance(route["token"], str) or not hmac.compare_digest(expected, route["token"]):
             raise OfficialRuntimeError("official_runtime_route_token_invalid")
@@ -293,6 +388,7 @@ def _token(headers):
 
 def _headers(headers, *, request=False, preserve_auth=False, preserve_scope=False):
     blocked = set(HOP_HEADERS)
+    blocked.add(PIN_HEADER)
     blocked.update(part.strip().lower() for part in headers.get("Connection", "").split(",") if part.strip())
     if request:
         if not preserve_auth:
@@ -340,6 +436,8 @@ class OfficialRuntime:
         self.consumer = None
         self.consumer_proof = None
         self.consumer_generation = None
+        self.consumer_pin = None
+        self.consumer_routes = {}
         self.consumer_home = None
         self.consumer_run = None
         self.last_consumer_error = None
@@ -385,6 +483,7 @@ class OfficialRuntime:
         _private_dir(self.state_dir)
         env = dict(os.environ)
         env["CPA2SUB2API_OFFICIAL_RUNTIME_STATE"] = str(self.state_dir)
+        env["CPA2SUB2API_OFFICIAL_RUNTIME"] = "official"
         missing = [name for name in ("SUB2API_REPO", "CPA_REPO", "CPAMP_REPO") if not env.get(name)]
         if missing:
             raise OfficialRuntimeError("official_cpa_rebuild_env_missing: " + ",".join(missing))
@@ -406,7 +505,10 @@ class OfficialRuntime:
             raise OfficialRuntimeError(
                 "official_cpa_source_rebuild_failed: "
                 + (detail[-1][:300] if detail else "exit %d" % result.returncode))
-        activate_bundle(load_bundle(self.state_dir, staged=True), self.state_dir)
+        staged = load_bundle(self.state_dir, staged=True)
+        if not self._source_matches(staged):
+            raise OfficialRuntimeError("official_cpa_source_binding_mismatch")
+        activate_bundle(staged, self.state_dir)
         return load_bundle(self.state_dir)
 
     def _source_stamp(self):
@@ -477,6 +579,8 @@ class OfficialRuntime:
                     await self.consumer.wait()
             self.consumer = None
         self.consumer_generation = None
+        self.consumer_pin = None
+        self.consumer_routes.clear()
         self.consumer_proof = None
         if self.consumer_run is not None:
             self.consumer_run.unlink(missing_ok=True)
@@ -484,6 +588,8 @@ class OfficialRuntime:
 
     async def _ensure_consumer(self, bundle):
         if self.consumer_binary is None:
+            if any(not route["disabled"] for route in bundle["routes"].values()):
+                raise RoutePinError("source_route_adapter_unavailable")
             return
         async with self.activate_lock:
             if (self.consumer_generation == bundle["sha256"] and self.consumer is not None
@@ -520,7 +626,18 @@ class OfficialRuntime:
             # cannot read; an absent auth-dir also defaults to an inaccessible path.
             execution_auth = self.state_dir / "consumer-auth"
             _private_dir(execution_auth)
-            execution_document["auth-dir"] = str(execution_auth)
+            origin = urlsplit(bundle["binding"]["cpa_base_url"])
+            if origin.hostname not in {"127.0.0.1", "::1"} or origin.scheme != "http" or origin.port is None:
+                raise RoutePinError("source_route_adapter_must_use_loopback")
+            server = oauth = execution_document
+            if execution_document.get("config-version") == 8 or isinstance(execution_document.get("api-keys"), dict):
+                server, oauth = (execution_document.setdefault(section, {}) for section in ("server", "oauth"))
+                if not isinstance(server, dict) or not isinstance(oauth, dict):
+                    raise OfficialRuntimeError("official_cpa_execution_layout_invalid")
+            oauth["auth-dir"] = str(execution_auth)
+            server.update(host=origin.hostname, port=origin.port)
+            if isinstance(server.get("tls"), dict):
+                server["tls"]["enable"] = False
             source_bytes = yaml.safe_dump(execution_document, sort_keys=False, allow_unicode=True).encode("utf-8")
             _atomic_write(source_path, source_bytes)
             if yaml.safe_load(source_path.read_bytes()) != execution_document:
@@ -528,6 +645,9 @@ class OfficialRuntime:
             self.consumer_home = self.state_dir / "consumer-home"
             _private_dir(self.consumer_home)
             env = dict(os.environ)
+            pin_key = os.urandom(32)
+            env.update(CPA2SUB2API_PINNING_KEY=pin_key.hex(), CPA2SUB2API_PINNING_GENERATION=bundle["sha256"],
+                       CPA2SUB2API_PINNING_SOURCE_SHA256=bundle["source_sha256"])
             env["HOME"] = str(self.consumer_home)
             if os.name == "nt":
                 env["USERPROFILE"] = str(self.consumer_home)
@@ -550,14 +670,25 @@ class OfficialRuntime:
                         allow_redirects=False, timeout=aiohttp.ClientTimeout(total=3)) as listing:
                         value = await listing.json()
                         names = {model.get("id") for model in value.get("data", []) if isinstance(model, dict)}
-                        if listing.status == 200 and required <= names:
-                            self.consumer_generation = bundle["sha256"]
-                            self.consumer_proof = {"version": version[1], "commit": version[2],
-                                "binary_sha256": hashlib.sha256(self.consumer_binary.read_bytes()).hexdigest(),
-                                "source_sha256": bundle["source_sha256"], "execution_copy_sha256": hashlib.sha256(source_bytes).hexdigest()}
-                            return
+                        if listing.status != 200 or not required <= names:
+                            await asyncio.sleep(0.1)
+                            continue
+                    pin = _pin_header(pin_key, bundle, "registry", "", "", "", "GET", PIN_REGISTRY)
+                    async with self.client.get(bundle["binding"]["cpa_base_url"] + PIN_REGISTRY,
+                                               headers={PIN_HEADER: pin, "Accept-Encoding": "identity"},
+                                               allow_redirects=False, timeout=aiohttp.ClientTimeout(total=3)) as response:
+                        if response.status != 200:
+                            raise RoutePinError("source_route_registry_unavailable")
+                        selected = _pin_routes(bundle, await response.json())
+                    self.consumer_generation = bundle["sha256"]
+                    self.consumer_pin, self.consumer_routes = pin_key, selected
+                    self.consumer_proof = {"version": version[1], "commit": version[2], "pin_protocol": 1,
+                                           "bound_routes": len(selected),
+                                           "binary_sha256": hashlib.sha256(self.consumer_binary.read_bytes()).hexdigest(),
+                                           "source_sha256": bundle["source_sha256"], "execution_copy_sha256": hashlib.sha256(source_bytes).hexdigest()}
+                    return
                 except Exception as exc:
-                    self.last_consumer_error = "%s: %s" % (type(exc).__name__, exc)
+                    self.last_consumer_error = str(exc) if isinstance(exc, RoutePinError) else type(exc).__name__
                 await asyncio.sleep(0.1)
             await self._stop_consumer()
             detail = (": " + self.last_consumer_error) if self.last_consumer_error else ""
@@ -571,7 +702,6 @@ class OfficialRuntime:
             bundle = load_bundle(self.state_dir)
         except (OfficialRuntimeError, OSError, ValueError):
             raise error
-        self.last_rebuild_error = str(error) or type(error).__name__
         return bundle
 
     async def health(self, _request):
@@ -602,7 +732,7 @@ class OfficialRuntime:
                                   "consumer": self.consumer_proof, "external_consumer": self.consumer_binary is None})
 
     async def forward(self, request):
-        from aiohttp import web
+        from aiohttp import WSServerHandshakeError, web
         from yarl import URL
 
         leased = False
@@ -611,13 +741,11 @@ class OfficialRuntime:
                 bundle = self.bound_bundle()
             except (OfficialRuntimeError, OSError, ValueError) as exc:
                 bundle = self._stale_bundle(exc)
-            await self._ensure_consumer(bundle)
-            self.active += 1
-            leased = True
             raw = request.rel_url.raw_path
             token = _token(request.headers)
             full = raw.startswith("/cpa/")
             route = None
+            route_id = None
             if full:
                 path = raw[4:]
                 if not any(hmac.compare_digest(token, key) for key in client_keys(bundle["source_document"]) + [bundle["control_token"]]):
@@ -626,7 +754,8 @@ class OfficialRuntime:
                 match = re.fullmatch(r"/r/([0-9a-f]{40})(/.*)", raw)
                 if not match:
                     raise OfficialRuntimeError("official_runtime_route_invalid")
-                route = bundle["routes"].get(match[1])
+                route_id = match[1]
+                route = bundle["routes"].get(route_id)
                 path = match[2]
                 if route is None or not hmac.compare_digest(token, route["token"]):
                     try:
@@ -638,6 +767,19 @@ class OfficialRuntime:
                     return web.json_response({"error": "authentication_required"}, status=401)
                 if route["disabled"]:
                     return web.json_response({"error": "source_account_inactive"}, status=403)
+                if not route.get("pin"):
+                    return web.json_response({"error": "source_route_binding_missing"}, status=403)
+            try:
+                await self._ensure_consumer(bundle)
+            except RoutePinError:
+                if route is not None:
+                    return web.json_response({"error": "source_route_binding_invalid"}, status=403)
+                raise
+            self.active += 1
+            leased = True
+            if route is not None and (self.consumer_generation != bundle["sha256"] or not self.consumer_pin
+                                      or route_id not in self.consumer_routes):
+                return web.json_response({"error": "source_route_binding_missing"}, status=403)
             path = _path(path)
             if path == "/v1/models" and route is not None:
                 return web.json_response({"object": "list", "data": [
@@ -667,12 +809,24 @@ class OfficialRuntime:
             keys = client_keys(bundle["source_document"])
             original_auth = full and token in keys
             headers = _headers(request.headers, request=True, preserve_auth=original_auth, preserve_scope=full)
-            if keys and not original_auth:
+            if route is not None:
+                snapshot = route["pin"]
+                headers = [(name, value) for name, value in headers if name.lower() not in snapshot["header_names"]]
+                headers.append((PIN_HEADER, _pin_header(
+                    self.consumer_pin, bundle, route_id, self.consumer_routes[route_id],
+                    route["identity"][2], snapshot["headers_sha256"], request.method, target.raw_path_qs)))
+            elif keys and not original_auth:
                 headers.append(("Authorization", "Bearer " + keys[0]))
             if websocket:
-                return await self._websocket(request, target, headers, route)
+                try:
+                    return await self._websocket(request, target, headers, route)
+                except WSServerHandshakeError as exc:
+                    if route is not None and exc.status in {401, 403}:
+                        return web.Response(status=exc.status)
+                    raise
             scope = request.headers.get(SCOPE_HEADER, "") if route is not None else ""
-            scope_key = scope if scope and bundle.get("scope_variable_open", "{{") not in scope else None
+            scope_key = ((bundle["sha256"], route_id, scope)
+                         if scope and bundle.get("scope_variable_open", "{{") not in scope else None)
             now = time.monotonic()
             self.errors = {key: value for key, value in self.errors.items() if value[0] > now}
             if scope_key in self.pending:
