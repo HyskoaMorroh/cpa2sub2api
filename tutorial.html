@@ -185,7 +185,31 @@ Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: m
 
 <h3>同条目多 Key 差异不再中断生成</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-同一 host+section+base-url 的多个 Key 实时目录不同，不再抛“逐凭据终检失败”并拒绝写出。现在保留任一 Key 能服务的模型（并集），只删除所有 Key 都不能服务的模型；每个 Key 的 404/model_not_found 单独冷却 3 分钟，请求继续尝试下一个支持该模型的上游。最新 GUI 84,013,516 bytes / 2026-12-08 01:01:25。
+同一 host+section+base-url 的多个 Key 实时目录不同，不再抛“逐凭据终检失败”并拒绝写出。现在保留任一 Key 能服务的模型（并集），只删除所有 Key 都不能服务的模型；每个 Key 的 404/model_not_found 单独冷却 3 分钟，请求继续尝试下一个支持该模型的上游。最新 GUI 84,015,696 bytes / 2026-12-08 01:41:41。
+</div>
+
+
+<h3>runanytime 实测：并集保留，无法服务的模型才删除</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+2026-12-08 01:04 对 runanytime 4 个真实 Key 执行 /v1/models：共同缺失的 gemini-2.5-pro、gemini-3.1-pro-preview、gemini-3.1-pro-preview-customtools 被删除；claude-sonnet-4-6、gpt-6-astra、grok-4.7 由能服务的 Key 保留。校验不再抛“逐凭据终检失败”，配置可写出。单 Key 缺模型由 404/model_not_found 冷却换路处理。
+</div>
+
+
+<h3>批量检测提速：有界并发</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+批量探活默认并发从 1 提升到 4（可用 --probe-concurrency 1..8）；逐凭据终检用最多 8 个线程、单站最多 1 个并发，并对相同 URL+Key+Headers+Proxy 做签名缓存。跨站可并行；同站多 Key 仍受上游限流，不会因为无限制加线程而更快。优先靠 1 天缓存减少请求；单站保持 1 个并发最稳。
+</div>
+
+
+<h3>全量生成实测通过</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+2026-12-08 01:39 用最新代码执行完整批量生成：112 个凭据通过、121 个未核验；runanytime 4 个 Key 差异按并集处理；站点分类/CHANGES/会话粘性报告均更新；写出 20,289 行配置；没有 zlib 错误，也没有逐凭据终检失败。GUI 现在若在配置写出后遇到 zlib 文档错误，只警告并继续，不再弹 error；若配置未写出才报错并写 out/gui-worker-error.log。
+</div>
+
+
+<h3>内联图片自动压缩（解决 1 MiB 图片限制）</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+runtime 在转发前只处理 <code>data:image/...;base64,</code> 内联图片：超过 1,048,576 字节时自动缩放/重新编码，小于上限不改，远程 http(s) 图片 URL 不下载。日志 <code>[runtime] downscaled N inline image(s)</code>。需要 VPS 使用新版镜像 <code>swhesong/cpa2sub2api:20261208</code>（含 Pillow 和 image_normalize）。
 </div>
 
 <script>

@@ -21,6 +21,11 @@ from urllib.request import ProxyHandler, build_opener
 
 from relay.config import _atomic_write, _private_dir, _state_lock
 
+try:
+    import image_normalize
+except ImportError:  # optional in minimal test environments
+    image_normalize = None
+
 
 FORMAT = "cpa2sub2api-official-runtime"
 SCOPE_HEADER = "x-cpa-request-scope"
@@ -792,6 +797,12 @@ class OfficialRuntime:
                     model = unquote(resource if separator else operation)
                 else:
                     value = json.loads(body) if body else {}
+                    if image_normalize is not None and isinstance(value, (dict, list)):
+                        value, changed_images = image_normalize.normalize(value)
+                        if changed_images:
+                            body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                            print(f"[runtime] downscaled {changed_images} inline image(s) to fit the model limit",
+                                  file=sys.stderr)
                     model = value.get("model") if isinstance(value, dict) else None
                 try:
                     registered = _registered_model(route, model)

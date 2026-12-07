@@ -22,3 +22,6 @@ curl_cffi>=0.17.0,<0.18; python_version >= "3.10"
 
 # 类型检查
 # mypy>=1.4.0
+
+# Inline image normalization (per-model image byte caps)
+Pillow>=10,<13

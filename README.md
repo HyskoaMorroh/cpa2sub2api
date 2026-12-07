@@ -859,3 +859,31 @@ credential#4d29546c: 缺 claude-sonnet-4-6 / gemini 三项 / grok-4.7
 ```
 
 单 Key 缺模型不再拖累整条；请求遇到 404/model_not_found 会冷却该 Key 的该模型并尝试下一个上游。
+
+
+### 2026-12-08 01:55 内联图片自动压缩
+
+之前项目**没有**处理图片大小，只处理模型目录和请求体上限；`gpt-6.1-sol` 的 1 MiB 限制来自上游模型。
+
+现在 `official_cpa_runtime.py` 在转发前调用 `image_normalize.py`：
+
+```text
+只处理 data:image/...;base64, 内联图片
+超过 1,048,576 字节 → 缩放/重新编码到上限以下
+小于上限 → 不改
+远程 http(s) 图片 URL → 不下载、不改
+```
+
+日志：
+
+```text
+[runtime] downscaled N inline image(s) to fit the model limit
+```
+
+因此 Codex 发送大截图时，runtime 会自动压缩后再交给上游，避免：
+
+```text
+model rejects images larger than 1048576 bytes
+```
+
+前提：VPS 使用新版 runtime 镜像 `swhesong/cpa2sub2api:20261208`（已含 Pillow 和 image_normalize）。

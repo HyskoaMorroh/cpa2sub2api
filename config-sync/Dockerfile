@@ -10,5 +10,9 @@ COPY --chmod=0755 config-sync/entrypoint.sh /app/config-sync.sh
 # Overlay the current sync/runtime code without rebuilding the Go layer.
 COPY build_sub2api_release.py /app/build_sub2api_release.py
 COPY official_cpa_runtime.py /app/official_cpa_runtime.py
+COPY image_normalize.py /app/image_normalize.py
+USER root
+RUN python -m pip install --no-cache-dir "Pillow>=10,<13"
+USER app
 
 ENTRYPOINT ["/app/config-sync.sh"]

@@ -86,3 +86,5 @@ native-runtime-env.not-applied.txt
 # Config watcher sidecar
 !config-sync/
 !config-sync/entrypoint.sh
+
+!image_normalize.py
