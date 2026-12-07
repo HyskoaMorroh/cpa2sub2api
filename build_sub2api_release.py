@@ -1556,17 +1556,17 @@ def _plan_entries(entries, cooldown_seconds, contract, report, concurrency, keep
     import priority_policy
     by_site: dict = {}
     for item in plan:
-        site = (item["section"], urllib.parse.urlsplit(item["identity"][1]).hostname or item["identity"][1])
+        host = urllib.parse.urlsplit(item["identity"][1]).hostname or item["identity"][1]
+        # Keys of one upstream may legitimately carry different CPA priorities
+        # (a key-level override).  Rank each priority tier separately instead of
+        # rejecting the whole config: higher CPA priority must still map to a
+        # better Sub2API rank, and each account keeps its own projection.
+        site = (item["section"], host, item["_cpa_priority"])
         item["_priority_site"] = site
         by_site.setdefault(site, []).append(item)
     by_section = {}
     for site, items in by_site.items():
-        priorities = {item["_cpa_priority"] for item in items}
-        if len(priorities) != 1:
-            raise NativeProjectionError(
-                "同类型同上游的 CPA priority 不一致，无法生成 Sub2API 单账号：%s %s"
-                % (site[0], site[1]))
-        by_section.setdefault(site[0], []).append((site, max(priorities)))
+        by_section.setdefault(site[0], []).append((site, site[2]))
     total_sites = 0
     for section, rows in by_section.items():
         rows.sort(key=lambda pair: (-pair[1], pair[0][1]))

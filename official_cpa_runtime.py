@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -342,21 +343,99 @@ class OfficialRuntime:
         self.consumer_home = None
         self.consumer_run = None
         self.last_consumer_error = None
+        self.last_rebuild_error = None
+        self._watch_task = None
         self.activate_lock = asyncio.Lock()
         self.active = 0
 
-    def bound_bundle(self):
+    def _source_document(self, bundle):
         import build_sub2api_release as release
 
-        bundle = load_bundle(self.state_dir)
+        source_path = self.source_config or self.state_dir / "generations" / bundle["sha256"] / "source.yaml"
         try:
-            source_path = self.source_config or self.state_dir / "generations" / bundle["sha256"] / "source.yaml"
-            source = release._read_direct_cpa_document(str(source_path))
+            return release._read_direct_cpa_document(str(source_path))
         except release.LocalFileError:
             raise OfficialRuntimeError("official_cpa_source_invalid") from None
-        if digest(source) != bundle["source_sha256"]:
-            raise OfficialRuntimeError("official_cpa_source_binding_mismatch")
-        return bundle
+
+    def _source_matches(self, bundle):
+        return digest(self._source_document(bundle)) == bundle["source_sha256"]
+
+    def bound_bundle(self):
+        bundle = load_bundle(self.state_dir)
+        if self._source_matches(bundle):
+            return bundle
+        # A release only exports STAGED until something activates it.  Adopt the
+        # staged batch when it matches the mounted source, so generating a batch
+        # cannot leave /health stuck on the previous generation.
+        try:
+            staged = load_bundle(self.state_dir, staged=True)
+        except (OfficialRuntimeError, OSError, ValueError):
+            staged = None
+        if staged is not None and self._source_matches(staged):
+            activate_bundle(staged, self.state_dir)
+            return load_bundle(self.state_dir)
+        raise OfficialRuntimeError("official_cpa_source_binding_mismatch")
+
+    def rebuild_from_source(self):
+        """Regenerate and activate the batch from --source-config in this image."""
+        if not self.source_config:
+            raise OfficialRuntimeError("official_cpa_source_unavailable")
+        script = ROOT / "build_sub2api_release.py"
+        output = self.state_dir / "generated-release.json"
+        _private_dir(self.state_dir)
+        env = dict(os.environ)
+        env["CPA2SUB2API_OFFICIAL_RUNTIME_STATE"] = str(self.state_dir)
+        missing = [name for name in ("SUB2API_REPO", "CPA_REPO", "CPAMP_REPO") if not env.get(name)]
+        if missing:
+            raise OfficialRuntimeError("official_cpa_rebuild_env_missing: " + ",".join(missing))
+        try:
+            binding = load_bundle(self.state_dir)["binding"]
+        except (OfficialRuntimeError, OSError, ValueError):
+            binding = {}
+        if binding.get("base_url"):
+            env["CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL"] = binding["base_url"]
+        if binding.get("cpa_base_url"):
+            env["CPA2SUB2API_OFFICIAL_CPA_BASE_URL"] = binding["cpa_base_url"]
+        result = subprocess.run(
+            [sys.executable, str(script), "--direct", "--config", str(self.source_config),
+             "--output", str(output)],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=900, env=env,
+        )
+        if result.returncode:
+            detail = (result.stderr or result.stdout or "").strip().splitlines()
+            raise OfficialRuntimeError(
+                "official_cpa_source_rebuild_failed: "
+                + (detail[-1][:300] if detail else "exit %d" % result.returncode))
+        activate_bundle(load_bundle(self.state_dir, staged=True), self.state_dir)
+        return load_bundle(self.state_dir)
+
+    def _source_stamp(self):
+        if not self.source_config:
+            return None
+        stat = self.source_config.stat()
+        return stat.st_mtime_ns, stat.st_size
+
+    async def _watch_source(self, last):
+        last_attempt = 0.0
+        while True:
+            await asyncio.sleep(2)
+            try:
+                stamp = self._source_stamp()
+            except OSError:
+                continue
+            changed = stamp != last
+            retry = bool(self.last_rebuild_error) and time.monotonic() - last_attempt >= 60
+            if not (changed or retry):
+                continue
+            if changed:
+                last = stamp
+                await asyncio.sleep(1)
+            last_attempt = time.monotonic()
+            try:
+                await asyncio.to_thread(self.rebuild_from_source)
+                self.last_rebuild_error = None
+            except Exception as exc:  # keep the previous batch, retry in 60s
+                self.last_rebuild_error = str(exc)
 
     async def start(self, _app):
         import aiohttp
@@ -364,8 +443,25 @@ class OfficialRuntime:
         self.client = aiohttp.ClientSession(trust_env=False, auto_decompress=False,
             cookie_jar=aiohttp.DummyCookieJar(), timeout=aiohttp.ClientTimeout(total=None),
             skip_auto_headers={"User-Agent", "Content-Type"})
+        if self.source_config:
+            try:
+                self.bound_bundle()
+            except (OfficialRuntimeError, OSError, ValueError):
+                try:
+                    await asyncio.to_thread(self.rebuild_from_source)
+                    self.last_rebuild_error = None
+                except Exception as exc:
+                    self.last_rebuild_error = str(exc)
+            self._watch_task = asyncio.create_task(self._watch_source(self._source_stamp()))
 
     async def close(self, _app):
+        if self._watch_task is not None:
+            self._watch_task.cancel()
+            try:
+                await self._watch_task
+            except asyncio.CancelledError:
+                pass
+            self._watch_task = None
         if self.client is not None:
             await self.client.close()
         await self._stop_consumer()
@@ -415,8 +511,8 @@ class OfficialRuntime:
             import yaml
             source_path = self.consumer_run
             # The source config often points auth-dir at /root/.cli-proxy-api,
-            # which the image's app user cannot read. The execution copy uses a
-            # private writable auth directory; the source document and bundle
+            # which the image's app user cannot read.  The execution copy uses
+            # a private writable auth directory; the source document and bundle
             # binding remain authoritative for all other fields.
             execution_document = copy.deepcopy(bundle["source_document"])
             # Always point the execution copy at a writable auth directory.
@@ -467,14 +563,40 @@ class OfficialRuntime:
             detail = (": " + self.last_consumer_error) if self.last_consumer_error else ""
             raise OfficialRuntimeError("official_cpa_model_registry_not_ready" + detail)
 
+    def _stale_bundle(self, error):
+        """Keep the last activated generation serving through a transient rebuild failure."""
+        if os.environ.get("CPA2SUB2API_RUNTIME_ALLOW_STALE", "1").strip().lower() in {"0", "false", "no"}:
+            raise error
+        try:
+            bundle = load_bundle(self.state_dir)
+        except (OfficialRuntimeError, OSError, ValueError):
+            raise error
+        self.last_rebuild_error = str(error) or type(error).__name__
+        return bundle
+
     async def health(self, _request):
         from aiohttp import web
 
         try:
             bundle = self.bound_bundle()
             await self._ensure_consumer(bundle)
-        except (OfficialRuntimeError, OSError, ValueError):
-            return web.json_response({"status": "unavailable", "error": "source_binding_invalid"}, status=503)
+        except (OfficialRuntimeError, OSError, ValueError) as exc:
+            try:
+                bundle = self._stale_bundle(exc)
+                await self._ensure_consumer(bundle)
+            except (OfficialRuntimeError, OSError, ValueError):
+                return web.json_response({"status": "unavailable",
+                                          "error": str(exc) or type(exc).__name__,
+                                          "rebuild_error": self.last_rebuild_error}, status=503)
+            return web.json_response({"status": "degraded",
+                                      "stale": True,
+                                      "error": str(exc) or type(exc).__name__,
+                                      "rebuild_error": self.last_rebuild_error,
+                                      "source_sha256": bundle["source_sha256"],
+                                      "generation": bundle["sha256"],
+                                      "official_cpa": True,
+                                      "consumer": self.consumer_proof,
+                                      "external_consumer": self.consumer_binary is None}, status=200)
         return web.json_response({"status": "ready", "source_sha256": bundle["source_sha256"],
                                   "generation": bundle["sha256"], "official_cpa": True,
                                   "consumer": self.consumer_proof, "external_consumer": self.consumer_binary is None})
@@ -485,7 +607,10 @@ class OfficialRuntime:
 
         leased = False
         try:
-            bundle = self.bound_bundle()
+            try:
+                bundle = self.bound_bundle()
+            except (OfficialRuntimeError, OSError, ValueError) as exc:
+                bundle = self._stale_bundle(exc)
             await self._ensure_consumer(bundle)
             self.active += 1
             leased = True
@@ -655,6 +780,10 @@ def main(argv=None):
     parser.add_argument("--consumer-workdir", default="", help="官方 CPA 的工作目录，保留源配置相对资源路径。")
     parser.add_argument("--activate-staged", action="store_true", help="目标同步完成后激活已暂存的完整源批次。")
     options = parser.parse_args(argv)
+    if not options.source_config:
+        mounted_source = Path("/app/config.yaml")
+        if mounted_source.is_file():
+            options.source_config = str(mounted_source)
     if options.activate_staged:
         result = activate_bundle(load_bundle(options.state_dir, staged=True), options.state_dir)
         print(json.dumps(result))
