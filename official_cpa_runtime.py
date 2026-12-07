@@ -171,11 +171,11 @@ def require_ready(bundle):
         raise OfficialRuntimeError("官方 CPA runtime 健康检查返回 HTTP %d，已停止同步。" % exc.code) from None
     except (OSError, ValueError, OfficialRuntimeError):
         raise OfficialRuntimeError("官方 CPA runtime 健康检查无法读取，已停止同步。") from None
+    has_routes = bool(bundle.get("routes"))
     if (not isinstance(health, dict) or health.get("status") != "ready"
             or health.get("source_sha256") != bundle["source_sha256"]
-            or (any(route.get("pin") for route in bundle.get("routes", {}).values()) and
-                (health.get("generation") != bundle["sha256"]
-                 or (health.get("consumer") or {}).get("pin_protocol") != 1))):
+            or (has_routes and (health.get("generation") != bundle.get("sha256")
+                                or (health.get("consumer") or {}).get("pin_protocol") != 1))):
         raise OfficialRuntimeError("官方 CPA runtime 尚未 ready 或源配置不匹配，已停止同步。")
 
 

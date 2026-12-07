@@ -140,10 +140,18 @@ class Workbench:
         report, empty = {}, set()
         runtime_bundle = {}
         if site_file:
+            source_block = doc.get("source") or {}
+            import official_cpa_runtime
+            current_doc = release._read_direct_cpa_document(str(self.config))
+            if official_cpa_runtime.available(current_doc) and not source_block.get("official_cpa_runtime"):
+                raise transfer.TransferError("当前配置使用官方 CPA Runtime；站内导入文件缺少 official_cpa_runtime 执行块，会绕过逐路由绑定。请重新生成。")
             plan = release.read_site_import(doc, contract, report, empty, runtime_bundle=runtime_bundle)
         else:
             import tool
             plan = release.direct_plan(str(self.config), contract, report, max(1, int(tool.load_settings().get("default_concurrency") or 3)), empty_credential_scopes=empty, runtime_bundle=runtime_bundle)
+        if runtime_bundle:
+            import official_cpa_runtime
+            official_cpa_runtime.require_ready(runtime_bundle)
         rows = [p["account"] for p in plan]
         active = [r for r in rows if r["extra"].get("cpa2sub2api_desired_status") != "inactive"]
         def equals(accounts):

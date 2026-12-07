@@ -597,6 +597,8 @@ def verify_contract(*, sub2api_ref: str | None = None, offline: bool = False, cu
     if not current:
         return _read_contract(sub2api_ref, offline)
     if offline:
+        if os.environ.get("CPA2SUB2API_ALLOW_CACHED_CONTRACTS") == "1":
+            return _read_contract(sub2api_ref, True)
         raise ContractError("正式转换需要在线读取 GitHub 源码，离线缓存仅供诊断。")
     heads, target = _current_revisions(sub2api_ref)
     current_contract = _read_contract(None, False, heads, heads[SUB2API_REPO])
@@ -2921,8 +2923,9 @@ def main(argv=None) -> int:
                         help="把同步明细写到这个 JSON 文件（不含密钥）。不给时写到输出文件所在的目录：预演是 %s，"
                              "执行是 %s" % (PREVIEW_REPORT_NAME, SYNC_REPORT_NAME))
     args = parser.parse_args(argv)
-    if args.offline:
-        raise ContractError("正式转换需要在线读取 GitHub 源码，离线缓存仅供诊断。")
+    if args.offline and os.environ.get("CPA2SUB2API_ALLOW_CACHED_CONTRACTS") != "1":
+        raise ContractError("正式转换需要在线读取 GitHub 源码，离线缓存仅供诊断；"
+                            "如已人工核对缓存，可设置 CPA2SUB2API_ALLOW_CACHED_CONTRACTS=1。")
     if args.show_models:
         if not args.direct or any((args.sync, args.sync_preview, args.all_targets, args.yes, args.output,
                                    args.full_output, args.sanitized_output, args.sync_report)):

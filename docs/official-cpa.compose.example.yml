@@ -5,6 +5,11 @@ services:
     platform: ${CPA2SUB2API_PLATFORM:?设置 CPA2SUB2API_PLATFORM}
     profiles: [official-cpa]
     restart: "no"
+    pull_policy: missing
+    # 一次性生成器，保留给人工/紧急执行。
+    depends_on:
+      sub2api:
+        condition: service_healthy
     command:
       - sh
       - -c
@@ -14,8 +19,14 @@ services:
         while [ "$$attempt" -le 3 ]; do
           if python /app/build_sub2api_release.py --direct \
             --config /app/config.yaml \
-            --output /app/out/generated-release.json &&
+            --output /app/out/generated-release.json && \
             python /app/official_cpa_runtime.py --activate-staged; then
+            if [ -n "$${SUB2API_ADMIN_KEY:-}" ]; then
+              python /app/build_sub2api_release.py --direct --sync --yes \
+                --config /app/config.yaml \
+                --output /app/out/generated-release.json \
+                || echo "WARN: Sub2API sync failed" >&2
+            fi
             exit 0
           fi
           attempt=$$((attempt + 1))
@@ -25,6 +36,8 @@ services:
     environment:
       CPA2SUB2API_OFFICIAL_RUNTIME: official
       CPA2SUB2API_OFFICIAL_RUNTIME_STATE: /app/state/official-cpa-runtime
+      SUB2API_BASE_URL: ${SUB2API_BASE_URL:-http://sub2api:8080}
+      SUB2API_ADMIN_KEY: ${SUB2API_ADMIN_KEY:-}
       SUB2API_REPO: ${SUB2API_REPO:?设置 SUB2API_REPO}
       CPA_REPO: ${CPA_REPO:?设置 CPA_REPO}
       CPAMP_REPO: ${CPAMP_REPO:?设置 CPAMP_REPO}
@@ -34,10 +47,44 @@ services:
       - cpa2sub2api-official-out:/app/out
     networks: [sub2api-network]
 
+  cpa2sub2api-config-sync:
+    image: ${CPA2SUB2API_CONFIG_SYNC_IMAGE:-swhesong/cpa2sub2api-config-sync:20261208}
+    platform: ${CPA2SUB2API_PLATFORM:-}
+    pull_policy: missing
+    profiles: [official-cpa]
+    restart: unless-stopped
+    # 独立常驻 watcher：双次 SHA 稳定 + YAML 校验 + 失败退避。
+    # 逻辑封装在 config-sync 镜像中，不在 compose 里堆命令。
+    environment:
+      CPA2SUB2API_OFFICIAL_RUNTIME: official
+      CPA2SUB2API_OFFICIAL_RUNTIME_STATE: /app/state/official-cpa-runtime
+      SUB2API_BASE_URL: ${SUB2API_BASE_URL:-http://sub2api:8080}
+      SUB2API_ADMIN_KEY: ${SUB2API_ADMIN_KEY:-}
+      SUB2API_REPO: ${SUB2API_REPO:-Wei-Shaw/sub2api}
+      CPA_REPO: ${CPA_REPO:-router-for-me/CLIProxyAPI}
+      CPAMP_REPO: ${CPAMP_REPO:-cpamp-hq/cpamp}
+      CONFIG_SYNC_INTERVAL: ${CONFIG_SYNC_INTERVAL:-10}
+      CONFIG_SYNC_MAX_BACKOFF: ${CONFIG_SYNC_MAX_BACKOFF:-300}
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro,z
+      - cpa2sub2api-official-state:/app/state
+      - cpa2sub2api-official-out:/app/out
+    networks: [sub2api-network]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import json,time,pathlib; p=pathlib.Path('/app/state/config-sync-status.json'); s=json.loads(p.read_text()); raise SystemExit(0 if s.get('status') in ('ready','waiting','syncing') and time.time()-s.get('updated',0)<120 else 1)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
   official-cpa-runtime:
     image: ${CPA2SUB2API_OFFICIAL_IMAGE:?设置 CPA2SUB2API_OFFICIAL_IMAGE}
     platform: ${CPA2SUB2API_PLATFORM:?设置 CPA2SUB2API_PLATFORM}
     profiles: [official-cpa]
+    pull_policy: missing
     init: true
     environment:
       SUB2API_REPO: ${SUB2API_REPO:?设置 SUB2API_REPO}
@@ -61,10 +108,11 @@ services:
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
     healthcheck:
-      test: [CMD, python, -c, "import json; from urllib.request import urlopen; response = urlopen('http://127.0.0.1:8381/health', timeout=35); raise SystemExit(0 if json.load(response).get('status') == 'ready' else 1)"]
+      test: [CMD, python, -c, "import json; from urllib.request import urlopen; h=json.load(urlopen('http://127.0.0.1:8381/health', timeout=35)); raise SystemExit(0 if h.get('status')=='ready' and (h.get('consumer') or {}).get('pin_protocol')==1 else 1)"]
       interval: 30s
-      timeout: 40s
+      timeout: 15s
       retries: 3
+      start_period: 180s
 
 volumes:
   cpa2sub2api-official-state:

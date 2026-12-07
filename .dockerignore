@@ -82,3 +82,7 @@ native-supported-*/
 source-original.config.yaml
 *.private.yaml
 native-runtime-env.not-applied.txt
+
+# Config watcher sidecar
+!config-sync/
+!config-sync/entrypoint.sh
