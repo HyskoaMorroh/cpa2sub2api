@@ -176,6 +176,12 @@ openai-compatibility 的 models 是整个条目共用的；异常 Key 仍在 api
 Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: model_not_found: Model "gpt-6.1-terra" is not available for this group</code> 表示账号所属上游分组不提供该模型，不是 runtime 崩溃。NewAPI 的 441 个模型是站点级清单，不是每个 Key 都能用全部模型。现行规则：Key 的 /v1/models 成功时以实时结果为准；网站清单只在探活无证据时回退。不要把 441 中的 gpt-6.1-terra / gpt-6.2-sol 强行保留给不支持它的分组。
 </div>
 
+
+<h3>404 model_not_found 自动换上游</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+发布生成器加入模型级 404 冷却规则：上游返回 <code>model_not_found</code> / <code>not available for this group</code> 时，只冷却该账号的该模型 3 分钟，后续请求继续尝试支持该模型的其他上游；所有候选失败才 503。镜像：<code>swhesong/cpa2sub2api:20261208</code>、<code>:20261208-arm64</code>、<code>swhesong/cpa2sub2api-config-sync:20261208</code>、<code>:20261208-arm64</code>。
+</div>
+
 <script>
 function copyFinal(btn){const pre=btn.parentElement;const text=pre.innerText.replace(/^复制\\s*/,'');navigator.clipboard.writeText(text).then(()=>{btn.textContent='已复制';setTimeout(()=>btn.textContent='复制',1200)}).catch(()=>{btn.textContent='复制失败'});}
 </script>

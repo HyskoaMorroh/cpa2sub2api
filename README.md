@@ -797,3 +797,43 @@ CPA2SUB2API_CONFIG_SYNC_IMAGE=swhesong/cpa2sub2api-config-sync:20261208
 ```
 
 The one-shot `cpa2sub2api-release` remains available for manual recovery.
+
+
+### 2026-12-08 01:00 `model_not_found` 换上游
+
+已加入模型级 404 冷却规则：
+
+```text
+上游返回 404 model_not_found / not available for this group
+→ 只冷却该账号的该模型 3 分钟
+→ 后续请求尝试支持该模型的其他上游
+→ 所有候选都失败才 503
+```
+
+实现：
+
+```text
+build_sub2api_release.py
+  _model_not_found_rule()
+  scope=model
+  error_code=404
+  keywords=model_not_found / model is not available / not available for this group
+```
+
+镜像：
+
+```text
+swhesong/cpa2sub2api:20261208
+swhesong/cpa2sub2api:20261208-arm64
+swhesong/cpa2sub2api-config-sync:20261208
+swhesong/cpa2sub2api-config-sync:20261208-arm64
+```
+
+GitHub：
+
+```text
+https://github.com/HyskoaMorroh/cpa2sub2api
+master commit 29bfce7
+```
+
+注意：这只能让“其他上游确实支持该模型”的情况自动换路；如果所有候选都不支持，503 仍是正确结果。
