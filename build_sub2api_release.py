@@ -3175,8 +3175,13 @@ def main(argv=None) -> int:
 
 def run(argv=None) -> int:
     """命令行入口：能说清原因的错误给一句话和退出码 2，不甩堆栈。"""
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    # Older compose files invoked this as `build_sub2api_release.py release ...`.
+    # `release` was only a label, not a subcommand; accept it for compatibility.
+    if arguments[:1] == ["release"]:
+        arguments = arguments[1:]
     try:
-        return main(argv)
+        return main(arguments)
     except (ContractError, SyncError, LocalFileError) as error:
         print("[停止] %s" % error, file=sys.stderr)
         return 2
