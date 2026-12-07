@@ -64,8 +64,8 @@ GROUP_PREFIX = "CPA"
 # 2026-11-22 在 Sub2API 0.2.24 上用假上游逐项实测：401/402/403/5xx/524 均为「账号保持
 # active、只冷却该模型、请求自动换到下一个站」。
 DIRECT_COOLDOWN_POLICY = {
-    "cooldown_minutes": {"500": 3, "502": 3, "503": 5, "504": 3, "524": 3},
-    "cooldown_any_body_statuses": ["401", "402", "403", "500", "502", "503", "504", "524"],
+    "cooldown_minutes": {"404": 3, "500": 3, "502": 3, "503": 5, "504": 3, "524": 3},
+    "cooldown_any_body_statuses": ["401", "402", "403", "404", "500", "502", "503", "504", "524"],
 }
 
 # 本工具写进账号 extra 的键：同步时只改这些，目标实例自己的运行时键原样保留。
@@ -1081,6 +1081,28 @@ def _header_overrides(headers, platform: str, contract: dict, report: dict | Non
     return kept
 
 
+def _model_not_found_rule(rules):
+    """Ensure an upstream 404 model_not_found is model-scoped and retryable.
+
+    Sub2API otherwise treats a 404 as a client error: no cooldown, no account
+    switch, so a single upstream can turn a valid model into a repeated 503.
+    """
+    result = list(rules or [])
+    for rule in result:
+        if not isinstance(rule, dict):
+            continue
+        if rule.get("status") == 404 and any(
+                "model_not_found" in str(word).lower() or "not available for this group" in str(word).lower()
+                for word in (rule.get("match") or ())):
+            return result
+    result.append({
+        "status": 404,
+        "match": ["model_not_found", "model is not available", "not available for this group"],
+        "action": "continue-and-cooldown",
+    })
+    return result
+
+
 def _cooldown_fields(rules, settings) -> dict:
     import converter
     built, _omitted = converter.build_cooldown(rules, settings)
@@ -1494,7 +1516,7 @@ def _plan_entries(entries, cooldown_seconds, contract, report, concurrency, keep
             _built, omitted = build_cooldown(entry["rules"], settings)
             if omitted:
                 raise NativeProjectionError("V8 request-scoped-errors 含目标无法表达的条件，已停止生成和同步。")
-        credentials.update(_cooldown_fields(entry["rules"], settings))
+        credentials.update(_cooldown_fields(_model_not_found_rule(entry.get("rules")), settings))
         extra = {"cpa2sub2api_source": {"format": 2, "section": section, "base_url": entry["base_url"],
                                         "key_sha256": digest},
                  "cpa2sub2api_desired_status": "inactive" if disabled else "active"}
