@@ -869,3 +869,26 @@ model rejects images larger than 1048576 bytes
 ```
 
 前提：VPS 使用新版 runtime 镜像 `swhesong/cpa2sub2api:20261208`（已含 Pillow 和 image_normalize）。
+
+
+### 2026-12-08 02:15 图片 400 不污染后续请求
+
+之前 `official_cpa_runtime` 会把所有 `>=400` 的结果按 session scope 缓存 3600 秒；大图 400 后，后续小图请求会直接命中缓存，看起来“路由坏了”。
+
+已改为：
+
+```text
+只缓存 429 / 500 / 502 / 503 / 504 / 524
+400 / 413 等客户端错误只影响当前请求
+不写入 session error cache
+```
+
+因此：
+
+```text
+大图超限
+→ 当前请求返回 400 或自动压缩重试
+→ 下一张小图请求正常发往上游
+```
+
+需要新版 runtime 镜像 `swhesong/cpa2sub2api:20261208`。
