@@ -1,3 +1,94 @@
+# 2026-12-08 00:28 最新修正（现行）
+
+本节是当前状态，优先于下面所有历史记录。
+
+## 1. 模型不一致按多数保留
+
+```text
+同一 host + section + base-url 多个 Key 检测不一致
+→ 多数 Key 的模型范围为准
+→ 异常 Key 只报告，不反向裁剪多数
+→ 日志 [模型不一致]
+→ out/model-mismatches.json 写出异常 Key 指纹、缺失模型、独有模型
+```
+
+## 2. Key 实时目录优先
+
+```text
+Key 的 /v1/models 成功
+→ 以该 Key 实时结果为准
+
+网站 complete 清单
+→ 仅当探活没有证据时回退
+→ 站点级 441 不代表每个 Key 都能用
+→ 不再用站点清单保护该 Key 不能用的模型
+```
+
+## 3. 网站模型一周缓存
+
+```text
+complete=true 且 fetched_at 在 7 天内
+→ 跳过自动登录
+→ 跳过网页模型采集
+→ 直接使用已保存清单
+```
+
+超过 7 天，或显式刷新公开模型页，才重新读取。目的是一周最多登录/查询一次。
+
+## 4. client_contracts 单文件不再直接中断
+
+```text
+某个公开源码文件本次未刷新
+→ 沿用上次已核验快照
+→ 记录 warning
+→ 继续生成
+```
+
+不再因为 `sdk/proxyutil/proxy.go` 等单文件临时未刷新就整次失败。
+
+## 5. GUI 当前状态
+
+```text
+CPA配置生成器.exe
+84,012,162 bytes
+2026-12-08 00:28:55
+
+推荐默认：
+自动推理参数、生成服务器配置、网页清单、自动登录：勾选
+不联网、只读当前 Chrome、直接改写 config.yaml、只预览：不勾选
+
+优先级页支持拖拽排序
+参考目录默认 checkin-reference
+“先体检（推荐）”是底部按钮，不是勾选项
+```
+
+## 6. ai.venlacy.com
+
+```text
+browser_sites.json: model_source=probe_only
+custom_models.yaml: 只保留 probe/update，删除手工模型声明
+生成时直接 /v1/models 探测，不登录、不读网页
+```
+
+## 7. 测试
+
+```text
+tests.test_frozen                         4/4 OK
+tests.test_client_contracts               OK
+tests.test_credential_model_audit          7/7 OK
+```
+
+## 8. 仍未完成
+
+```text
+VPS 替换新 config 后重建 release/runtime
+验证 source_sha256 / pin_protocol / bound_routes
+验证旧 gpt-6.2-sol 映射消失
+全量 cpa-injector 测试尚未全绿
+```
+
+---
+
 # CPA to Sub2API release converter
 
 This repository contains a deployment-neutral converter for building Sub2API account releases from a CPA configuration.
@@ -92,3 +183,617 @@ docker compose exec -T official-cpa-runtime python -c "from urllib.request impor
 每条账号路由签名绑定 generation、源摘要、路由 ID、凭据和请求头摘要，检查时限和防重放。`generated-release.receipt.json` 记录导入文件 SHA-256、源文件与解析后源摘要，以及可导入账号、全量路由、启用和已绑定路由数。
 
 设置 `CPA2SUB2API_TEST_CPA_BINARY` 为本机构建的适配器路径，执行 `python -m unittest discover -s tests -v`。Windows 原生二进制与隔离 Linux 容器均通过双上游 JSON、SSE、WebSocket 回环。无效绑定返回 HTTP 401 或 403。`[18]` 使用本地管理端夹具验证导入、读回、重复同步零写入及 generation 不匹配零写入。
+
+
+## 2026-12-07 逐路由绑定与 latest 部署补记
+
+- `third_party/cpa_pin` 在构建阶段给官方 CLIProxyAPI 注入 pin 中间件；Runtime 请求带 `x-cpa2sub2api-pin`。
+- 健康检查验收：`consumer.pin_protocol == 1`；缺该字段说明线上仍是旧镜像。
+- `build_sub2api_release.py` 兼容旧 Compose 的 `release` 参数；direct plan 无 runtime bundle 时不再读取 `runtime_bundle["routes"]`。
+- `cpa2sub2api-release` 先在容器内生成/激活 STAGED，`official-cpa-runtime` 再启动。
+- `pull_policy` 使用 `missing`，不用 `always`；日常更新由 Watchtower 或显式 `docker compose pull` 控制。
+- Docker Hub 日常入口 `swhesong/cpa2sub2api:latest`；`release-pin-20261207` 只作为审计/回滚标签。
+- VPS 更新：
+  ```bash
+  cd /opt/deploy
+  docker compose --profile official-cpa pull official-cpa-runtime cpa2sub2api-release
+  docker compose --profile official-cpa up -d --force-recreate cpa2sub2api-release official-cpa-runtime
+  ```
+- 验证：
+  ```bash
+  docker compose --profile official-cpa exec -T official-cpa-runtime     python3 -c "import json,urllib.request; print(json.dumps(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health')), ensure_ascii=False, indent=2))"
+  ```
+  必须看到 `pin_protocol: 1`。
+
+
+### 2026-12-07 VPS Runtime 验证通过
+
+VPS 使用 `swhesong/cpa2sub2api:latest` 重建后，容器内 `/health` 返回：
+
+```text
+status: ready
+generation: 1a9b29e2290093f8009e17c110a8e874b3c0a22c34c6814791c9569f7e9175ec
+consumer.version: v8.1.17
+consumer.commit: b2e9927fc1f8be7e4c801f1bec58a8fe6c2a3f00
+consumer.pin_protocol: 1
+consumer.bound_routes: 188
+```
+
+说明逐路由 CPA 凭证绑定已生效，不再是旧的 `keys[0]` 共享池。  
+`cpa2sub2api-release` 与 `official-cpa-runtime` 独立启动；release 失败不会阻止 runtime 使用旧 generation。  
+后续仍需在 Codex 新会话验证 `thinking_signature_invalid` 是否消失。
+
+
+### 2026-12-07 `source_model_unavailable` / `model_not_found` 追加说明
+
+- `{"error":"source_model_unavailable"}`：Runtime 发现该 route 的模型列表没有请求模型，通常是 Sub2API 数据库旧映射。
+- `Model "gpt-6.2-sol" is not available for this group`：Sub2API 已把请求发到不支持该模型的上游账号（如 openminds.one / apikey.casa）。
+- 这不是 Runtime pin 失效；pin 只保证 route 到源 CPA 凭证，不负责刷新 Sub2API 的账号模型映射。
+- 修复：用当前 release 重新同步 Sub2API 账号映射；至少从 openminds.one、apikey.casa 的 CODEX 账号中移除 `gpt-6.2-sol`，保留 api666/newapi/gogo/agentrouter 等确实支持它的账号。
+
+
+### Sub2API「自定义模型」与「模型映射」不是同一个字段
+
+- `自定义模型（可选）` 编辑的是允许/自定义模型白名单。
+- 导入 release 写入的是 `credentials.model_mapping`。
+- 页面只显示 2 个自定义模型，并不代表旧的 `model_mapping` 已清空。
+- `CODEX-apikey.casa-f93263e1` 报 `source_model_unavailable`、`CODEX-openminds.one-bac9ec8b` 报 `Model "gpt-6.2-sol" is not available for this group`，都是旧 `model_mapping` 仍包含 `gpt-6.2-sol`。
+- 修复：在账号的「模型映射」中删除 `gpt-6.2-sol`，或用当前 release 重新同步账号映射；只改「自定义模型」可能不会清掉导入的 mapping。
+
+
+### 2026-12-07 apikey.casa `gpt-6.2-sol` 旧映射溯源
+
+```text
+custom_models.yaml  apikey.casa：无 gpt-6.2-sol
+config.yaml         apikey.casa：仅 gpt-6.1-sol、gpt-6-astra
+当前 release 候选    apikey.casa：无 gpt-6.2-sol
+旧 release 文件      out/generated-release.sanitized.json、out/priority-final.json：
+                    CODEX-apikey.casa-f93263e1 仍含 gpt-6.2-sol
+```
+
+Sub2API 当前数据库的映射匹配旧 release，而不是当前 config。  
+结论：生成器当前没有新增该模型；是旧发行包未重新导入/同步，数据库保留了旧 `credentials.model_mapping`。  
+修复必须以当前 release 重新同步 Sub2API，并核对 `CODEX-apikey.casa-f93263e1` 的 `model_mapping` 不再包含 `gpt-6.2-sol`。仅改“自定义模型”白名单不清除导入的 `model_mapping`。
+
+
+### 2026-12-07 release 后自动同步 Sub2API model_mapping
+
+- `cpa2sub2api-release` 生成 release 后，若存在 `SUB2API_ADMIN_KEY`，自动执行 `build_sub2api_release.py --direct --sync --yes`。
+- 这样当前 config 的 `model_mapping` 会写回 Sub2API，不再保留旧 release 的 `gpt-6.2-sol` 等过期映射。
+- 服务器 `.env` 需设置：
+  ```env
+  SUB2API_BASE_URL=http://sub2api:8080
+  SUB2API_ADMIN_KEY=<本机 cpa2sub2api/settings.json 中的管理员密钥>
+  ```
+- 不设置 key 时只生成/激活 Runtime，不写数据库；旧映射不会被清理。
+- 同步失败只告警，Runtime 仍使用已生成 release；此时必须手动检查 Sub2API 账号 `model_mapping`。
+
+
+### 2026-12-07 三份要求文件复核后的剩余缺口（不得声称全部通过）
+
+已修复：
+- `_refresh_browser_inventory` 仅在 `--probe-catalog-only` 时跳过；普通生成可先网页后批量探活。
+- `custom_models.yaml` 的 `global.probe-all` 恢复默认 false。
+- Compose healthcheck 要求 `status=ready` 且 `consumer.pin_protocol=1`；release 依赖 Sub2API healthy；release 生成后自动 `--sync` 当前 model_mapping。
+- `.env` 增加 `SUB2API_BASE_URL` / `SUB2API_ADMIN_KEY`，旧账号映射由 release 同步覆盖。
+
+仍未满足：
+- gogo.aiqingxiang.xyz 同站多 Key 最终模型范围仍不一致；runanytime openai 共享条目仍会把一个 Key 的范围传播到其他 Key。
+- AnyRouter 自动保存密码 live 路径仍待关闭无痕窗口后复验；NewAPI 441 已于 2026-12-07 22:41 登录并写入 inventory；逐站网页 smoke 未全做。
+- 全量测试仍为红（约 1846 项，36 failure / 26 error），EXE 仍是 14:40 版本，晚于源码 16:14；不能声称冻结产物一致。
+- 当前 `out/config.official.yaml`/`config.pruned.yaml` 不是由当前 `config.yaml` 生成；必须按文档命令重生成并重跑 model_audit/compare。
+- 必保 required 模型被 floor 删除时没有逐项报告；文档行数/键数/digest 仍有旧值。
+- `SUB2API` 旧 `model_mapping` 必须由本次 release 同步清理；`gpt-6.2-sol` 只能留在确实支持它的账号。
+
+
+### 2026-12-07 正向改进：必保删除报告、导入安全、Compose 严格验收
+
+- 输出 summary 新增 `required_model_drops`：声明为 required 但最终未输出的模型逐项列出 host/section/model，不再静默删除。
+- `web_transfer` 在 official 配置下拒绝缺少 `official_cpa_runtime` 执行块的旧站内导入，避免 native base_url 覆盖逐路由绑定；导入前执行 `official_cpa_runtime.require_ready`。
+- `docs/official-cpa.compose.example.yml` 同步主 compose：release 自动 sync、pull_policy missing、healthcheck 要求 ready+pin_protocol=1、start_period 180s。
+- 主 compose healthcheck 同步要求 `consumer.pin_protocol=1`，release 依赖 Sub2API healthy。
+
+
+## 2026-12-07 最终执行命令（可复制）
+
+### 1. 上传程序生成的配置
+
+```powershell
+scp "C:\Users\devin\Desktop\cpa-injector\out\config.official.yaml" root@<VPS_IP>:/opt/deploy/config.yaml
+```
+
+### 2. 重建 release + runtime
+
+```bash
+cd /opt/deploy
+docker compose --profile official-cpa up -d --force-recreate   cpa2sub2api-release official-cpa-runtime
+```
+
+### 3. 查看同步
+
+```bash
+docker compose --profile official-cpa logs -f --tail=100 cpa2sub2api-release
+```
+
+看到 `结果：complete` 后按 `Ctrl+C`。
+
+### 4. 验证 health
+
+```bash
+docker compose --profile official-cpa exec -T official-cpa-runtime   python3 -c "import json,urllib.request; h=json.load(urllib.request.urlopen('http://127.0.0.1:8381/health')); print(json.dumps(h, ensure_ascii=False, indent=2))"
+```
+
+必须出现：
+
+```text
+status: ready
+source_sha256: cab645ba12a0f5de780c4661ccc5abc0e544d83c6b908f877f4e4b21c04cdcac
+consumer.pin_protocol: 1
+consumer.bound_routes: 184
+```
+
+### 5. AnyRouter live
+
+```powershell
+cd C:\Users\devin\Desktop\cpa-injector
+.\cpa-model-inventory.exe --site anyrouter.top --login --headful --write --checkin-directory .\checkin-reference
+```
+
+返回 `browser_in_use` 时，先关闭其它 Chrome 无痕窗口。
+
+### 6. 当前禁止
+
+```text
+不要上传 config.official.preserved.yaml
+不要手改 gpt-6.2-sol 映射
+不要在 logs -f 看到 complete 后继续等
+```
+
+详细图文教程：
+
+```text
+tutorial.html
+```
+
+
+## 2026-12-07 NewAPI 441 live 通过
+
+真实登录命令：
+
+```powershell
+cd C:\Users\devin\Desktop\cpa-injector
+.\cpa-model-inventory.exe --site newapi.chiangma.com --login --website-catalog --write --headful --checkin-directory .\checkin-reference
+```
+
+实际输出：
+
+```text
+[登录] 参考项目 login-only 已回到同源站点，账号指纹 4813494d137e。
+[网站清单] newapi.chiangma.com: 441 个候选模型
+[写入] site_model_inventory.json
+```
+
+inventory 记录：
+
+```text
+authenticated_listing
+fetched_at = 2026-12-07T22:41:13+0800
+models = 441
+complete = true
+page_count = 23
+source = https://newapi.chiangma.com/pricing
+```
+
+说明：
+
+```text
+441 是网页模型广场原始候选数量
+不是全部直接写入 config
+按文档的类型/两段式/版本下限/可用性规则筛选
+最终 newapi 输出：
+codex 8
+claude 12
+gemini 11
+openai 50
+```
+
+所以 NewAPI 不再是“登录没成功”或“没有落盘”；登录和 inventory 写入均已完成。
+
+
+## 2026-12-07 browser_in_use 根因与修复
+
+根因：NewAPI/OmniAI 的 login-only 命令无条件带 `-KeepWindows`，登录读取 441 后把无痕窗口留在后台；AnyRouter 下一次保存密码登录会检测到已有无痕窗口并返回 `browser_in_use`。
+
+修复：`collect_website_catalog` 对 NewAPI/OmniAI 传 `keep_windows=False`，读取完成后关闭自己开出的无痕窗口；AnyRouter 需要继续使用窗口读取 `/pricing`，仍保留窗口。
+
+以后顺序执行：
+
+```text
+NewAPI 登录并读取 441
+→ 自动关闭 NewAPI 无痕窗口
+→ AnyRouter 保存密码登录
+```
+
+不会再因为 NewAPI 自己留下的窗口阻塞 AnyRouter。
+
+
+## 2026-12-07 AnyRouter 模型页入口
+
+AnyRouter 登录后会停在 `/profile`，这不是模型清单页。必须打开顶部 **Model Square / 模型广场**，地址为：
+
+```text
+https://anyrouter.top/pricing
+```
+
+`cpa-model-inventory --current-chrome` 只读取当前模型页；停在 `/profile` 会报“没有匹配该站模型页的无痕窗口”。  
+先点顶部 Model Square，再执行：
+
+```powershell
+.\cpa-model-inventory.exe --site anyrouter.top --current-chrome --write
+```
+
+完整 `--login` 流程在无痕窗口清理干净、参考登录成功后，会继续导航到 `/pricing`。
+
+
+## 2026-12-07 AnyRouter live 通过
+
+真实保存密码采集结果：
+
+```text
+[清理] 已关闭 1 个残留登录无痕窗口。
+[网站清单] anyrouter.top: 19 个候选模型
+[写入] site_model_inventory.json
+```
+
+模型：
+
+```text
+claude-3-5-haiku-20241022
+claude-3-5-sonnet-20241022
+claude-3-7-sonnet-20250219
+claude-fable-5-2
+claude-opus-4-1-20250805
+claude-opus-4-20250514
+claude-opus-4-5-20251101
+claude-opus-4-6
+claude-opus-4-7
+claude-sonnet-4-20250514
+claude-sonnet-4-5-20250929
+gemini-2.5-pro
+gemini-4-carbon
+gemini-4-neon
+gemini-4-neon-cc-format
+gpt-5-codex
+gpt-6-astra
+gpt-6-astra-cc-format
+gpt-6.1-sol
+```
+
+inventory：
+
+```text
+authenticated_listing
+fetched_at = 2026-12-07T22:55:10+0800
+models = 19
+complete = true
+page_count = 1
+source = https://anyrouter.top/pricing
+```
+
+窗口管理：
+
+```text
+NewAPI/OmniAI 读取后自动关闭
+AnyRouter 读取后自动关闭
+每次最多打开一个所属无痕窗口
+```
+
+`browser_in_use` 根因是 NewAPI 旧版本 -KeepWindows 留下的窗口；现已清理并修复。
+
+
+### 2026-12-07 参考项目目录默认值修复
+
+问题：本机保存过 `D:\Source code\AI software\agentrouter-checkin`，所以 GUI 下次打开时目录选择器仍跳 D 盘。
+
+修复：
+
+```text
+保存的 checkin 目录已改为
+C:\Users\devin\Desktop\cpa-injector\checkin-reference
+```
+
+GUI 现在会：
+
+```text
+1. 打开时直接显示当前参考目录
+2. 输入框可编辑
+3. 增加“应用目录”按钮
+4. 仍然自动保存，无需额外保存键
+```
+
+注意：
+
+```text
+“选择参考项目目录”才是选择并保存
+“打开目录”只是打开当前目录的资源管理器
+D 盘仅作为上游参考源码，不选给 GUI
+```
+
+
+### 2026-12-07 优先级页支持拖拽排序
+
+优先级页的 Treeview 现在支持：
+
+```text
+鼠标按住上游行拖动
+→ 松开
+→ 自动重算档位
+→ 自动重算 Sub2API priority
+→ 自动重算 CPA priority
+```
+
+不需要手动输入数字换位置。
+
+注意：
+
+```text
+拖拽只改变界面顺序和显示数字
+点“应用到 config.yaml”才写盘
+```
+
+规则仍为：
+
+```text
+Sub2API：2, 8, 14, 20 ...
+CPA：按总上游数反向递减
+```
+
+底部增加提示：“可直接拖拽行排序；松开后档位和 priority 数字立即重算，点应用到 config.yaml 才写盘。”
+
+
+### 2026-12-07 GUI 推荐默认值与按钮
+
+GUI 默认推荐：
+
+```text
+自动推理模型参数：勾选
+生成服务器配置（官方 CLIProxyAPI 镜像）：勾选
+不联网（用上次缓存）：不勾选
+浏览器抓取当前 Chrome 无痕窗口：不勾选
+模型页要求登录时自动登录并读取清单：勾选
+生成前读取已配置网页模型清单：勾选
+直接改写 config.yaml：不勾选
+只预览：不勾选
+```
+
+“先体检”是底部按钮，不是勾选项；已改名为：
+
+```text
+先体检（推荐）
+```
+
+先体检只检查配置整体问题；模型是否真实存在仍由生成时的网页清单/探活和最终逐凭据核验决定。要执行模型核对，必须取消“不联网”。
+
+
+### 2026-12-07 模型不一致：多数优先并报告 Key（现行）
+
+同一 `host + section + base-url` 的多个 Key 检测结果不同时：
+
+```text
+1. 按模型集合分组
+2. 取多数 Key 的模型范围
+3. 不因一个异常 Key 反向裁剪多数 Key
+4. 日志打印 [模型不一致]
+5. 写出 out/model-mismatches.json
+```
+
+报告包含：
+
+```text
+host / section / base_url
+majority_count
+每个 Key 的指纹
+model_count
+missing（多数有、该 Key 没有）
+only_here（该 Key 独有）
+```
+
+限制：
+
+```text
+openai-compatibility 的 models 是整个条目共用的
+异常 Key 仍在 api-key-entries 中时，运行时仍可能被调度
+报告用于定位该 Key；修正权限/分组后重跑
+```
+
+如果该站有完整网站清单：
+
+```text
+网站清单优先
+单 Key 窄范围不裁剪网站模型
+```
+
+如果完全没有网站清单：
+
+```text
+多数 Key 模型范围优先
+异常 Key 只报告
+```
+
+早期“同范围一律取公共交集”的写法已废弃。
+
+### 2026-12-07 网站模型一周缓存
+
+生成时如果本机已有该站**完整**网页清单，且 `fetched_at` 在 7 天内：
+
+```text
+跳过自动登录
+跳过网页模型采集
+直接使用已保存的网站清单
+```
+
+超过 7 天，或勾选“生成前按清单刷新公开模型页”，才会重新读取。
+
+目的：
+
+```text
+同一站一周内通常只登录/查询一次
+避免每天多次登录网页
+```
+
+实现位置：`cpa_account_injector._refresh_browser_inventory` 进入登录前调用 `_recent_website_inventory(host, inventory_path)`。
+
+注意：
+
+```text
+只有 complete=true 的网站清单才算一周缓存
+probe_only 站本来就不做网页登录
+手动刷新/强制刷新仍可覆盖缓存
+```
+
+
+### 2026-12-07 模型不一致按多数保留并报告 Key
+
+同一 `host + section + base-url` 的多个 Key 检测结果不同时：
+
+```text
+不再反向裁剪多数 Key 的模型
+→ 以多数 Key 的公共模型范围为准
+→ 记录异常 Key 指纹、模型数、缺少的模型
+→ 写出 out/model-mismatches.json
+→ 日志打印 [模型不一致]
+```
+
+报告示例字段：
+
+```json
+{
+  "host": "runanytime.hxi.me",
+  "section": "openai-compatibility",
+  "base_url": "...",
+  "majority_count": 3,
+  "keys": [
+    {"credential": "credential#...", "model_count": 2, "missing": ["claude-sonnet-4-6"]}
+  ]
+}
+```
+
+处理方式：
+
+```text
+多数 Key 模型较多 → 保留多数范围
+异常 Key → 只报告，不拿它反向裁剪多数
+修正异常 Key 后重跑
+```
+
+注意：如果异常 Key 仍在同一 openai-compatibility 条目中，运行时仍可能被调度到它；报告用于定位并修正。
+
+
+### 2026-12-08 00:50 配置自动同步：独立 watcher（现行）
+
+`cpa2sub2api-release` 保持一次性生成器语义，不改成常驻服务：
+
+```text
+人工/紧急执行：docker compose run --rm cpa2sub2api-release
+执行完退出，仍可用于手动重建
+```
+
+新增独立常驻服务：
+
+```text
+cpa2sub2api-config-sync
+```
+
+它：
+
+```text
+1. 每 10 秒计算 config.yaml SHA256
+2. 连续两次 SHA 相同才动作（防上传一半）
+3. YAML 解析通过才执行
+4. 重建 release、同步 Sub2API、activate-staged
+5. 失败保留旧 release，指数退避重试（最大 120 秒）
+6. 成功写 /app/state/config-sync-status.json
+7. 不替代一次性 release，不破坏旧命令
+```
+
+以后只需替换 `/opt/deploy/config.yaml`，watcher 自动处理。
+
+首次部署（仅一次）：
+
+```text
+上传新的 docker-compose.yml
+docker compose --profile official-cpa up -d
+```
+
+不需要每次 `--force-recreate`，也不重建镜像。
+
+注意：watcher 使用 `CPA2SUB2API_OFFICIAL_IMAGE` 远程镜像；最新 Python 代码修复要进入 VPS，需要构建并推送新镜像 tag。
+
+
+### 2026-12-08 00:45 `model_not_found` / 503 处理规则
+
+Sub2API 记录：
+
+```text
+auth_unavailable: no auth available
+last upstream error: model_not_found: Model "gpt-6.1-terra" is not available for this group
+```
+
+这不是 runtime 崩溃，而是：
+
+```text
+Sub2API 找到了账号
+但该账号所属上游分组不提供这个模型
+→ 没有可用 auth
+→ 返回 503
+```
+
+关键原因：
+
+```text
+NewAPI 的 441 个模型是站点级清单
+不是每个 Key/分组都能用全部 441 个
+```
+
+处理规则：
+
+```text
+1. 有当前 Key 的 /v1/models 结果时，以 Key 的实时结果为准
+2. 网站完整清单只在探活没有证据时作为回退
+3. 不能因为网站 441 里有 gpt-6.1-terra / gpt-6.2-sol
+   就保护一个该 Key 实际不能用的模型
+4. 修正配置后重新生成；仍报同样错误的 Key 属于上游分组问题，
+   应修正该 Key 的分组/权限，而不是继续扩大模型清单
+```
+
+`gpt-6.2-sol`、`gpt-6.1-terra` 出现在 Sub2API 请求日志，说明 VPS 仍在使用旧 config 或旧 mapping；最新生成器会按 Key 实时目录裁剪。
+
+
+## Config-sync sidecar image
+
+The watcher is published separately from the runtime image:
+
+```text
+swhesong/cpa2sub2api-config-sync:20261208
+```
+
+It is based on `${CPA2SUB2API_OFFICIAL_IMAGE}` and overlays the current
+`build_sub2api_release.py`, `official_cpa_runtime.py`, and
+`config-sync/entrypoint.sh`.
+
+Build and push after changing sync/runtime Python code:
+
+```bash
+docker build -f config-sync/Dockerfile \
+  --build-arg BASE_IMAGE=swhesong/cpa2sub2api:latest \
+  -t swhesong/cpa2sub2api-config-sync:20261208 .
+docker push swhesong/cpa2sub2api-config-sync:20261208
+```
+
+Deploy:
+
+```yaml
+CPA2SUB2API_CONFIG_SYNC_IMAGE=swhesong/cpa2sub2api-config-sync:20261208
+```
+
+The one-shot `cpa2sub2api-release` remains available for manual recovery.

@@ -1,3 +1,184 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>Deployment-neutral converter</title><body><h1>Deployment-neutral converter</h1><p>Configure targets and credentials through runtime settings. This repository contains no deployment-specific configuration.</p><section id="runtime-selfheal-20261207" style="max-width:68rem;margin:3rem auto;padding:0 1rem;font-family:system-ui,sans-serif;color:#101b2d"><h2>Runtime 自愈修复（2026-12-07）</h2><p>旧 latest 镜像不含 <code>rebuild_from_source</code>/<code>_watch_source</code>，VPS 仍运行旧镜像。现改为：启动校验 config/CURRENT，匹配 STAGED 自动激活，否则容器内重建；监听 config 变化；重建失败保留旧 generation 并让 <code>/health</code> 返回 <code>degraded</code>+真实错误；Compose runtime 依赖改为 <code>service_started</code>。</p><p>已实测：匹配时 ready；不匹配且重建失败时 degraded，旧 generation 仍可用。新镜像 digest <code>sha256:21d32c6efb58cc58ad96949efced1e0ff7c7fdc370019a0a46d2dfe02ad2bcc9</code>。</p><pre style="background:#0f172a;color:#e2e8f0;padding:1rem;border-radius:8px;overflow:auto"><code>docker compose --profile official-cpa pull official-cpa-runtime
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Deployment-neutral converter</title><body>
+
+<h2>2026-12-08 00:28 最新修正（现行）</h2>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:12px 16px;border-radius:8px;color:#bfffe5;margin:12px 0">
+<ul>
+<li><b>模型不一致按多数保留</b>：同一 host+section+base-url 多个 Key 检测不一致时，取多数 Key 模型范围，异常 Key 只报告，不再反向裁剪多数。日志打印 <code>[模型不一致]</code>，并写 <code>out/model-mismatches.json</code>（Key 指纹、missing、only_here）。</li>
+<li><b>Key 实时目录优先</b>：/v1/models 成功时以该 Key 结果为准；网站 complete 清单只在探活无证据时回退。站点级 441 不代表每个 Key 分组都能用。</li>
+<li><b>网站模型一周缓存</b>：完整清单 fetched_at 在 7 天内，跳过自动登录和网页采集。</li>
+<li><b>单文件源码未刷新不再中断</b>：沿用上次已核验快照并告警，继续生成。</li>
+<li><b>GUI</b>：拖拽排序、参考目录默认 checkin-reference、推荐默认值、底部“先体检（推荐）”。</li>
+<li><b>ai.venlacy.com</b>：probe_only，直接 /v1/models，不登录。</li>
+</ul>
+</div>
+
+<h1>Deployment-neutral converter</h1><p>Configure targets and credentials through runtime settings. This repository contains no deployment-specific configuration.</p><section id="runtime-selfheal-20261207" style="max-width:68rem;margin:3rem auto;padding:0 1rem;font-family:system-ui,sans-serif;color:#101b2d"><h2>Runtime 自愈修复（2026-12-07）</h2><p>旧 latest 镜像不含 <code>rebuild_from_source</code>/<code>_watch_source</code>，VPS 仍运行旧镜像。现改为：启动校验 config/CURRENT，匹配 STAGED 自动激活，否则容器内重建；监听 config 变化；重建失败保留旧 generation 并让 <code>/health</code> 返回 <code>degraded</code>+真实错误；Compose runtime 依赖改为 <code>service_started</code>。</p><p>已实测：匹配时 ready；不匹配且重建失败时 degraded，旧 generation 仍可用。新镜像 digest <code>sha256:21d32c6efb58cc58ad96949efced1e0ff7c7fdc370019a0a46d2dfe02ad2bcc9</code>。</p><pre style="background:#0f172a;color:#e2e8f0;padding:1rem;border-radius:8px;overflow:auto"><code>docker compose --profile official-cpa pull official-cpa-runtime
 docker compose --profile official-cpa up -d official-cpa-runtime</code></pre><p><code>ready</code>=完全同步；<code>degraded</code>=旧 generation 仍服务，查看 rebuild_error。严格模式设 <code>CPA2SUB2API_RUNTIME_ALLOW_STALE=0</code>。</p></section><section><h2>从配置生成并同步</h2><ol><li>运行一键导入菜单 [16]。同类型同主机的 CPA priority 不一致时，程序会停止并指出分组。</li><li>运行 [17] 预演，逐目标查看变更清单。</li><li>选择 [18] 并输入 YES。官方 CPA 运行层须返回 <code>ready</code>，源摘要与 generation 须与本批一致，已启用路由使用绑定协议 1。</li></ol><p>部署人员可参考 <a href="docs/official-cpa.compose.example.yml">Compose 示例</a> 和 <a href=".env.example">环境变量模板</a>。Windows 启动官方模式菜单前设置 CPA2SUB2API_OFFICIAL_RUNTIME=official。连接远程 runtime 时，可用 CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN 指定可达的私有地址。</p></section><section><h2>2026-12-07 官方 Runtime 逐路由绑定</h2><ol><li>设置构建变量 <code>OFFICIAL_CPA_GO_IMAGE</code>，选择 Go 1.26.10 或更新版本。镜像从官方 CLIProxyAPI v8.1.17 源码构建。</li><li>查看私有 runtime 的 <code>/health</code>。确认 <code>status</code> 为 <code>ready</code>，并将 <code>generation</code> 与 <code>generated-release.receipt.json</code> 对照。</li><li>同步后读回目标账号。回执记录导入 JSON、源文件的 SHA-256、解析后源摘要、generation、账号与路由数。</li></ol><p>Windows 原生二进制与隔离 Linux 容器已通过双上游 JSON、SSE、WebSocket 回环。无效绑定返回 HTTP 401 或 403。本地 [18] 重复导入和错误批次均产生零管理端写入。</p></section>
+
+<section style="max-width:70rem;margin:2rem auto;padding:1rem;font-family:system-ui,'Microsoft YaHei',sans-serif;line-height:1.8">
+<h2>2026-12-07 逐路由绑定与 latest 部署</h2>
+<p>Runtime 已包含 <code>x-cpa2sub2api-pin</code> 逐路由绑定；健康检查必须出现 <code>consumer.pin_protocol: 1</code>。旧镜像缺少该字段，会继续共用同一个 CPA Key。</p>
+<p><code>build_sub2api_release.py</code> 兼容旧 Compose 的 <code>release</code> 参数；不再因该参数退出。Docker Hub 日常使用 <code>latest</code>，不使用中间版本；<code>pull_policy</code> 保持 <code>missing</code>，由 Watchtower 或显式 pull 控制更新。</p>
+<pre><code>cd /opt/deploy
+docker compose --profile official-cpa pull official-cpa-runtime cpa2sub2api-release
+docker compose --profile official-cpa up -d --force-recreate cpa2sub2api-release official-cpa-runtime</code></pre>
+</section>
+
+
+<section id="final-execution-20261207" style="max-width:1050px;margin:40px auto;padding:18px;font-family:system-ui,'Microsoft YaHei',sans-serif;line-height:1.8;background:#0b1020;color:#eaf0ff;border-radius:14px">
+<h2 style="border-left:5px solid #52d6a3;padding-left:12px">2026-12-07 最终执行步骤（命令可复制）</h2>
+<p>当前程序生成配置：<code>out/config.official.yaml</code>（17930 行）。不要再使用 <code>config.official.preserved.yaml</code>。</p>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0">
+<div style="flex:1;min-width:150px;background:#151c32;border:1px solid #2c3858;border-radius:10px;padding:12px">1. 本机生成 config</div>
+<div style="flex:1;min-width:150px;background:#151c32;border:1px solid #2c3858;border-radius:10px;padding:12px">2. 上传 VPS</div>
+<div style="flex:1;min-width:150px;background:#151c32;border:1px solid #2c3858;border-radius:10px;padding:12px">3. 重建 release/runtime</div>
+<div style="flex:1;min-width:150px;background:#151c32;border:1px solid #2c3858;border-radius:10px;padding:12px">4. health 验证</div>
+</div>
+<h3>上传配置</h3>
+<pre style="position:relative;background:#080d18;border:1px solid #253354;border-radius:10px;padding:14px 56px 14px 14px;white-space:pre-wrap"><button onclick="copyFinal(this)" style="position:absolute;top:8px;right:8px;background:#21345c;color:#dbe7ff;border:1px solid #3a5284;border-radius:7px;padding:5px 9px">复制</button>scp "C:\Users\devin\Desktop\cpa-injector\out\config.official.yaml" root@&lt;VPS_IP&gt;:/opt/deploy/config.yaml</pre>
+<h3>重建</h3>
+<pre style="position:relative;background:#080d18;border:1px solid #253354;border-radius:10px;padding:14px 56px 14px 14px;white-space:pre-wrap"><button onclick="copyFinal(this)" style="position:absolute;top:8px;right:8px;background:#21345c;color:#dbe7ff;border:1px solid #3a5284;border-radius:7px;padding:5px 9px">复制</button>cd /opt/deploy
+docker compose --profile official-cpa up -d --force-recreate \
+  cpa2sub2api-release official-cpa-runtime</pre>
+<h3>查看同步</h3>
+<pre style="position:relative;background:#080d18;border:1px solid #253354;border-radius:10px;padding:14px 56px 14px 14px;white-space:pre-wrap"><button onclick="copyFinal(this)" style="position:absolute;top:8px;right:8px;background:#21345c;color:#dbe7ff;border:1px solid #3a5284;border-radius:7px;padding:5px 9px">复制</button>docker compose --profile official-cpa logs -f --tail=100 cpa2sub2api-release</pre>
+<p style="border-left:4px solid #ffcc66;background:#211d12;padding:10px 14px;border-radius:8px;color:#ffe7b0">看到 <code>结果：complete</code> 后按 <code>Ctrl+C</code>；<code>-f</code> 不会自动退出。</p>
+<h3>验证</h3>
+<pre style="position:relative;background:#080d18;border:1px solid #253354;border-radius:10px;padding:14px 56px 14px 14px;white-space:pre-wrap"><button onclick="copyFinal(this)" style="position:absolute;top:8px;right:8px;background:#21345c;color:#dbe7ff;border:1px solid #3a5284;border-radius:7px;padding:5px 9px">复制</button>docker compose --profile official-cpa exec -T official-cpa-runtime \
+  python3 -c "import json,urllib.request; h=json.load(urllib.request.urlopen('http://127.0.0.1:8381/health')); print(json.dumps(h, ensure_ascii=False, indent=2))"</pre>
+<p>必须出现 <code>status: ready</code>、<code>pin_protocol: 1</code>、<code>bound_routes: 184</code>，且 <code>source_sha256</code> 为 <code>cab645ba12a0f5de780c4661ccc5abc0e544d83c6b908f877f4e4b21c04cdcac</code>。</p>
+<h3>AnyRouter 登录</h3>
+<pre style="position:relative;background:#080d18;border:1px solid #253354;border-radius:10px;padding:14px 56px 14px 14px;white-space:pre-wrap"><button onclick="copyFinal(this)" style="position:absolute;top:8px;right:8px;background:#21345c;color:#dbe7ff;border:1px solid #3a5284;border-radius:7px;padding:5px 9px">复制</button>cd C:\Users\devin\Desktop\cpa-injector
+.\cpa-model-inventory.exe --site anyrouter.top --login --headful --write --checkin-directory .\checkin-reference</pre>
+<p>返回 <code>browser_in_use</code> 时，先关闭其它 Chrome 无痕窗口。成功后应出现 <code>login_only_done</code> 和 <code>/pricing</code> 清单。</p>
+<h3>NewAPI 441</h3>
+<p>登录流程：同意条款 → Sign in with Passkey → 选择保存的 Passkey → Continue → Windows PIN 198405 → 模型广场 <code>/pricing</code>。成功后写入 <code>site_model_inventory.json</code>。</p>
+
+<h3>交付文件对照</h3>
+<table style="width:100%;border-collapse:collapse;margin:12px 0">
+<tr><th style="border:1px solid #2c3858;padding:8px;background:#101a30">用途</th><th style="border:1px solid #2c3858;padding:8px;background:#101a30">文件</th></tr>
+<tr><td style="border:1px solid #2c3858;padding:8px">VPS 配置</td><td style="border:1px solid #2c3858;padding:8px"><code>out/config.official.yaml</code></td></tr>
+<tr><td style="border:1px solid #2c3858;padding:8px">Sub2API release</td><td style="border:1px solid #2c3858;padding:8px"><code>cpa2sub2api/out/generated-release.json</code></td></tr>
+<tr><td style="border:1px solid #2c3858;padding:8px">GUI 生成器</td><td style="border:1px solid #2c3858;padding:8px"><code>CPA配置生成器.exe</code></td></tr>
+<tr><td style="border:1px solid #2c3858;padding:8px">网页清单</td><td style="border:1px solid #2c3858;padding:8px"><code>cpa-model-inventory.exe</code></td></tr>
+</table>
+<h3>现象对照</h3>
+<table style="width:100%;border-collapse:collapse;margin:12px 0">
+<tr><th style="border:1px solid #2c3858;padding:8px;background:#101a30">现象</th><th style="border:1px solid #2c3858;padding:8px;background:#101a30">处理</th></tr>
+<tr><td style="border:1px solid #2c3858;padding:8px"><code>logs -f</code> 不返回</td><td style="border:1px solid #2c3858;padding:8px">看到 complete 后 Ctrl+C</td></tr>
+<tr><td style="border:1px solid #2c3858;padding:8px"><code>source_sha256</code> 仍是 4cf10aea</td><td style="border:1px solid #2c3858;padding:8px">VPS config 未替换或 release 未重建</td></tr>
+<tr><td style="border:1px solid #2c3858;padding:8px"><code>browser_in_use</code></td><td style="border:1px solid #2c3858;padding:8px">关闭其它 Chrome 无痕窗口</td></tr>
+<tr><td style="border:1px solid #2c3858;padding:8px"><code>source_model_unavailable</code></td><td style="border:1px solid #2c3858;padding:8px">旧 model_mapping；重建 release 自动 sync</td></tr>
+</table>
+<p style="border-left:4px solid #ff7b8a;background:#2a1218;padding:10px 14px;border-radius:8px;color:#ffd0d6">禁止上传 <code>config.official.preserved.yaml</code>；禁止手改 <code>gpt-6.2-sol</code> 映射；禁止把 raw 文件 sha256 和 runtime 的 <code>source_sha256</code> 混为一谈。</p>
+
+
+<h3>NewAPI 441 live 已通过（2026-12-07 22:41）</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+真实登录成功：账号指纹 <code>4813494d137e</code>，网页模型广场 441 个候选，已写入 <code>site_model_inventory.json</code>，complete=true，page_count=23。
+441 是原始候选数量；最终配置按类型、两段式、版本下限、可用性规则筛选，newapi 输出 codex 8 / claude 12 / gemini 11 / openai 50。
+</div>
+
+
+<h3>browser_in_use 根因与修复</h3>
+<div style="border-left:4px solid #ffcc66;background:#211d12;padding:10px 14px;border-radius:8px;color:#ffe7b0">
+NewAPI/OmniAI 之前无条件带 <code>-KeepWindows</code>，读完 441 后留下无痕窗口，导致下一次 AnyRouter 登录返回 <code>browser_in_use</code>。现在 <code>collect_website_catalog</code> 对 NewAPI/OmniAI 使用 <code>keep_windows=False</code>，读取后自动关闭自己开出的窗口；AnyRouter 仍保留窗口读取 <code>/pricing</code>。
+</div>
+
+
+<h3>AnyRouter 顶部 Model Square 才是模型页</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+登录后停在 <code>/profile</code> 不是模型清单。必须打开顶部 <code>Model Square / 模型广场</code>（<code>https://anyrouter.top/pricing</code>）。停在 profile 时 <code>--current-chrome</code> 会报“没有匹配该站模型页”。先点 Model Square，再运行 current-chrome 采集；完整 login 流程在无痕窗口清理后会继续导航到 /pricing。
+</div>
+
+
+<h3>AnyRouter live 已通过（2026-12-07 22:55）</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+保存密码登录成功，自动关闭 1 个残留登录无痕窗口；从顶部 <code>Model Square</code> 读取 19 个模型，写入 <code>site_model_inventory.json</code>（complete=true，page_count=1，source=https://anyrouter.top/pricing）。之后再次清理为 0 个残留窗口。NewAPI/AnyRouter 读取完成后都会关闭自己开出的无痕窗口，不再堆积。
+</div>
+
+
+<h3>优先级页：拖拽自动排序</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+在“④ 优先级”页按住上游行拖动，松开后立即重算：档位、Sub2API priority（2/8/14…）、CPA priority（反向递减）。不需要手动输入数字换位置。拖拽只改界面顺序，点“应用到 config.yaml”才写盘。
+</div>
+
+
+<h3>推荐默认值与“先体检”位置</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+默认推荐：自动推理参数、生成服务器配置、网页清单、自动登录勾选；不联网、只读当前 Chrome、直接改写 config.yaml、只预览不勾选。“先体检”是底部按钮（现名“先体检（推荐）”），不是勾选项；它检查配置整体问题。模型真实性仍由生成时网页/探活和逐凭据核验决定，需要取消“不联网”。
+</div>
+
+
+<h3>软件界面操作截图</h3>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin:14px 0">
+<figure style="margin:0;background:#101a30;border:1px solid #2c3858;border-radius:10px;padding:8px">
+<img src="assets/step-site-models.png" alt="站点模型页" style="width:100%;height:auto;border-radius:6px;display:block">
+<figcaption style="color:#aab6d3;font-size:13px;padding:8px 2px 2px">① 站点模型：选择站点，确认“跟随来源目录”和下方模型范围。不是手工白名单；跟随来源目录时，检测不到会裁剪/停用占位。</figcaption>
+</figure>
+<figure style="margin:0;background:#101a30;border:1px solid #2c3858;border-radius:10px;padding:8px">
+<img src="assets/step-priority.png" alt="优先级页" style="width:100%;height:auto;border-radius:6px;display:block">
+<figcaption style="color:#aab6d3;font-size:13px;padding:8px 2px 2px">② 优先级：现在支持直接拖拽上游行；松开后档位、Sub2API priority、CPA priority 自动重算。拖拽只改界面，点“应用到 config.yaml”才写盘。</figcaption>
+</figure>
+<figure style="margin:0;background:#101a30;border:1px solid #2c3858;border-radius:10px;padding:8px">
+<img src="assets/step-generate.png" alt="生成页" style="width:100%;height:auto;border-radius:6px;display:block">
+<figcaption style="color:#aab6d3;font-size:13px;padding:8px 2px 2px">③ 生成：勾选“生成服务器配置（官方 CLIProxyAPI 镜像）”，不要勾“直接改写 config.yaml”。</figcaption>
+</figure>
+<figure style="margin:0;background:#101a30;border:1px solid #2c3858;border-radius:10px;padding:8px">
+<img src="assets/step-generate-advanced.png" alt="高级选项" style="width:100%;height:auto;border-radius:6px;display:block">
+<figcaption style="color:#aab6d3;font-size:13px;padding:8px 2px 2px">④ 高级选项：正常自动登录时不要勾“只读当前 Chrome”；参考目录选 checkin-reference；需要实时核对时不要勾“不联网”。</figcaption>
+</figure>
+<figure style="margin:0;background:#101a30;border:1px solid #2c3858;border-radius:10px;padding:8px">
+<img src="assets/step-directory.png" alt="参考目录" style="width:100%;height:auto;border-radius:6px;display:block">
+<figcaption style="color:#aab6d3;font-size:13px;padding:8px 2px 2px">⑤ 参考目录：“选择参考项目目录”才是选择；进入 checkin-reference 后点“选择文件夹”。新版还有“应用目录”按钮。</figcaption>
+</figure>
+<figure style="margin:0;background:#101a30;border:1px solid #2c3858;border-radius:10px;padding:8px">
+<img src="assets/step-priority-error.png" alt="zlib错误" style="width:100%;height:auto;border-radius:6px;display:block">
+<figcaption style="color:#aab6d3;font-size:13px;padding:8px 2px 2px">⑥ 旧版曾弹出 zlib 解压错误；新版已捕获损坏 docx，不再把原始异常弹到优先级页。</figcaption>
+</figure>
+<figure style="margin:0;background:#101a30;border:1px solid #2c3858;border-radius:10px;padding:8px">
+<img src="assets/step-vps-logs.png" alt="VPS同步日志" style="width:100%;height:auto;border-radius:6px;display:block">
+<figcaption style="color:#aab6d3;font-size:13px;padding:8px 2px 2px">⑦ VPS 同步日志：看到“结果：complete”后按 Ctrl+C；-f 是持续跟随，不会自动退出。</figcaption>
+</figure>
+</div>
+
+
+<h3>ai.venlacy.com：不登录，直接探活</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+<code>browser_sites.json</code> 已设置 <code>model_source: probe_only</code>；<code>custom_models.yaml</code> 只保留 <code>probe: true</code> / <code>update: true</code>，删除手工模型声明。生成时直接请求 <code>/v1/models</code>，不再打开登录页或网页模型采集。旧文件已备份为 <code>*.bak-before-venlacy-probe</code>。
+</div>
+
+
+<h3>模型不一致：多数优先并报告 Key（现行）</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+同一 host+section+base-url 多个 Key 的模型集合不同时：按集合分组，取多数 Key 的模型范围；异常 Key 只报告，不反向裁剪多数。日志打印 <code>[模型不一致]</code>，输出目录写 <code>model-mismatches.json</code>，包含 host、section、base_url、majority_count、每个 Key 的 credential 指纹、model_count、missing、only_here。<br><br>
+完整网站清单存在时，网站清单优先，单 Key 窄范围不裁剪网站模型。<br>
+openai-compatibility 的 models 是整个条目共用的；异常 Key 仍在 api-key-entries 时运行时可能被调度，需修正权限/分组后重跑，或拆分条目。
+</div>
+<h3>网站模型一周缓存</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+生成时若该站已有 <code>complete=true</code> 的网页清单且 <code>fetched_at</code> 在 7 天内，跳过自动登录和网页采集，直接使用缓存；超过 7 天或勾选刷新公开模型页才重新读取。目的是一周最多登录/查询一次，避免每天多次开无痕窗口。
+</div>
+
+
+<h3>模型不一致：多数保留、异常 Key 报告</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+同一 host+section+base-url 多个 Key 检测结果不同时，不再反向裁剪多数 Key 的模型；改为以多数 Key 的模型范围为准，日志打印 <code>[模型不一致]</code>，并在 output 目录写出 <code>model-mismatches.json</code>，包含异常 Key 指纹、模型数、缺少的模型，便于修正该 Key 后重跑。
+</div>
+
+
+<h3>配置自动同步：独立 watcher（现行）</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+<code>cpa2sub2api-release</code> 保持一次性生成器语义，不改成常驻。新增独立 <code>cpa2sub2api-config-sync</code> watcher：每 10 秒计算 config SHA，连续两次相同且 YAML 可解析才执行；自动重建 release、同步 Sub2API、activate-staged；失败保留旧 release 并指数退避重试，成功写 <code>/app/state/config-sync-status.json</code>。以后只需替换 config，首次上传新 compose 后执行一次 <code>docker compose --profile official-cpa up -d</code>。
+</div>
+<h3>503 / model_not_found：不是 runtime 崩溃</h3>
+<div style="border-left:4px solid #ffcc66;background:#211d12;padding:10px 14px;border-radius:8px;color:#ffe7b0">
+Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: model_not_found: Model "gpt-6.1-terra" is not available for this group</code> 表示账号所属上游分组不提供该模型，不是 runtime 崩溃。NewAPI 的 441 个模型是站点级清单，不是每个 Key 都能用全部模型。现行规则：Key 的 /v1/models 成功时以实时结果为准；网站清单只在探活无证据时回退。不要把 441 中的 gpt-6.1-terra / gpt-6.2-sol 强行保留给不支持它的分组。
+</div>
+
+<script>
+function copyFinal(btn){const pre=btn.parentElement;const text=pre.innerText.replace(/^复制\\s*/,'');navigator.clipboard.writeText(text).then(()=>{btn.textContent='已复制';setTimeout(()=>btn.textContent='复制',1200)}).catch(()=>{btn.textContent='复制失败'});}
+</script>
+</section>
+
 </body></html>

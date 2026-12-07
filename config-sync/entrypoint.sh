@@ -1,0 +1,117 @@
+#!/bin/sh
+# Robust config watcher for the official cpa2sub2api image.
+#
+# It waits for a stable config.yaml, validates YAML, then rebuilds the release,
+# syncs Sub2API model_mapping, and activates the staged runtime batch.
+# It never replaces the one-shot release service and never rebuilds an image.
+set -u
+
+CONFIG=${CONFIG_PATH:-/app/config.yaml}
+STATE_DIR=${CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR:-/app/state}
+STATUS=${STATE_DIR}/config-sync-status.json
+INTERVAL=${CONFIG_SYNC_INTERVAL:-10}
+MAX_BACKOFF=${CONFIG_SYNC_MAX_BACKOFF:-300}
+REGISTRY_STATUS=waiting
+STABLE_SHA=""
+LAST_SYNCED_SHA=""
+BACKOFF=10
+
+mkdir -p "$STATE_DIR" /app/out 2>/dev/null || true
+
+log() { printf '%s [config-sync] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
+
+write_status() {
+  status=$1
+  sha=${2:-}
+  error=${3:-}
+  python - "$STATUS" "$status" "$sha" "$error" <<'PY' 2>/dev/null || true
+import json, os, sys, time
+path, status, sha, error = sys.argv[1:5]
+data = {"status": status, "sha": sha, "updated": time.time()}
+if error:
+    data["last_error"] = error
+try:
+    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+except OSError:
+    pass
+PY
+}
+
+config_sha() {
+  python - "$CONFIG" <<'PY' 2>/dev/null
+import hashlib, pathlib, sys
+try:
+    print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())
+except OSError:
+    pass
+PY
+}
+
+yaml_ok() {
+  python - "$CONFIG" <<'PY' >/dev/null 2>&1
+import pathlib, sys, yaml
+yaml.safe_load(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+PY
+}
+
+write_status waiting "" ""
+log "started; config=$CONFIG interval=${INTERVAL}s"
+
+while :; do
+  current=$(config_sha || true)
+  sleep_for=$INTERVAL
+  if [ -n "$current" ] && [ "$current" = "$STABLE_SHA" ] && [ "$current" != "$LAST_SYNCED_SHA" ]; then
+    if ! yaml_ok; then
+      write_status invalid "$current" "config YAML is not parseable"
+      log "config is not valid YAML yet; retry"
+      REGISTRY_STATUS=failed
+      sleep_for=$BACKOFF
+      BACKOFF=$((BACKOFF * 2)); [ "$BACKOFF" -gt "$MAX_BACKOFF" ] && BACKOFF=$MAX_BACKOFF
+    else
+      write_status syncing "$current" ""
+      log "stable config detected $current"
+      sync_ok=0
+      if python /app/build_sub2api_release.py --direct \
+        --config "$CONFIG" \
+        --output /app/out/generated-release.json; then
+        sync_ok=1
+        if [ -n "${SUB2API_ADMIN_KEY:-}" ]; then
+          python /app/build_sub2api_release.py --direct --sync --yes \
+            --config "$CONFIG" \
+            --output /app/out/generated-release.json || sync_ok=0
+        fi
+        python /app/official_cpa_runtime.py --activate-staged || true
+        if [ "$sync_ok" = 1 ]; then
+          LAST_SYNCED_SHA="$current"
+          REGISTRY_STATUS=ready
+          BACKOFF=10
+          write_status ready "$current" ""
+          log "release ready $current"
+        else
+          REGISTRY_STATUS=failed
+          write_status sync_failed "$current" "Sub2API sync failed"
+          log "Sub2API sync failed; keep old release and retry"
+        fi
+      else
+        REGISTRY_STATUS=failed
+        write_status build_failed "$current" "release build failed"
+        log "release build failed; keep old release and retry"
+      fi
+      if [ "$sync_ok" != 1 ]; then
+        sleep_for=$BACKOFF
+        BACKOFF=$((BACKOFF * 2)); [ "$BACKOFF" -gt "$MAX_BACKOFF" ] && BACKOFF=$MAX_BACKOFF
+      fi
+    fi
+  else
+    # Heartbeat only successful/waiting states; never hide a failure.
+    if [ "$REGISTRY_STATUS" = "ready" ]; then
+      write_status ready "$LAST_SYNCED_SHA" ""
+    elif [ "$REGISTRY_STATUS" = "waiting" ]; then
+      write_status waiting "$current" ""
+    fi
+  fi
+  STABLE_SHA="$current"
+  sleep "$sleep_for"
+done
