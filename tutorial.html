@@ -5,7 +5,7 @@
 <ul>
 <li><b>模型不一致按多数保留</b>：同一 host+section+base-url 多个 Key 检测不一致时，取多数 Key 模型范围，异常 Key 只报告，不再反向裁剪多数。日志打印 <code>[模型不一致]</code>，并写 <code>out/model-mismatches.json</code>（Key 指纹、missing、only_here）。</li>
 <li><b>Key 实时目录优先</b>：/v1/models 成功时以该 Key 结果为准；网站 complete 清单只在探活无证据时回退。站点级 441 不代表每个 Key 分组都能用。</li>
-<li><b>网站模型一周缓存</b>：完整清单 fetched_at 在 7 天内，跳过自动登录和网页采集。</li>
+<li><b>网站模型一天缓存</b>：完整清单 fetched_at 在 1 天内，跳过自动登录和网页采集。</li>
 <li><b>单文件源码未刷新不再中断</b>：沿用上次已核验快照并告警，继续生成。</li>
 <li><b>GUI</b>：拖拽排序、参考目录默认 checkin-reference、推荐默认值、底部“先体检（推荐）”。</li>
 <li><b>ai.venlacy.com</b>：probe_only，直接 /v1/models，不登录。</li>
@@ -155,9 +155,9 @@ NewAPI/OmniAI 之前无条件带 <code>-KeepWindows</code>，读完 441 后留�
 完整网站清单存在时，网站清单优先，单 Key 窄范围不裁剪网站模型。<br>
 openai-compatibility 的 models 是整个条目共用的；异常 Key 仍在 api-key-entries 时运行时可能被调度，需修正权限/分组后重跑，或拆分条目。
 </div>
-<h3>网站模型一周缓存</h3>
+<h3>网站模型一天缓存</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-生成时若该站已有 <code>complete=true</code> 的网页清单且 <code>fetched_at</code> 在 7 天内，跳过自动登录和网页采集，直接使用缓存；超过 7 天或勾选刷新公开模型页才重新读取。目的是一周最多登录/查询一次，避免每天多次开无痕窗口。
+生成时若该站已有 <code>complete=true</code> 的网页清单且 <code>fetched_at</code> 在 1 天内，跳过自动登录和网页采集，直接使用缓存；超过 1 天或勾选刷新公开模型页才重新读取。目的是一天最多登录/查询一次，避免每天多次开无痕窗口。
 </div>
 
 
@@ -180,6 +180,12 @@ Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: m
 <h3>404 model_not_found 自动换上游</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
 发布生成器加入模型级 404 冷却规则：上游返回 <code>model_not_found</code> / <code>not available for this group</code> 时，只冷却该账号的该模型 3 分钟，后续请求继续尝试支持该模型的其他上游；所有候选失败才 503。镜像：<code>swhesong/cpa2sub2api:20261208</code>、<code>:20261208-arm64</code>、<code>swhesong/cpa2sub2api-config-sync:20261208</code>、<code>:20261208-arm64</code>。
+</div>
+
+
+<h3>同条目多 Key 差异不再中断生成</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+同一 host+section+base-url 的多个 Key 实时目录不同，不再抛“逐凭据终检失败”并拒绝写出。现在保留任一 Key 能服务的模型（并集），只删除所有 Key 都不能服务的模型；每个 Key 的 404/model_not_found 单独冷却 3 分钟，请求继续尝试下一个支持该模型的上游。最新 GUI 84,013,516 bytes / 2026-12-08 01:01:25。
 </div>
 
 <script>
