@@ -865,13 +865,18 @@ credential#4d29546c: 缺 claude-sonnet-4-6 / gemini 三项 / grok-4.7
 
 之前项目**没有**处理图片大小，只处理模型目录和请求体上限；`gpt-6.1-sol` 的 1 MiB 限制来自上游模型。
 
-现在 `official_cpa_runtime.py` 在转发前调用 `image_normalize.py`：
+现在 `official_cpa_runtime.py` 调用 `image_normalize.py`，但**不写死 1 MiB**：
 
 ```text
-只处理 data:image/...;base64, 内联图片
-超过 1,048,576 字节 → 缩放/重新编码到上限以下
+先按原图转发
+上游返回 400/413 且 body 写明真实上限（如 larger than 1048576 bytes）
+→ 读取该上游真实上限
+→ 只处理 data:image/...;base64, 内联图片
+→ 缩放到该上限以下
+→ 原请求自动重试一次
 小于上限 → 不改
 远程 http(s) 图片 URL → 不下载、不改
+上游没写明数字 → 不猜、不压缩
 ```
 
 日志：

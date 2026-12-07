@@ -209,7 +209,7 @@ Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: m
 
 <h3>内联图片自动压缩（解决 1 MiB 图片限制）</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-runtime 在转发前只处理 <code>data:image/...;base64,</code> 内联图片：超过 1,048,576 字节时自动缩放/重新编码，小于上限不改，远程 http(s) 图片 URL 不下载。日志 <code>[runtime] downscaled N inline image(s)</code>。需要 VPS 使用新版镜像 <code>swhesong/cpa2sub2api:20261208</code>（含 Pillow 和 image_normalize）。
+runtime 先按原图转发；只有上游返回 400/413 且 body 写明真实图片上限时，才读取该数字，用 <code>data:image/...;base64,</code> 内联图片按该上限缩放/重编码并重试一次。不写死 1 MiB，小于上限不改，远程 http(s) URL 不下载，上游没写数字就不猜。日志会显示 <code>[runtime] upstream image limit N bytes; ... retrying</code>。需要 VPS 使用新版镜像 <code>swhesong/cpa2sub2api:20261208</code>。
 </div>
 
 <script>

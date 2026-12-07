@@ -35,6 +35,27 @@ SCOPE_TEMPLATE = "{{user_id}}/{{api_key_id}}/{{request_id}}"
 ROOT = Path(__file__).resolve().parent
 HOP_HEADERS = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
                          "te", "trailer", "transfer-encoding", "upgrade"})
+
+_IMAGE_LIMIT_RE = re.compile(
+    r"(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?\s+to|max(?:imum)?)"
+    r"[^0-9]{0,80}(\d{4,})\s*bytes?", re.I)
+
+
+def _image_limit_from_error(body: bytes) -> int | None:
+    """Read the real per-image byte cap from an upstream 400/413 body."""
+    try:
+        text = body.decode("utf-8", "replace")
+    except Exception:
+        return None
+    match = _IMAGE_LIMIT_RE.search(text)
+    if not match:
+        return None
+    try:
+        limit = int(match.group(1))
+    except ValueError:
+        return None
+    return limit if limit >= 1024 else None
+
 AUTH_HEADERS = frozenset({"authorization", "x-api-key", "x-goog-api-key"})
 
 
@@ -797,12 +818,6 @@ class OfficialRuntime:
                     model = unquote(resource if separator else operation)
                 else:
                     value = json.loads(body) if body else {}
-                    if image_normalize is not None and isinstance(value, (dict, list)):
-                        value, changed_images = image_normalize.normalize(value)
-                        if changed_images:
-                            body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-                            print(f"[runtime] downscaled {changed_images} inline image(s) to fit the model limit",
-                                  file=sys.stderr)
                     model = value.get("model") if isinstance(value, dict) else None
                 try:
                     registered = _registered_model(route, model)
@@ -851,10 +866,35 @@ class OfficialRuntime:
                 async with self.client.request(request.method, target, data=body, headers=headers, allow_redirects=False) as response:
                     response_headers = _headers(response.headers)
                     if response.status >= 400:
+                        status = response.status
                         response_body = await response.read()
+                        if response.status in (400, 413) and image_normalize is not None and body:
+                            limit = _image_limit_from_error(response_body)
+                            retry_body = None
+                            if limit:
+                                try:
+                                    value = json.loads(body)
+                                    value, changed = image_normalize.normalize(value, max(1024, limit - 4096))
+                                    if changed:
+                                        retry_body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                                        print(f"[runtime] upstream image limit {limit} bytes; "
+                                              f"downscaled {changed} inline image(s) and retrying", file=sys.stderr)
+                                except (ValueError, TypeError, UnicodeError):
+                                    retry_body = None
+                            if retry_body is not None:
+                                async with self.client.request(request.method, target, data=retry_body,
+                                                               headers=headers, allow_redirects=False) as retried:
+                                    retry_headers = _headers(retried.headers)
+                                    retry_body_response = await retried.read()
+                                    if retried.status < 400:
+                                        return web.Response(status=retried.status, headers=retry_headers,
+                                                            body=retry_body_response)
+                                    response_body = retry_body_response
+                                    response_headers = retry_headers
+                                    status = retried.status
                         if scope_key is not None:
-                            self.errors[scope_key] = (time.monotonic() + 3600, response.status, response_headers, response_body)
-                        return web.Response(status=response.status, headers=response_headers, body=response_body)
+                            self.errors[scope_key] = (time.monotonic() + 3600, status, response_headers, response_body)
+                        return web.Response(status=status, headers=response_headers, body=response_body)
                     result = web.StreamResponse(status=response.status, headers=response_headers)
                     await result.prepare(request)
                     async for chunk in response.content.iter_any():
