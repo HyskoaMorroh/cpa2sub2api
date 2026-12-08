@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VPS 全链路部署与故障排查 · cpa-injector + cpa2sub2api</title>
+<style>
+:root{--bg:#f5f7fb;--panel:#fff;--ink:#172033;--muted:#60708f;--line:#dfe6f2;--blue:#175cd3;--blue2:#eaf1ff;--green:#067647;--green2:#e9f9f0;--red:#b42318;--red2:#fff0ee;--amber:#93370d;--amber2:#fff6e8;--code:#0f172a;--codeink:#e6edf7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+a{color:var(--blue)}.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 70px}
+.hero{background:linear-gradient(135deg,#0e2a5a,#175cd3 60%,#38bdf8);color:#fff;border-radius:18px;padding:34px 36px;margin-bottom:26px;box-shadow:0 16px 40px #175cd31f}
+.hero h1{margin:0 0 8px;font-size:30px;line-height:1.3}.hero p{margin:0;color:#dbeafe;max-width:900px}.badges{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}.badge{background:#ffffff20;border:1px solid #ffffff40;border-radius:99px;padding:3px 10px;font-size:12px}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:26px}@media(max-width:900px){.layout{grid-template-columns:1fr}.toc{position:static!important}}
+.toc{position:sticky;top:18px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 16px 10px;box-shadow:0 4px 14px #17203308}.toc b{display:block;margin-bottom:6px}.toc a{display:block;text-decoration:none;color:#344563;padding:4px 6px;border-radius:6px;font-size:13px}.toc a:hover{background:var(--blue2);color:var(--blue)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin-bottom:18px;box-shadow:0 4px 14px #17203306}.card h2{margin:0 0 12px;font-size:22px;scroll-margin-top:20px}.card h3{margin:22px 0 8px;font-size:17px}.card p{margin:8px 0}.muted{color:var(--muted)}.small{font-size:13px}
+.note,.warn,.ok,.danger{border-radius:10px;padding:12px 14px;margin:12px 0;border-left:4px solid}.note{background:var(--blue2);border-color:var(--blue)}.ok{background:var(--green2);border-color:var(--green)}.warn{background:var(--amber2);border-color:var(--amber)}.danger{background:var(--red2);border-color:var(--red)}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}th{background:#f0f4fa}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;background:#eef2f8;border:1px solid #e1e8f3;border-radius:5px;padding:1px 5px;color:#123b6d}
+pre{position:relative;background:var(--code);color:var(--codeink);border-radius:10px;padding:15px 52px 15px 16px;overflow:auto;line-height:1.6;font-size:13px}pre code{background:none;border:0;color:inherit;padding:0}.copy{position:absolute;right:8px;top:8px;border:1px solid #ffffff35;background:#ffffff12;color:#dbeafe;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid2{grid-template-columns:1fr}}
+.diagram{background:#fbfdff;border:1px dashed #bcd0ee;border-radius:12px;padding:10px;margin:14px 0;overflow:auto}.diagram svg{display:block;max-width:100%;height:auto;margin:auto}figcaption{color:var(--muted);font-size:12px;text-align:center;padding-top:4px}
+.step{display:flex;gap:12px;margin:10px 0}.step .n{flex:0 0 28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}.step .body{flex:1}
+.pill{display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:600}.pill.red{background:var(--red2);color:var(--red)}.pill.green{background:var(--green2);color:var(--green)}.pill.amber{background:var(--amber2);color:var(--amber)}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
+@media print{.toc,.copy{display:none}.layout{display:block}.card{break-inside:avoid;box-shadow:none}.hero{background:#fff;color:#000;border:1px solid #ccc}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<section class="hero">
+<h1>VPS 全链路部署与故障排查</h1>
+<p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
+<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span></div>
+</section>
+<div class="layout">
+<nav class="toc"><b>目录</b>
+<a href="#arch">1. 组件与数据流</a>
+<a href="#files">2. 文件到底改哪里</a>
+<a href="#normal">3. 正常部署流程</a>
+<a href="#update">4. 修改配置后的唯一流程</a>
+<a href="#errors">5. 故障排查（真实错误）</a>
+<a href="#e503">5.1 8381 拒绝连接</a>
+<a href="#ecommit">5.2 binary_commit_mismatch</a>
+<a href="#egeneration">5.3 尚未 ready / 源配置不匹配</a>
+<a href="#esync">5.4 sync_failed</a>
+<a href="#etag">5.5 固定版本 tag</a>
+<a href="#script">6. 一键更新脚本</a>
+<a href="#images">7. 镜像与版本</a>
+<a href="#checklist">8. 验收清单</a>
+</nav>
+<main>
+<section class="card" id="arch"><h2>1. 组件与数据流</h2>
+<div class="diagram"><svg viewBox="0 0 960 390" role="img" aria-label="部署架构图">
+<defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#64748b"/></marker></defs>
+<rect x="20" y="30" width="270" height="120" rx="12" fill="#eaf1ff" stroke="#175cd3"/><text x="40" y="62" font-size="16" font-weight="700" fill="#123b6d">cpa-injector（Windows）</text><text x="40" y="88" font-size="13" fill="#344563">config.yaml + accounts.txt</text><text x="40" y="110" font-size="13" fill="#344563">生成 out/config.official.yaml</text><text x="40" y="132" font-size="12" fill="#60708f">不把截图模型直接写进配置</text>
+<rect x="340" y="30" width="250" height="120" rx="12" fill="#fff7e8" stroke="#b54708"/><text x="360" y="62" font-size="16" font-weight="700" fill="#7a2e0e">VPS /opt/deploy</text><text x="360" y="88" font-size="13" fill="#344563">config.yaml（bind mount）</text><text x="360" y="110" font-size="13" fill="#344563">.env + docker-compose.yml</text><text x="360" y="132" font-size="12" fill="#60708f">镜像全部 latest</text>
+<rect x="650" y="20" width="280" height="70" rx="12" fill="#ecfdf3" stroke="#067647"/><text x="670" y="47" font-size="14" font-weight="700" fill="#065f46">nginx → cli-proxy-api:8317</text><text x="670" y="70" font-size="12" fill="#344563">对外 CPA API / 管理面</text>
+<rect x="650" y="105" width="280" height="70" rx="12" fill="#ecfdf3" stroke="#067647"/><text x="670" y="132" font-size="14" font-weight="700" fill="#065f46">sub2api:8080</text><text x="670" y="155" font-size="12" fill="#344563">网关，消费 CPA 路由</text>
+<rect x="650" y="190" width="280" height="70" rx="12" fill="#eef2ff" stroke="#3538cd"/><text x="670" y="217" font-size="14" font-weight="700" fill="#312e81">official-cpa-runtime:8381</text><text x="670" y="240" font-size="12" fill="#344563">容器内 8381，不发布到宿主机</text>
+<rect x="650" y="275" width="280" height="70" rx="12" fill="#fff1f3" stroke="#c01048"/><text x="670" y="302" font-size="14" font-weight="700" fill="#881337">cpa2sub2api-config-sync</text><text x="670" y="325" font-size="12" fill="#344563">10 秒 watcher，生成/激活/同步</text>
+<line x1="290" y1="92" x2="338" y2="92" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><line x1="590" y1="92" x2="648" y2="55" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><line x1="590" y1="105" x2="648" y2="140" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><line x1="590" y1="120" x2="648" y2="225" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><line x1="790" y1="260" x2="790" y2="273" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/>
+<text x="300" y="180" font-size="12" fill="#60708f">上传/同步</text><text x="595" y="180" font-size="12" fill="#60708f">挂载映射</text>
+<rect x="20" y="230" width="580" height="110" rx="12" fill="#f8fafc" stroke="#cbd5e1"/><text x="40" y="258" font-size="14" font-weight="700" fill="#334155">更新顺序</text><text x="40" y="284" font-size="13" fill="#475569">1) 新 config.yaml 上传 → cli-proxy-api 重载</text><text x="40" y="307" font-size="13" fill="#475569">2) config-sync 生成 release → activate → 等 ready → sync Sub2API</text><text x="40" y="330" font-size="12" fill="#64748b">不重建镜像；不手工 activate；不再生成第二个 generation 后卡住</text>
+</svg><figcaption>图 1：配置从 Windows 到 VPS，再到 CPA / Sub2API 的实际路径。</figcaption></div>
+<div class="note"><b>一句话：</b><code>config.yaml</code> 是唯一需要替换的模型配置；<code>official-cpa-runtime</code> 和 <code>config-sync</code> 的工作是把它转换、激活、同步，不需要人工改模型清单。</div>
+</section>
+<section class="card" id="files"><h2>2. 文件到底改哪里</h2>
+<table><thead><tr><th>文件 / 容器</th><th>作用</th><th>什么时候改</th></tr></thead><tbody>
+<tr><td><code>/opt/deploy/config.yaml</code></td><td>CPA 正式配置，bind 到 <code>cli-proxy-api</code> 和 runtime</td><td>模型/上游变化时替换</td></tr>
+<tr><td><code>/opt/deploy/.env</code></td><td>镜像 tag、Sub2API 管理密钥、端口等</td><td>只改镜像/环境变量时</td></tr>
+<tr><td><code>/opt/deploy/docker-compose.yml</code></td><td>服务、挂载、profile、healthcheck</td><td>只有部署结构变化时</td></tr>
+<tr><td><code>config-sync/entrypoint.sh</code></td><td>稳定 SHA → 生成 release → 激活 → 等 ready → 同步</td><td>只有修复启动顺序时（本次已修）</td></tr>
+<tr><td><code>build_sub2api_release.py</code></td><td>转换 CPA config → Sub2API release；<code>--sync</code> 前检查 runtime</td><td>只有同步逻辑变化时（本次已修）</td></tr>
+<tr><td><code>official_cpa_runtime.py</code></td><td>启动内部 CPA、<code>/health</code>、consumer pin</td><td>只有 runtime 逻辑变化时</td></tr>
+<tr><td><code>site_model_inventory.json</code> / <code>out/config.official.yaml</code></td><td>Windows 生成端输入/输出</td><td>生成端，不是 VPS</td></tr>
+</tbody></table>
+<div class="warn"><b>最常错：</b>在 <code>/root</code> 执行 <code>docker compose ...</code>，报 <code>no such service</code>。compose 项目在 <code>/opt/deploy</code>，必须先 <code>cd /opt/deploy</code>。</div>
+</section>
+<section class="card" id="normal"><h2>3. 正常部署流程</h2>
+<div class="step"><div class="n">1</div><div class="body"><b>VPS 上传文件</b><pre><code>cd /opt/deploy
+cp -a config.yaml "config.yaml.bak.$(date +%Y%m%d-%H%M%S)"
+# 上传新的 config.yaml、.env、docker-compose.yml</code></pre></div></div>
+<div class="step"><div class="n">2</div><div class="body"><b>先校验，不启动</b><pre><code>docker compose config --quiet
+sha256sum config.yaml</code></pre></div></div>
+<div class="step"><div class="n">3</div><div class="body"><b>拉 latest 并重建需要读配置的服务</b><pre><code>docker compose pull cli-proxy-api cpa2sub2api-config-sync official-cpa-runtime
+docker compose restart cli-proxy-api
+docker compose --profile official-cpa up -d --force-recreate \
+  cpa2sub2api-config-sync official-cpa-runtime</code></pre></div></div>
+<div class="step"><div class="n">4</div><div class="body"><b>等待自动同步，不手工 activate</b><pre><code>docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pre>看到 <code>Sub2API sync success</code> / <code>release ready</code> 即完成。</div></div>
+<div class="ok"><b>不需要：</b><code>docker compose build</code>、手工改数据库、手工执行 <code>--activate-staged</code>、手工写模型清单。</div>
+</section>
+<section class="card" id="update"><h2>4. 修改配置后的唯一流程</h2>
+<p>只替换 <code>config.yaml</code> 时，运行时镜像无需重新构建。CLIProxyAPI 有 fsnotify watcher；config-sync 有 10 秒 watcher；runtime 会按状态重建 consumer。</p>
+<pre><code>cd /opt/deploy
+cp -a config.yaml "config.yaml.bak.$(date +%Y%m%d-%H%M%S)"
+# 上传新 config.yaml
+docker compose config --quiet
+docker compose restart cli-proxy-api
+docker compose --profile official-cpa up -d cpa2sub2api-config-sync official-cpa-runtime</code></pre>
+<div class="note">如果只改了 <code>config.yaml</code>，<b>不要</b>执行 <code>docker compose pull</code> 或 <code>build</code>。只有镜像/代码/环境变量变化才需要 pull 或重建。</div>
+</section>
+<section class="card" id="errors"><h2>5. 故障排查：按真实报错定位</h2>
+<p>不要看到 503 就重启全部。先看 <b>哪个 URL</b>、<b>哪个容器</b>、<b>health body</b>。</p>
+<h3 id="e503">5.1 宿主机 curl 8381 拒绝连接</h3>
+<pre><code>curl: (7) Failed to connect to 127.0.0.1 port 8381</code></pre>
+<p><span class="pill amber">正常</span> <code>official-cpa-runtime</code> 在 compose 中没有 <code>ports:</code>，8381 只在容器网络内部。宿主机不能直接访问。</p>
+<pre><code>docker compose --profile official-cpa exec -T official-cpa-runtime \
+  python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health', timeout=10)))"</code></pre>
+<p class="small">对应文件：<code>docker-compose.yml</code> 的 <code>official-cpa-runtime</code> 服务；它只暴露给 <code>sub2api-network</code> 和容器内部。</p>
+
+<h3 id="ecommit">5.2 <code>official_cpa_binary_commit_mismatch</code></h3>
+<pre><code>{"status":"unavailable","error":"official_cpa_binary_commit_mismatch","rebuild_error":null}</code></pre>
+<p><b>原因：</b>runtime 镜像里的 CLIProxyAPI 版本比配置契约旧。实测旧镜像：</p>
+<pre><code>CLIProxyAPI Version: v8.1.17
+Commit: b2e9927...</code></pre>
+<p>配置要求：</p>
+<pre><code>v8.1.18
+Commit 4b6f627dd4bd86c76248fd5f3e1fbbc01545bdc2</code></pre>
+<p><b>修复：</b>拉取 latest runtime 镜像并重建。校验镜像内版本：</p>
+<pre><code>docker run --rm --entrypoint /CLIProxyAPI/CLIProxyAPI \
+  swhesong/cpa2sub2api:latest -h | head -1</code></pre>
+<p>必须输出 <code>Version: v8.1.18</code> 和 <code>Commit: 4b6f627...</code>。对应文件：<code>Dockerfile</code> 中 <code>CPA_SOURCE_VERSION</code> 和 <code>CPA_SOURCE_COMMIT</code>。</p>
+
+<h3 id="egeneration">5.3 <code>官方 CPA runtime 尚未 ready 或源配置不匹配</code></h3>
+<pre><code>[停止] 官方 CPA runtime 尚未 ready 或源配置不匹配，已停止同步。</code></pre>
+<p><b>原因：</b>config-sync 第一次 build 生成 <code>abaa...</code> 并激活；<code>--sync</code> 第二次 build 又生成 <code>f5fd...</code>，但 runtime 还停在 <code>abaa...</code>，<code>require_ready()</code> 比对 generation 时失败。</p>
+<table><thead><tr><th>位置</th><th>错误逻辑</th></tr></thead><tbody>
+<tr><td><code>config-sync/entrypoint.sh</code></td><td>先 sync 后 activate，或第二次 build 后没有先 activate 新 generation</td></tr>
+<tr><td><code>build_sub2api_release.py</code> 的 <code>--sync</code></td><td>调用 <code>require_ready(runtime_bundle)</code> 时，runtime 仍是旧 generation</td></tr>
+<tr><td><code>official_cpa_runtime.py</code> 的 <code>activate_bundle()</code></td><td>只写 CURRENT；consumer 重建需要几秒</td></tr>
+</tbody></table>
+<p><b>已修复：</b>生成新 bundle 后先 <code>activate_bundle()</code>，最多重试 60 秒等待 health ready，再执行 Sub2API sync。对应提交 <code>5d4f087</code>；镜像 <code>cpa2sub2api-config-sync:latest</code> 已包含。</p>
+
+<h3 id="esync">5.4 <code>sync_failed</code> / Sub2API 同步失败</h3>
+<pre><code>{"status":"sync_failed","sha":"...","last_error":"Sub2API sync failed"}</code></pre>
+<pre><code>docker compose --profile official-cpa logs --tail=200 cpa2sub2api-config-sync
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'</code></pre>
+<p>常见原因：<code>SUB2API_ADMIN_KEY</code> 为空/错误、<code>SUB2API_BASE_URL</code> 不通、Sub2API 容器未 healthy、runtime 仍 503。先解决 runtime，再同步 Sub2API；不要直接手工改数据库。</p>
+<div class="danger"><b>不要</b>用 <code>docker compose restart</code> 掩盖错误；每次失败先看 <code>/app/state/config-sync-status.json</code> 的 <code>last_error</code> 和 <code>official-cpa-runtime</code> 的 health body。</div>
+
+<h3 id="etag">5.5 固定版本镜像 tag 被禁止</h3>
+<p>所有远程拉取统一：</p>
+<pre><code>swhesong/cpa2sub2api:latest
+swhesong/cpa2sub2api-config-sync:latest</code></pre>
+<p>禁止：<code>:20261208</code>、<code>:20261209</code>、<code>:20261208-arm64</code>。固定 tag 会让 VPS 拉到旧二进制，直接触发 5.2 的 commit mismatch。</p>
+</section>
+<section class="card" id="script"><h2>6. 一键更新脚本</h2>
+<p>项目提供 <code>scripts/vps-update.sh</code>，在 VPS 的 <code>/opt/deploy</code> 执行：</p>
+<pre><code>cd /opt/deploy
+bash scripts/vps-update.sh</code></pre>
+<p>脚本做四件事：检查 compose、拉 latest、重建 <code>cli-proxy-api</code> 和官方 runtime/config-sync、等待 config-sync 状态 ready；失败时打印 logs 和 health body，不会静默重启。</p>
+<pre><code># 只检查，不改容器
+bash scripts/vps-update.sh --check
+
+# 跳过 cli-proxy-api 重启（只更新 official-cpa）
+bash scripts/vps-update.sh --no-cpa-restart</code></pre>
+</section>
+<section class="card" id="images"><h2>7. 镜像与版本</h2>
+<table><thead><tr><th>镜像</th><th>用途</th><th>拉取方式</th></tr></thead><tbody>
+<tr><td><code>swhesong/cpa2sub2api:latest</code></td><td>official runtime，内含 v8.1.18 CLIProxyAPI</td><td><code>docker compose pull official-cpa-runtime</code></td></tr>
+<tr><td><code>swhesong/cpa2sub2api-config-sync:latest</code></td><td>config watcher + release + activate + Sub2API sync</td><td><code>docker compose pull cpa2sub2api-config-sync</code></td></tr>
+<tr><td><code>eceasy/cli-proxy-api:latest</code></td><td>对外 cli-proxy-api</td><td><code>docker compose pull cli-proxy-api</code></td></tr>
+<tr><td><code>seakee/cpa-manager-plus:latest</code></td><td>用量面板</td><td><code>docker compose pull cpa-manager-plus</code></td></tr>
+</tbody></table>
+<p>源码提交：<code>956d298</code>（config-sync 启动顺序）、<code>81f25a6</code>（全部 latest）、<code>5d4f087</code>（sync 前激活新 generation）。仓库：<code>https://github.com/HyskoaMorroh/cpa2sub2api</code>。</p>
+</section>
+<section class="card" id="checklist"><h2>8. 验收清单</h2>
+<table><thead><tr><th>检查</th><th>命令</th><th>通过标准</th></tr></thead><tbody>
+<tr><td>配置挂载</td><td><code>docker compose exec -T cli-proxy-api sha256sum /CLIProxyAPI/config.yaml</code></td><td>与宿主机一致</td></tr>
+<tr><td>CLIProxyAPI</td><td><code>curl -fsS http://127.0.0.1:8317/healthz</code></td><td><code>{"status":"ok"}</code></td></tr>
+<tr><td>runtime</td><td>容器内请求 <code>127.0.0.1:8381/health</code></td><td><code>status=ready</code>、<code>pin_protocol=1</code>、<code>bound_routes&gt;0</code></td></tr>
+<tr><td>config-sync</td><td>查看 <code>/app/state/config-sync-status.json</code></td><td><code>status=ready</code></td></tr>
+<tr><td>Sub2API</td><td><code>docker compose ps sub2api</code></td><td><code>healthy</code></td></tr>
+<tr><td>版本</td><td>runtime 内 CLIProxyAPI <code>-h</code></td><td>v8.1.18 / 4b6f627</td></tr>
+</tbody></table>
+<div class="ok"><b>最终原则：</b>配置文件更新 <b>不需要</b>重建镜像；镜像更新只用 <code>latest</code>；配置同步由 watcher 完成；人工只做上传、校验、观察结果。</div>
+</section>
+<footer>本教程对应 2026-12-09 实测：CLIProxyAPI v8.1.18、Sub2API fa5fcab、CPAMP ce5d08b。命令以 VPS 的 <code>/opt/deploy</code> 为准。</footer>
+</main></div></div>
+<script>
+document.querySelectorAll('pre').forEach(function(pre){var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='复制';b.onclick=function(){var t=pre.innerText.replace(/^复制\s*/,'');navigator.clipboard.writeText(t).then(function(){b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1200)}).catch(function(){b.textContent='复制失败'})};pre.appendChild(b)})
+</script>
+</body></html>
