@@ -75,8 +75,18 @@ if os.environ.get("SUB2API_SIFFCITY_ADMIN_KEY", "").strip():
                     "admin_key_env": "SUB2API_SIFFCITY_ADMIN_KEY"})
 if targets:
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    data = {"sub2api_targets": targets}
+    # Pin the release contract to the image's reviewed upstream commits.
+    # Without this, a new upstream HEAD silently turns every request into
+    # official_cpa_binary_commit_mismatch until the image is rebuilt.
+    for key, env, default in (
+        ("cpa_source_ref", "CPA_SOURCE_REF", "4b6f627dd4bd86c76248fd5f3e1fbbc01545bdc2"),
+        ("sub2api_source_ref", "SUB2API_SOURCE_REF", "fa5fcab5f0e3f347aaed94ae038a2f7896b4932b"),
+        ("cpamp_source_ref", "CPAMP_SOURCE_REF", "ce5d08b2350557301a1bc69ff7d1e44e55a747f0"),
+    ):
+        data[key] = os.environ.get(env, "").strip() or default
     with open(path + ".tmp", "w", encoding="utf-8") as handle:
-        json.dump({"sub2api_targets": targets}, handle, ensure_ascii=False)
+        json.dump(data, handle, ensure_ascii=False)
     os.replace(path + ".tmp", path)
 PY
 export SETTINGS_PATH="$SETTINGS_FILE"
