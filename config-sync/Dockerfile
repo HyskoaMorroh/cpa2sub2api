@@ -7,6 +7,8 @@ ARG BASE_IMAGE=swhesong/cpa2sub2api:latest
 FROM ${BASE_IMAGE}
 
 COPY --chmod=0755 config-sync/entrypoint.sh /app/config-sync.sh
+RUN grep -q -- '--all-targets' /app/config-sync.sh \
+    && grep -q -- '--keep-forced-alias-plain' /app/config-sync.sh
 # Overlay the current sync/runtime code without rebuilding the Go layer.
 COPY build_sub2api_release.py /app/build_sub2api_release.py
 COPY official_cpa_runtime.py /app/official_cpa_runtime.py

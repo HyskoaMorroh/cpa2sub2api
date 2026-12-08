@@ -265,6 +265,18 @@ jobs:
           cache-from: type=gha,scope=cpa-local-ci
           cache-to: type=gha,scope=cpa-local-ci,mode=max
 
+      - name: 校验 runtime 二进制版本
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="cpa2sub2api-ci:${GITHUB_SHA}"
+          first="$(docker run --rm --entrypoint /CLIProxyAPI/CLIProxyAPI "$image" -h | head -1)"
+          echo "$first"
+          case "$first" in
+            *"Version: v8.1.18"*"Commit: 4b6f627dd4bd86c76248fd5f3e1fbbc01545bdc2"*) ;;
+            *) echo "::error::runtime binary version regression: $first"; exit 1 ;;
+          esac
+
       - name: 镜像冒烟：推荐流程生成（联网核对线上契约）、参数透传、帮助
         shell: bash
         run: |
@@ -491,3 +503,61 @@ jobs:
             done
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  config-sync:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_REPO: ${{ vars.DOCKERHUB_IMAGE || github.event.repository.name }}
+      DOCKERHUB_READY: >-
+        ${{ ((vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME) != ''
+             && secrets.DOCKERHUB_TOKEN != '') && 'yes' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 装 QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: 装 buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: provenance-add-gha=false
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 登录 Docker Hub
+        if: env.DOCKERHUB_READY == 'yes'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: 算 config-sync 标签
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ghcr.io/${{ github.repository }}-config-sync
+            ${{ env.DOCKERHUB_READY == 'yes' &&
+                format('{0}/{1}-config-sync', env.DOCKERHUB_USER, env.DOCKERHUB_REPO) || '' }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-,format=long
+      - name: 构建并推送 config-sync
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./config-sync/Dockerfile
+          platforms: ${{ inputs.platforms || vars.BUILD_PLATFORMS || 'linux/amd64,linux/arm64' }}
+          build-args: |
+            BASE_IMAGE=ghcr.io/${{ github.repository }}:latest
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=cpa2sub2api-config-sync
+          cache-to: type=gha,scope=cpa2sub2api-config-sync,mode=max
