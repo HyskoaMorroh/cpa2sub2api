@@ -49,6 +49,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#update-20261209">9. 2026-12-09 补丁与双目标</a>
 <a href="#update-20261209">9.8 命令用途说明</a>
 <a href="#update-20261209">9.9 长期稳定性</a>
+<a href="#update-20261209">9.10 版本固定说明</a>
 </nav>
 <main>
 <section class="card" id="arch"><h2>1. 组件与数据流</h2>
@@ -337,6 +338,31 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
   python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health', timeout=10)))"
 # 期望 status=ready</code></pre>
 <div class="warn"><b>只改 config.yaml 时</b>不要执行上面的 pull/重建；只替换配置，等 config-sync 自动同步即可。上面的升级顺序只用于镜像更新。</div>
+
+<h3>9.10 为什么 Dockerfile 不能把 CPA 源码版本写成 latest</h3>
+<div class="note"><b>镜像 tag 可以是 <code>latest</code>，但构建源码不能是 <code>latest</code>。</b> 两者不是一回事。</div>
+<table><thead><tr><th>位置</th><th>值</th><th>作用</th></tr></thead><tbody>
+<tr><td>compose 的 image</td><td><code>swhesong/cpa2sub2api:latest</code></td><td>告诉 VPS 拉哪个镜像标签；latest 是可变标签</td></tr>
+<tr><td>Dockerfile 的 <code>CPA_SOURCE_COMMIT</code></td><td><code>4b6f627...</code></td><td>告诉构建从哪个 git commit 编译 CLIProxyAPI</td></tr>
+<tr><td>Dockerfile 的 <code>CPA_SOURCE_VERSION</code></td><td><code>v8.1.18</code></td><td>写进二进制，供 <code>-h</code> 和 runtime 契约校验</td></tr>
+</tbody></table>
+<p><code>latest</code> 不是 git commit，不能用于 <code>ADD codeload/.../latest</code> 和 <code>-X main.Commit=latest</code>：</p>
+<ul>
+<li>同一份 Dockerfile 每次构建可能得到不同源码，不可复现；</li>
+<li>二进制 <code>-h</code> 会显示 <code>latest</code>，runtime 契约要求 40 位 commit 或 <code>vX.Y.Z</code>，会直接 mismatch；</li>
+<li>CI 无法判断“构建成功的镜像到底对应哪次上游提交”。</li>
+</ul>
+<div class="ok"><b>正确做法：</b>源码固定到 commit/version；镜像 tag 仍然发布 <code>latest</code>。消费者拉 latest，构建者用固定 pin。版本升级时由 CI/人工一次性更新 pin，测试通过后再发布新的 latest。</div>
+<h4>以后上游升级时怎么做</h4>
+<pre><code># 1. 查上游最新 release / commit
+# 2. 同时更新：
+#    Dockerfile 的 CPA_SOURCE_VERSION / CPA_SOURCE_COMMIT
+#    CI 版本校验中的期望值
+#    config-sync entrypoint 的 cpa_source_ref 默认值
+# 3. 跑 CI：必须通过二进制 -h、release 生成、config-sync 构建
+# 4. CI 推送新的 latest；VPS 成对 pull runtime + config-sync
+</code></pre>
+<div class="warn"><b>不要为了“自动跟上上游”把源码 pin 改成 latest。</b> 这会重新引入不可复现和 commit mismatch。需要自动化时应增加“上游版本检查 / 更新 PR”任务，而不是让生产构建跟随可变分支。</div>
 </section>
 </main></div></div>
 <script>
