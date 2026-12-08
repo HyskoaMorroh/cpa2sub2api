@@ -79,9 +79,11 @@ if targets:
     # Pin the release contract to the image's reviewed upstream commits.
     # Without this, a new upstream HEAD silently turns every request into
     # official_cpa_binary_commit_mismatch until the image is rebuilt.
+    # Sub2API follows its own auto-updated version.  Do not pin its source
+    # ref here: preflight_target_versions() resolves the deployed version and
+    # verify_contract() fetches that exact source on every sync cycle.
     for key, env in (
         ("cpa_source_ref", "CPA_SOURCE_REF"),
-        ("sub2api_source_ref", "SUB2API_SOURCE_REF"),
         ("cpamp_source_ref", "CPAMP_SOURCE_REF"),
     ):
         value = os.environ.get(env, "").strip()

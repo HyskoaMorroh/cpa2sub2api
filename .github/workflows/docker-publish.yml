@@ -588,7 +588,6 @@ jobs:
           build-args: |
             BASE_IMAGE=${{ steps.base.outputs.image }}
             CPA_SOURCE_REF=${{ needs.resolve.outputs.cpa_commit }}
-            SUB2API_SOURCE_REF=${{ needs.resolve.outputs.sub2api_commit }}
             CPAMP_SOURCE_REF=${{ needs.resolve.outputs.cpamp_commit }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}

@@ -5,12 +5,10 @@
 #     -t swhesong/cpa2sub2api-config-sync:latest .
 ARG BASE_IMAGE=swhesong/cpa2sub2api:latest
 ARG CPA_SOURCE_REF
-ARG SUB2API_SOURCE_REF
 ARG CPAMP_SOURCE_REF
 FROM ${BASE_IMAGE}
 
 ENV CPA_SOURCE_REF=${CPA_SOURCE_REF} \
-    SUB2API_SOURCE_REF=${SUB2API_SOURCE_REF} \
     CPAMP_SOURCE_REF=${CPAMP_SOURCE_REF}
 
 COPY --chmod=0755 config-sync/entrypoint.sh /app/config-sync.sh

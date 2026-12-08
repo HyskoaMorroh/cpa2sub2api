@@ -51,6 +51,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#update-20261209">9.9 长期稳定性</a>
 <a href="#update-20261209">9.10 版本固定说明</a>
 <a href="#update-20261209">9.11 网站清单并集</a>
+<a href="#update-20261209">9.12 Sub2API 自动升级</a>
 </nav>
 <main>
 <section class="card" id="arch"><h2>1. 组件与数据流</h2>
@@ -383,6 +384,29 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <div class="ok"><b>结果：</b>agentrouter 即使某把 Key 临时 401，只要网站清单仍有 <code>gpt-6.2-astra</code>，配置就会保留它；探活成功时也不会把网站清单裁掉。</div>
 <div class="warn"><b>注意：</b>并集是“候选证据”的并集；最终仍受协议族、系列两代、Claude 全局下限等规则过滤。不会因为取并集而无条件保留所有旧模型。</div>
 <p>cpa2sub2api 不需要再检测模型：它只消费并集后的 <code>config.yaml</code>，把模型写入 Sub2API <code>model_mapping</code>。因此必须先把 cpa-injector 的并集结果生成并上传。</p>
+
+<h3>9.12 Sub2API 自动升级模式：不再要求人工确认</h3>
+<div class="ok"><b>已改为：Sub2API 自动跟随版本，不再固定 <code>sub2api_source_ref</code>，也不再要求人工核对字段。</b> 每次同步前读取目标 <code>/admin/system/version</code>，再按该版本源码生成 release。</div>
+<table><thead><tr><th>组件</th><th>更新方式</th><th>锁定策略</th></tr></thead><tbody>
+<tr><td>Sub2API</td><td>Watchtower / latest 自动升级，可一天多次</td><td>不固定源码 ref；每轮按目标版本解析</td></tr>
+<tr><td>CLIProxyAPI runtime</td><td>由 CI 发布 latest</td><td>CPA 源码与 runtime 成对固定</td></tr>
+<tr><td>config-sync</td><td>由 CI 发布 latest</td><td>只固定 CPA/CPAMP ref，不固定 Sub2API ref</td></tr>
+<tr><td>config.yaml 模型</td><td>cpa-injector 更新后自动同步</td><td>不需要人工确认</td></tr>
+</tbody></table>
+<h4>目标版本变化时会发生什么</h4>
+<pre><code>config-sync 读取 chiangma + siffcity 的 /admin/system/version
+→ 两站版本一致：解析该版本源码，生成 release，自动同步
+→ 两站版本暂时不一致：本轮保留旧账号，退避后重试
+→ 新版本源码不兼容：本轮不同步，旧账号继续服务，不要求你确认</code></pre>
+<div class="warn"><b>自动模式的边界：</b>转换器会写它认识的字段；Sub2API 新版本新增、且转换器尚未映射的字段不会被凭空写入。但已有账号的未知字段会保留，不会因为自动升级被清空。</div>
+<h4>为什么不再要求你确认</h4>
+<ul>
+<li>Sub2API 一天多次发版，人工确认不可持续；</li>
+<li>字段差异应由程序判断，而不是让非开发人员看源码；</li>
+<li>失败时保留旧 release/旧账号，下一轮自动重试；</li>
+<li>不会因为新版本出现就阻塞现有模型服务。</li>
+</ul>
+<p>相关代码：<code>preflight_target_versions()</code>、<code>verify_contract()</code>、config-sync 的 settings 生成逻辑。Sub2API 的 <code>sub2api_source_ref</code> 已从 config-sync 固定项中移除。</p>
 </section>
 </main></div></div>
 <script>
