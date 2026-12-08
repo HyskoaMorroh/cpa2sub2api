@@ -48,6 +48,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#checklist">8. 验收清单</a>
 <a href="#update-20261209">9. 2026-12-09 补丁与双目标</a>
 <a href="#update-20261209">9.8 命令用途说明</a>
+<a href="#update-20261209">9.9 长期稳定性</a>
 </nav>
 <main>
 <section class="card" id="arch"><h2>1. 组件与数据流</h2>
@@ -297,6 +298,45 @@ docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
 docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
   sh -c 'find /app/out/targets -name sync-report.json -print'</code></pre>
 <p class="small">如果 <code>find</code> 没有输出：可能当前镜像仍是单目标版本、<code>settings.json</code> 未生成，或本次只同步了一个目标。这不等于 config.yaml 更新失败；先看 <code>status</code> 和日志。</p>
+
+<h3>9.9 为什么之前反复失效，以及长期稳定措施</h3>
+<div class="danger"><b>根因不是模型规则，而是发布链路有两个版本源：</b>手工推送的 v8.1.18 与 GitHub Actions 用旧 Dockerfile 自动构建并覆盖的 v8.1.17。</div>
+<table><thead><tr><th>问题</th><th>具体原因</th><th>已修复</th></tr></thead><tbody>
+<tr><td>latest 反复回到 v8.1.17</td><td>清理后的仓库 <code>Dockerfile</code> 硬编码 <code>b2e9927 / v8.1.17</code>；GitHub Actions 在每次 master push 后自动构建并推 <code>latest</code>，覆盖手工 v8.1.18</td><td><code>Dockerfile</code> 固定 v8.1.18 / 4b6f627；CI 增加二进制版本校验，不匹配直接失败，不会推送</td></tr>
+<tr><td>config-sync 镜像长期不更新</td><td>原 CI 只构建 runtime，config-sync 靠手工推送</td><td>新增 <code>config-sync</code> CI job，随 master 自动构建并推送 latest</td></tr>
+<tr><td>上游 HEAD 前进后 runtime mismatch</td><td>config-sync 每次重新解析最新上游 commit，镜像内仍是旧 commit</td><td>config-sync 生成 settings 时固定 <code>cpa_source_ref</code> / <code>sub2api_source_ref</code> / <code>cpamp_source_ref</code> 为镜像审查过的 commit</td></tr>
+<tr><td>Watchtower 让 runtime/config-sync 不同步更新</td><td>两者版本耦合，Watchtower 可能只更新其中一个</td><td>compose 的 <code>WATCHTOWER_DISABLE_CONTAINERS</code> 排除 <code>deploy-official-cpa-runtime-1</code> 与 <code>deploy-cpa2sub2api-config-sync-1</code>；镜像更新由 CI + 显式 pull 控制</td></tr>
+<tr><td>config-sync 镜像缺少双名/双目标参数</td><td>镜像构建时没有检查脚本</td><td>config-sync Dockerfile 构建时 <code>grep</code> 校验 <code>--all-targets</code> 与 <code>--keep-forced-alias-plain</code></td></tr>
+</tbody></table>
+<div class="ok"><b>长期规则：</b>runtime 与 config-sync 必须作为一对升级；先等 CI 成功，再同时 pull + recreate；不要让 Watchtower 单独滚动其中一个。</div>
+
+<h4>本次稳定性提交</h4>
+<table><thead><tr><th>提交</th><th>内容</th></tr></thead><tbody>
+<tr><td><code>55208bc</code></td><td>清理仓库 Dockerfile 固定 v8.1.18，阻断 latest 回退</td></tr>
+<tr><td><code>db3d707</code></td><td>CI 增加 runtime 版本校验，并新增 config-sync 构建 job</td></tr>
+<tr><td><code>51c1acb</code></td><td>config-sync 固定审查过的上游 refs</td></tr>
+<tr><td><code>29e8faa</code></td><td>修复 config-sync CI 的 GHCR 大小写</td></tr>
+</tbody></table>
+
+<h4>正确升级顺序</h4>
+<pre><code>cd /opt/deploy
+
+# 1. 只在 CI 成功后执行
+docker compose pull official-cpa-runtime cpa2sub2api-config-sync
+
+# 2. 两个一起重建，避免版本错位
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime cpa2sub2api-config-sync
+
+# 3. 验证
+docker compose --profile official-cpa exec -T official-cpa-runtime \
+  /CLIProxyAPI/CLIProxyAPI -h | head -1
+# 期望 v8.1.18 / 4b6f627...
+
+docker compose --profile official-cpa exec -T official-cpa-runtime \
+  python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health', timeout=10)))"
+# 期望 status=ready</code></pre>
+<div class="warn"><b>只改 config.yaml 时</b>不要执行上面的 pull/重建；只替换配置，等 config-sync 自动同步即可。上面的升级顺序只用于镜像更新。</div>
 </section>
 </main></div></div>
 <script>
