@@ -337,7 +337,8 @@ def _main_once():
         print(" 使用的 config.yaml：%s（%s）" % (config, origin))
         output = os.path.join(OUT_DIR, "generated-release.json")
         command = [sys.executable, "-X", "utf8", os.path.join(here, "build_sub2api_release.py"),
-                   "--direct", "--config", config, "--output", output,
+                   "--direct", "--keep-forced-alias-plain",
+                   "--config", config, "--output", output,
                    "--sanitized-output", os.path.join(OUT_DIR, "generated-release.sanitized.json")]
         if "--offline" in sys.argv:
             command.append("--offline")
