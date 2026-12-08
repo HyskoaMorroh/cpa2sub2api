@@ -43,7 +43,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#egeneration">5.3 尚未 ready / 源配置不匹配</a>
 <a href="#esync">5.4 sync_failed</a>
 <a href="#etag">5.5 固定版本 tag</a>
-<a href="#script">6. 一键更新脚本</a>
+<a href="#script">6. 自动更新机制（无需脚本）</a>
 <a href="#images">7. 镜像与版本</a>
 <a href="#checklist">8. 验收清单</a>
 </nav>
@@ -144,16 +144,14 @@ docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
 swhesong/cpa2sub2api-config-sync:latest</code></pre>
 <p>禁止：<code>:20261208</code>、<code>:20261209</code>、<code>:20261208-arm64</code>。固定 tag 会让 VPS 拉到旧二进制，直接触发 5.2 的 commit mismatch。</p>
 </section>
-<section class="card" id="script"><h2>6. 一键更新脚本</h2>
-<p>项目提供 <code>scripts/vps-update.sh</code>，在 VPS 的 <code>/opt/deploy</code> 执行：</p>
-<pre><code>cd /opt/deploy
-bash scripts/vps-update.sh</code></pre>
-<p>脚本做四件事：检查 compose、拉 latest、重建 <code>cli-proxy-api</code> 和官方 runtime/config-sync、等待 config-sync 状态 ready；失败时打印 logs 和 health body，不会静默重启。</p>
-<pre><code># 只检查，不改容器
-bash scripts/vps-update.sh --check
-
-# 跳过 cli-proxy-api 重启（只更新 official-cpa）
-bash scripts/vps-update.sh --no-cpa-restart</code></pre>
+<section class="card" id="script"><h2>6. 自动更新机制（无需上传脚本）</h2>
+<p>VPS 不需要上传任何 <code>vps-update.sh</code>。配置更新由 <code>cpa2sub2api-config-sync</code> 常驻 watcher 自动完成；镜像更新由 <code>latest</code> tag 和 Watchtower / 手工 pull 完成。</p>
+<table><thead><tr><th>场景</th><th>需要做什么</th><th>是否需要脚本</th></tr></thead><tbody>
+<tr><td>只替换 <code>config.yaml</code></td><td><code>docker compose restart cli-proxy-api</code>，等 config-sync 自动生成/激活/同步</td><td>不需要</td></tr>
+<tr><td>升级 runtime/config-sync 镜像</td><td><code>docker compose pull ...</code> + <code>up -d --force-recreate ...</code></td><td>不需要</td></tr>
+<tr><td>检查状态</td><td><code>docker compose ps</code>、<code>logs</code>、容器内 health/status</td><td>不需要</td></tr>
+</tbody></table>
+<div class="ok"><b>原则：</b>不在 VPS 上传 shell 脚本；不在容器外手工 activate；只保留 compose 和 config.yaml 两类输入。</div>
 </section>
 <section class="card" id="images"><h2>7. 镜像与版本</h2>
 <table><thead><tr><th>镜像</th><th>用途</th><th>拉取方式</th></tr></thead><tbody>
