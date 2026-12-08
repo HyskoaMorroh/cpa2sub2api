@@ -74,6 +74,7 @@ while :; do
       log "stable config detected $current"
       sync_ok=0
       if python /app/build_sub2api_release.py --direct \
+        --keep-forced-alias-plain \
         --config "$CONFIG" \
         --output /app/out/generated-release.json; then
         sync_ok=1
@@ -105,6 +106,7 @@ raise SystemExit(1)
 PY
           if [ "$sync_ok" = 1 ]; then
             python /app/build_sub2api_release.py --direct --sync --yes \
+              --keep-forced-alias-plain \
               --config "$CONFIG" \
               --output /app/out/generated-release.json || sync_ok=0
           fi
