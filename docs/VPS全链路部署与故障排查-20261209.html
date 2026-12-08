@@ -12,9 +12,9 @@ a{color:var(--blue)}.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 70px}
 .hero h1{margin:0 0 8px;font-size:30px;line-height:1.3}.hero p{margin:0;color:#dbeafe;max-width:900px}.badges{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}.badge{background:#ffffff20;border:1px solid #ffffff40;border-radius:99px;padding:3px 10px;font-size:12px}
 .layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:26px}@media(max-width:900px){.layout{grid-template-columns:1fr}.toc{position:static!important}}
 .toc{position:sticky;top:18px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 16px 10px;box-shadow:0 4px 14px #17203308}.toc b{display:block;margin-bottom:6px}.toc a{display:block;text-decoration:none;color:#344563;padding:4px 6px;border-radius:6px;font-size:13px}.toc a:hover{background:var(--blue2);color:var(--blue)}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin-bottom:18px;box-shadow:0 4px 14px #17203306}.card h2{margin:0 0 12px;font-size:22px;scroll-margin-top:20px}.card h3{margin:22px 0 8px;font-size:17px}.card p{margin:8px 0}.muted{color:var(--muted)}.small{font-size:13px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin-bottom:18px;box-shadow:0 4px 14px #17203306;overflow:hidden}.card h2{margin:0 0 12px;font-size:22px;scroll-margin-top:20px}.card h3{margin:22px 0 8px;font-size:17px}.card p{margin:8px 0}.muted{color:var(--muted)}.small{font-size:13px}
 .note,.warn,.ok,.danger{border-radius:10px;padding:12px 14px;margin:12px 0;border-left:4px solid}.note{background:var(--blue2);border-color:var(--blue)}.ok{background:var(--green2);border-color:var(--green)}.warn{background:var(--amber2);border-color:var(--amber)}.danger{background:var(--red2);border-color:var(--red)}
-table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;table-layout:auto}td,th{overflow-wrap:anywhere;word-break:break-word}th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}th{background:#f0f4fa}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;background:#eef2f8;border:1px solid #e1e8f3;border-radius:5px;padding:1px 5px;color:#123b6d}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;table-layout:fixed}td,th{overflow-wrap:anywhere;word-break:break-word}th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}th{background:#f0f4fa}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;background:#eef2f8;border:1px solid #e1e8f3;border-radius:5px;padding:1px 5px;color:#123b6d}
 pre{position:relative;background:var(--code);color:var(--codeink);border-radius:10px;padding:15px 52px 15px 16px;overflow:auto;line-height:1.6;font-size:13px}pre code{background:none;border:0;color:inherit;padding:0}.copy{position:absolute;right:8px;top:8px;border:1px solid #ffffff35;background:#ffffff12;color:#dbeafe;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid2{grid-template-columns:1fr}}
 .diagram{background:#fbfdff;border:1px dashed #bcd0ee;border-radius:12px;padding:10px;margin:14px 0;overflow:auto}.diagram svg{display:block;max-width:100%;height:auto;margin:auto}figcaption{color:var(--muted);font-size:12px;text-align:center;padding-top:4px}
@@ -47,11 +47,6 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#images">7. 镜像与版本</a>
 <a href="#checklist">8. 验收清单</a>
 <a href="#update-20261209">9. 2026-12-09 补丁与双目标</a>
-<a href="#update-20261209">9.8 命令用途说明</a>
-<a href="#update-20261209">9.9 长期稳定性</a>
-<a href="#update-20261209">9.10 版本固定说明</a>
-<a href="#update-20261209">9.11 网站清单并集</a>
-<a href="#update-20261209">9.12 Sub2API 自动升级</a>
 </nav>
 <main>
 <section class="card" id="arch"><h2>1. 组件与数据流</h2>
