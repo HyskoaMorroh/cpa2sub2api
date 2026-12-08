@@ -50,6 +50,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#update-20261209">9.8 命令用途说明</a>
 <a href="#update-20261209">9.9 长期稳定性</a>
 <a href="#update-20261209">9.10 版本固定说明</a>
+<a href="#update-20261209">9.11 网站清单并集</a>
 </nav>
 <main>
 <section class="card" id="arch"><h2>1. 组件与数据流</h2>
@@ -363,6 +364,25 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 # 4. CI 推送新的 latest；VPS 成对 pull runtime + config-sync
 </code></pre>
 <div class="warn"><b>不要为了“自动跟上上游”把源码 pin 改成 latest。</b> 这会重新引入不可复现和 commit mismatch。需要自动化时应增加“上游版本检查 / 更新 PR”任务，而不是让生产构建跟随可变分支。</div>
+
+<h3>9.11 网站模型清单与探活清单：强制取并集</h3>
+<div class="danger"><b>旧行为会导致误删：</b>网站公开页已有 <code>gpt-6.2-astra</code>，但某个 Key 的探活临时 401，旧逻辑会丢弃网页清单，最终配置只剩 <code>gpt-6.2-sol</code>。</div>
+<table><thead><tr><th>来源</th><th>旧行为</th><th>新行为</th></tr></thead><tbody>
+<tr><td>网站公开/登录清单</td><td>探活成功或清单时间较旧时被丢弃</td><td>始终作为增量证据并入</td></tr>
+<tr><td>Key 的 <code>/v1/models</code></td><td>失败时清空候选，网页清单也可能被丢</td><td>成功结果并入；失败不清空网页清单</td></tr>
+<tr><td><code>probe_only</code> 站点</td><td>直接 <code>inventory = None</code></td><td>仍保留网页清单，与探活取并集</td></tr>
+<tr><td>最终选型</td><td>只按探活结果裁剪</td><td>先并集，再按系列两代规则筛旧代</td></tr>
+</tbody></table>
+<p>实现位置：<code>cpa_account_injector.py</code> 的 <code>models_for()</code>。</p>
+<ul>
+<li><code>matches_site_scope()</code> 不再因 <code>scoped_success</code> 或 <code>fresh_website</code> 拒绝网页清单；</li>
+<li><code>typed_listing</code>、<code>public_listing</code>、<code>browser_model_lists</code>、<code>generation_website_listing</code> 全部并入 <code>inventory</code>；</li>
+<li>探活失败时，<code>combined = admitted(inventory) + admitted(reach)</code>；</li>
+<li>只有并集为空才回退到声明/目录。</li>
+</ul>
+<div class="ok"><b>结果：</b>agentrouter 即使某把 Key 临时 401，只要网站清单仍有 <code>gpt-6.2-astra</code>，配置就会保留它；探活成功时也不会把网站清单裁掉。</div>
+<div class="warn"><b>注意：</b>并集是“候选证据”的并集；最终仍受协议族、系列两代、Claude 全局下限等规则过滤。不会因为取并集而无条件保留所有旧模型。</div>
+<p>cpa2sub2api 不需要再检测模型：它只消费并集后的 <code>config.yaml</code>，把模型写入 Sub2API <code>model_mapping</code>。因此必须先把 cpa-injector 的并集结果生成并上传。</p>
 </section>
 </main></div></div>
 <script>
