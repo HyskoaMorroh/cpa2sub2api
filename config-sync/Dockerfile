@@ -2,7 +2,7 @@
 # Build:
 #   docker build -f config-sync/Dockerfile \
 #     --build-arg BASE_IMAGE=swhesong/cpa2sub2api:latest \
-#     -t swhesong/cpa2sub2api-config-sync:20261208 .
+#     -t swhesong/cpa2sub2api-config-sync:latest .
 ARG BASE_IMAGE=swhesong/cpa2sub2api:latest
 FROM ${BASE_IMAGE}
 

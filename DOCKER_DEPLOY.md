@@ -751,7 +751,7 @@ NewAPI 的 441 个模型是站点级清单
 The watcher is published separately from the runtime image:
 
 ```text
-swhesong/cpa2sub2api-config-sync:20261208
+swhesong/cpa2sub2api-config-sync:latest
 ```
 
 It is based on `${CPA2SUB2API_OFFICIAL_IMAGE}` and overlays the current
@@ -763,14 +763,14 @@ Build and push after changing sync/runtime Python code:
 ```bash
 docker build -f config-sync/Dockerfile \
   --build-arg BASE_IMAGE=swhesong/cpa2sub2api:latest \
-  -t swhesong/cpa2sub2api-config-sync:20261208 .
-docker push swhesong/cpa2sub2api-config-sync:20261208
+  -t swhesong/cpa2sub2api-config-sync:latest .
+docker push swhesong/cpa2sub2api-config-sync:latest
 ```
 
 Deploy:
 
 ```yaml
-CPA2SUB2API_CONFIG_SYNC_IMAGE=swhesong/cpa2sub2api-config-sync:20261208
+CPA2SUB2API_CONFIG_SYNC_IMAGE=swhesong/cpa2sub2api-config-sync:latest
 ```
 
 The one-shot `cpa2sub2api-release` remains available for manual recovery.
@@ -800,10 +800,10 @@ build_sub2api_release.py
 镜像：
 
 ```text
-swhesong/cpa2sub2api:20261208
-swhesong/cpa2sub2api:20261208-arm64
-swhesong/cpa2sub2api-config-sync:20261208
-swhesong/cpa2sub2api-config-sync:20261208-arm64
+swhesong/cpa2sub2api:latest
+swhesong/cpa2sub2api:latest
+swhesong/cpa2sub2api-config-sync:latest
+swhesong/cpa2sub2api-config-sync:latest-arm64
 ```
 
 GitHub：
@@ -868,7 +868,7 @@ credential#4d29546c: 缺 claude-sonnet-4-6 / gemini 三项 / grok-4.7
 model rejects images larger than 1048576 bytes
 ```
 
-前提：VPS 使用新版 runtime 镜像 `swhesong/cpa2sub2api:20261208`（已含 Pillow 和 image_normalize）。
+前提：VPS 使用新版 runtime 镜像 `swhesong/cpa2sub2api:latest`（已含 Pillow 和 image_normalize）。
 
 
 ### 2026-12-08 02:15 图片 400 不污染后续请求
@@ -891,4 +891,4 @@ model rejects images larger than 1048576 bytes
 → 下一张小图请求正常发往上游
 ```
 
-需要新版 runtime 镜像 `swhesong/cpa2sub2api:20261208`。
+需要新版 runtime 镜像 `swhesong/cpa2sub2api:latest`。

@@ -179,7 +179,7 @@ Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: m
 
 <h3>404 model_not_found 自动换上游</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-发布生成器加入模型级 404 冷却规则：上游返回 <code>model_not_found</code> / <code>not available for this group</code> 时，只冷却该账号的该模型 3 分钟，后续请求继续尝试支持该模型的其他上游；所有候选失败才 503。镜像：<code>swhesong/cpa2sub2api:20261208</code>、<code>:20261208-arm64</code>、<code>swhesong/cpa2sub2api-config-sync:20261208</code>、<code>:20261208-arm64</code>。
+发布生成器加入模型级 404 冷却规则：上游返回 <code>model_not_found</code> / <code>not available for this group</code> 时，只冷却该账号的该模型 3 分钟，后续请求继续尝试支持该模型的其他上游；所有候选失败才 503。镜像：<code>swhesong/cpa2sub2api:latest</code>、<code>:latest</code>、<code>swhesong/cpa2sub2api-config-sync:latest</code>、<code>:latest</code>。
 </div>
 
 
@@ -209,7 +209,7 @@ Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: m
 
 <h3>内联图片自动压缩（解决 1 MiB 图片限制）</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-runtime 先按原图转发；只有上游返回 400/413 且 body 写明真实图片上限时，才读取该数字，用 <code>data:image/...;base64,</code> 内联图片按该上限缩放/重编码并重试一次。不写死 1 MiB，小于上限不改，远程 http(s) URL 不下载，上游没写数字就不猜。日志会显示 <code>[runtime] upstream image limit N bytes; ... retrying</code>。需要 VPS 使用新版镜像 <code>swhesong/cpa2sub2api:20261208</code>。
+runtime 先按原图转发；只有上游返回 400/413 且 body 写明真实图片上限时，才读取该数字，用 <code>data:image/...;base64,</code> 内联图片按该上限缩放/重编码并重试一次。不写死 1 MiB，小于上限不改，远程 http(s) URL 不下载，上游没写数字就不猜。日志会显示 <code>[runtime] upstream image limit N bytes; ... retrying</code>。需要 VPS 使用新版镜像 <code>swhesong/cpa2sub2api:latest</code>。
 </div>
 
 

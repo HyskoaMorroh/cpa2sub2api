@@ -48,7 +48,7 @@ services:
     networks: [sub2api-network]
 
   cpa2sub2api-config-sync:
-    image: ${CPA2SUB2API_CONFIG_SYNC_IMAGE:-swhesong/cpa2sub2api-config-sync:20261208}
+    image: ${CPA2SUB2API_CONFIG_SYNC_IMAGE:-swhesong/cpa2sub2api-config-sync:latest}
     platform: ${CPA2SUB2API_PLATFORM:-}
     pull_policy: missing
     profiles: [official-cpa]
