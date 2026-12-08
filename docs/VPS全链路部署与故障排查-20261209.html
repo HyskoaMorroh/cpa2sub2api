@@ -14,7 +14,7 @@ a{color:var(--blue)}.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 70px}
 .toc{position:sticky;top:18px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 16px 10px;box-shadow:0 4px 14px #17203308}.toc b{display:block;margin-bottom:6px}.toc a{display:block;text-decoration:none;color:#344563;padding:4px 6px;border-radius:6px;font-size:13px}.toc a:hover{background:var(--blue2);color:var(--blue)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin-bottom:18px;box-shadow:0 4px 14px #17203306}.card h2{margin:0 0 12px;font-size:22px;scroll-margin-top:20px}.card h3{margin:22px 0 8px;font-size:17px}.card p{margin:8px 0}.muted{color:var(--muted)}.small{font-size:13px}
 .note,.warn,.ok,.danger{border-radius:10px;padding:12px 14px;margin:12px 0;border-left:4px solid}.note{background:var(--blue2);border-color:var(--blue)}.ok{background:var(--green2);border-color:var(--green)}.warn{background:var(--amber2);border-color:var(--amber)}.danger{background:var(--red2);border-color:var(--red)}
-table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}th{background:#f0f4fa}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;background:#eef2f8;border:1px solid #e1e8f3;border-radius:5px;padding:1px 5px;color:#123b6d}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;table-layout:auto}td,th{overflow-wrap:anywhere;word-break:break-word}th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}th{background:#f0f4fa}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;background:#eef2f8;border:1px solid #e1e8f3;border-radius:5px;padding:1px 5px;color:#123b6d}
 pre{position:relative;background:var(--code);color:var(--codeink);border-radius:10px;padding:15px 52px 15px 16px;overflow:auto;line-height:1.6;font-size:13px}pre code{background:none;border:0;color:inherit;padding:0}.copy{position:absolute;right:8px;top:8px;border:1px solid #ffffff35;background:#ffffff12;color:#dbeafe;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid2{grid-template-columns:1fr}}
 .diagram{background:#fbfdff;border:1px dashed #bcd0ee;border-radius:12px;padding:10px;margin:14px 0;overflow:auto}.diagram svg{display:block;max-width:100%;height:auto;margin:auto}figcaption{color:var(--muted);font-size:12px;text-align:center;padding-top:4px}
@@ -301,13 +301,14 @@ docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
 docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
   sh -c 'find /app/out/targets -name sync-report.json -print'</code></pre>
 <p class="small">如果 <code>find</code> 没有输出：可能当前镜像仍是单目标版本、<code>settings.json</code> 未生成，或本次只同步了一个目标。这不等于 config.yaml 更新失败；先看 <code>status</code> 和日志。</p>
+<div class="ok"><b>当前两站版本：</b>chiangma <code>v0.2.28</code>，siffcity <code>v0.2.28</code>，版本一致；Sub2API 自动升级由 config-sync 每轮重新解析，不再固定 <code>sub2api_source_ref</code>。</div>
 
 <h3>9.9 为什么之前反复失效，以及长期稳定措施</h3>
 <div class="danger"><b>根因不是模型规则，而是发布链路有两个版本源：</b>手工推送的 v8.1.18 与 GitHub Actions 用旧 Dockerfile 自动构建并覆盖的 v8.1.17。</div>
 <table><thead><tr><th>问题</th><th>具体原因</th><th>已修复</th></tr></thead><tbody>
-<tr><td>latest 反复回到 v8.1.17</td><td>清理后的仓库 <code>Dockerfile</code> 硬编码 <code>b2e9927 / v8.1.17</code>；GitHub Actions 在每次 master push 后自动构建并推 <code>latest</code>，覆盖手工 v8.1.18</td><td><code>Dockerfile</code> 固定 v8.1.18 / 4b6f627；CI 增加二进制版本校验，不匹配直接失败，不会推送</td></tr>
+<tr><td>latest 反复回到旧版本</td><td>清理后的仓库 <code>Dockerfile</code> 曾硬编码旧 commit；GitHub Actions 自动构建并覆盖手工镜像</td><td>Dockerfile 改为构建参数；CI 每次解析 GitHub 最新 HEAD，校验二进制 commit 后再推送</td></tr>
 <tr><td>config-sync 镜像长期不更新</td><td>原 CI 只构建 runtime，config-sync 靠手工推送</td><td>新增 <code>config-sync</code> CI job，随 master 自动构建并推送 latest</td></tr>
-<tr><td>上游 HEAD 前进后 runtime mismatch</td><td>config-sync 每次重新解析最新上游 commit，镜像内仍是旧 commit</td><td>config-sync 生成 settings 时固定 <code>cpa_source_ref</code> / <code>sub2api_source_ref</code> / <code>cpamp_source_ref</code> 为镜像审查过的 commit</td></tr>
+<tr><td>上游 HEAD 前进后 runtime mismatch</td><td>CPA/CPAMP 的构建源码与 runtime 镜像必须匹配</td><td>config-sync 固定 <code>cpa_source_ref</code> / <code>cpamp_source_ref</code>；Sub2API 不固定，每轮读取目标版本并解析对应源码</td></tr>
 <tr><td>Watchtower 让 runtime/config-sync 不同步更新</td><td>两者版本耦合，Watchtower 可能只更新其中一个</td><td>compose 的 <code>WATCHTOWER_DISABLE_CONTAINERS</code> 排除 <code>deploy-official-cpa-runtime-1</code> 与 <code>deploy-cpa2sub2api-config-sync-1</code>；镜像更新由 CI + 显式 pull 控制</td></tr>
 <tr><td>config-sync 镜像缺少双名/双目标参数</td><td>镜像构建时没有检查脚本</td><td>config-sync Dockerfile 构建时 <code>grep</code> 校验 <code>--all-targets</code> 与 <code>--keep-forced-alias-plain</code></td></tr>
 </tbody></table>
@@ -341,12 +342,12 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 # 期望 status=ready</code></pre>
 <div class="warn"><b>只改 config.yaml 时</b>不要执行上面的 pull/重建；只替换配置，等 config-sync 自动同步即可。上面的升级顺序只用于镜像更新。</div>
 
-<h3>9.10 为什么 Dockerfile 不能把 CPA 源码版本写成 latest</h3>
-<div class="note"><b>镜像 tag 可以是 <code>latest</code>，但构建源码不能是 <code>latest</code>。</b> 两者不是一回事。</div>
+<h3>9.10 为什么 Dockerfile 不写死版本，但构建源码也不能写 latest</h3>
+<div class="note"><b>镜像 tag 保持 <code>latest</code>；Dockerfile 不再写死版本，而是由 CI 每次解析 GitHub 最新 HEAD 后传入精确 commit。</b> 构建源码仍不能直接使用 <code>latest</code>。</div>
 <table><thead><tr><th>位置</th><th>值</th><th>作用</th></tr></thead><tbody>
 <tr><td>compose 的 image</td><td><code>swhesong/cpa2sub2api:latest</code></td><td>告诉 VPS 拉哪个镜像标签；latest 是可变标签</td></tr>
-<tr><td>Dockerfile 的 <code>CPA_SOURCE_COMMIT</code></td><td><code>4b6f627...</code></td><td>告诉构建从哪个 git commit 编译 CLIProxyAPI</td></tr>
-<tr><td>Dockerfile 的 <code>CPA_SOURCE_VERSION</code></td><td><code>v8.1.18</code></td><td>写进二进制，供 <code>-h</code> 和 runtime 契约校验</td></tr>
+<tr><td>Dockerfile 的 <code>CPA_SOURCE_COMMIT</code></td><td>CI 解析的最新 HEAD，例如 <code>4b6f627...</code></td><td>告诉构建从哪个 git commit 编译 CLIProxyAPI</td></tr>
+<tr><td>Dockerfile 的 <code>CPA_SOURCE_VERSION</code></td><td>解析到的版本，例如 <code>v8.1.18</code></td><td>写进二进制，供 <code>-h</code> 和 runtime 契约校验</td></tr>
 </tbody></table>
 <p><code>latest</code> 不是 git commit，不能用于 <code>ADD codeload/.../latest</code> 和 <code>-X main.Commit=latest</code>：</p>
 <ul>
@@ -354,7 +355,7 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <li>二进制 <code>-h</code> 会显示 <code>latest</code>，runtime 契约要求 40 位 commit 或 <code>vX.Y.Z</code>，会直接 mismatch；</li>
 <li>CI 无法判断“构建成功的镜像到底对应哪次上游提交”。</li>
 </ul>
-<div class="ok"><b>正确做法：</b>源码固定到 commit/version；镜像 tag 仍然发布 <code>latest</code>。消费者拉 latest，构建者用固定 pin。版本升级时由 CI/人工一次性更新 pin，测试通过后再发布新的 latest。</div>
+<div class="ok"><b>当前做法：</b>CI 每次解析最新 HEAD 并传入精确 commit；镜像 tag 仍然发布 <code>latest</code>。这样既跟随上游，又能校验本次二进制到底来自哪个 commit。</div>
 <h4>以后上游升级时怎么做</h4>
 <pre><code># 1. 查上游最新 release / commit
 # 2. 同时更新：
