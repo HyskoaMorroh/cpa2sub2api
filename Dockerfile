@@ -12,6 +12,8 @@ ARG CPA_SOURCE_VERSION
 FROM ${OFFICIAL_CPA_IMAGE} AS official-cpa
 
 FROM ${PYTHON_IMAGE} AS cpa-pin-source
+ARG CPA_SOURCE_COMMIT
+ARG CPA_SOURCE_VERSION
 WORKDIR /src
 ADD https://codeload.github.com/router-for-me/CLIProxyAPI/tar.gz/${CPA_SOURCE_COMMIT} /tmp/cpa.tar.gz
 RUN python -c 'import tarfile; archive = tarfile.open("/tmp/cpa.tar.gz"); archive.extractall("/tmp/cpa-source", filter="data")' \
@@ -22,6 +24,8 @@ RUN python /cpa-pin/apply.py /src
 FROM --platform=$BUILDPLATFORM ${OFFICIAL_CPA_GO_IMAGE} AS cpa-pinned
 ARG TARGETOS
 ARG TARGETARCH
+ARG CPA_SOURCE_COMMIT
+ARG CPA_SOURCE_VERSION
 WORKDIR /src
 COPY --from=cpa-pin-source /src/ ./
 COPY --from=official-cpa /CLIProxyAPI/CLIProxyAPI /tmp/official-cpa-reference
