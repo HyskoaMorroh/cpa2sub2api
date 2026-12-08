@@ -59,6 +59,28 @@ PY
 write_status waiting "" ""
 log "started; config=$CONFIG interval=${INTERVAL}s"
 
+# Build a per-run settings file for multi-target Sub2API sync.  Both targets
+# use environment variables so no secret is written into the image.
+SETTINGS_FILE=${CPA2SUB2API_SETTINGS_PATH:-/app/state/settings.json}
+python - "$SETTINGS_FILE" <<'PY' || true
+import json, os, sys
+path = sys.argv[1]
+targets = []
+if os.environ.get("SUB2API_ADMIN_KEY", "").strip():
+    targets.append({"name": "chiangma", "base_url_env": "SUB2API_BASE_URL",
+                    "admin_key_env": "SUB2API_ADMIN_KEY"})
+if os.environ.get("SUB2API_SIFFCITY_ADMIN_KEY", "").strip():
+    targets.append({"name": "siffcity",
+                    "base_url_env": "SUB2API_SIFFCITY_BASE_URL",
+                    "admin_key_env": "SUB2API_SIFFCITY_ADMIN_KEY"})
+if targets:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        json.dump({"sub2api_targets": targets}, handle, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+PY
+export SETTINGS_PATH="$SETTINGS_FILE"
+
 while :; do
   current=$(config_sha || true)
   sleep_for=$INTERVAL
@@ -86,7 +108,7 @@ while :; do
           sync_ok=0
           sync_error="staged runtime activation failed"
         fi
-        if [ "$sync_ok" = 1 ] && [ -n "${SUB2API_ADMIN_KEY:-}" ]; then
+        if [ "$sync_ok" = 1 ] && { [ -n "${SUB2API_ADMIN_KEY:-}" ] || [ -n "${SUB2API_SIFFCITY_ADMIN_KEY:-}" ]; }; then
           # Wait for the activated generation to become ready.  Syncing while
           # the runtime is still rebuilding makes require_ready() abort.
           python - <<'PY' || sync_ok=0
@@ -106,6 +128,7 @@ raise SystemExit(1)
 PY
           if [ "$sync_ok" = 1 ]; then
             python /app/build_sub2api_release.py --direct --sync --yes \
+              --all-targets --mirror-upstreams \
               --keep-forced-alias-plain \
               --config "$CONFIG" \
               --output /app/out/generated-release.json || sync_ok=0
