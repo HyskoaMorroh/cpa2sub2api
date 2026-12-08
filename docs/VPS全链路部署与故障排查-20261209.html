@@ -46,6 +46,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#script">6. 自动更新机制（无需脚本）</a>
 <a href="#images">7. 镜像与版本</a>
 <a href="#checklist">8. 验收清单</a>
+<a href="#update-20261209">9. 2026-12-09 补丁与双目标</a>
 </nav>
 <main>
 <section class="card" id="arch"><h2>1. 组件与数据流</h2>
@@ -174,6 +175,105 @@ swhesong/cpa2sub2api-config-sync:latest</code></pre>
 <div class="ok"><b>最终原则：</b>配置文件更新 <b>不需要</b>重建镜像；镜像更新只用 <code>latest</code>；配置同步由 watcher 完成；人工只做上传、校验、观察结果。</div>
 </section>
 <footer>本教程对应 2026-12-09 实测：CLIProxyAPI v8.1.18、Sub2API fa5fcab、CPAMP ce5d08b。命令以 VPS 的 <code>/opt/deploy</code> 为准。</footer>
+
+<section class="card" id="update-20261209"><h2>9. 2026-12-09 补丁：系列规则、双目标同步、-agt/-any 双名</h2>
+<div class="note"><b>本节是最近一次实测结论，优先于前面旧说明。</b> 适用范围：CPA 配置生成、VPS config-sync、Sub2API 的 chiangma / siffcity 两个目标、runtime v8.1.18。</div>
+
+<h3>9.1 模型规则：先分系列，再取两代</h3>
+<div class="diagram"><svg viewBox="0 0 960 330" role="img" aria-label="模型系列两代规则">
+<rect x="20" y="20" width="920" height="70" rx="10" fill="#eaf1ff" stroke="#175cd3"/><text x="40" y="48" font-size="15" font-weight="700" fill="#123b6d">Codex：astra / sol / terra / luna 各自比较</text><text x="40" y="72" font-size="13" fill="#344563">每个系列取最新两代；gpt-6.2-astra 与 gpt-6-astra 同属 astra，二者都保留</text>
+<rect x="20" y="105" width="450" height="95" rx="10" fill="#ecfdf3" stroke="#067647"/><text x="38" y="133" font-size="14" font-weight="700" fill="#065f46">Astra</text><text x="38" y="158" font-size="13" fill="#344563">6.2-astra  ✓</text><text x="38" y="180" font-size="13" fill="#344563">6.0-astra  ✓（次新）</text>
+<rect x="490" y="105" width="450" height="95" rx="10" fill="#ecfdf3" stroke="#067647"/><text x="508" y="133" font-size="14" font-weight="700" fill="#065f46">Sol</text><text x="508" y="158" font-size="13" fill="#344563">6.2-sol  ✓</text><text x="508" y="180" font-size="13" fill="#344563">6.1-sol  ✓（次新）</text>
+<rect x="20" y="215" width="920" height="95" rx="10" fill="#fff6e8" stroke="#b54708"/><text x="40" y="243" font-size="15" font-weight="700" fill="#7a2e0e">Claude：opus / sonnet / haiku / mythos / fable 各自比较</text><text x="40" y="268" font-size="13" fill="#344563">每个系列取最新两代；同时有 Claude 全局代际下限，claude-3-5-haiku 这类旧代不再因为“该系列只有它”而保留。</text><text x="40" y="290" font-size="13" fill="#344563">gogo 实测：fable 5.2/5.1、opus 5.5/5、sonnet 5.5/5、haiku 5.5/4.5、mythos 5.2。</text>
+</svg><figcaption>图 9-1：系列内两段式；无系列后缀的通用模型按同一主代下限处理。</figcaption></div>
+<table><thead><tr><th>类型</th><th>规则</th><th>例子</th></tr></thead><tbody>
+<tr><td>Codex 系列</td><td>astra / sol / terra / luna 独立取最新两代</td><td>gpt-6.2-astra、gpt-6-astra 都保留；gpt-6.2-sol、gpt-6.1-sol 都保留</td></tr>
+<tr><td>Codex 无系列</td><td>与最新命名系列同主代，且最多保留 6.2 / 6.1 / 6.0</td><td>gpt-5.6 删除；gpt-6.0 可保留</td></tr>
+<tr><td>Claude 系列</td><td>opus / sonnet / haiku / mythos / fable 独立取最新两代</td><td>claude-opus-5-5 + claude-opus-5；claude-haiku-5-5 + claude-haiku-4-5</td></tr>
+<tr><td>Claude 全局下限</td><td>低于当前 Claude 主代下限的旧代删除</td><td>anyrouter 的 claude-3-5-haiku-20241022 删除</td></tr>
+<tr><td>旧占位</td><td>禁用条目写 cpa-disabled-placeholder；不手工补模型</td><td>无有效证据的段保持停用</td></tr>
+</tbody></table>
+<p>代码位置：<code>cpa_account_injector.py</code> 的 <code>select_family_generations()</code> 与 <code>product_line()</code>。正式配置必须重新生成，旧 <code>config.official.yaml</code> 不会自动按新规则重算。</p>
+
+<h3>9.2 <code>-agt</code> / <code>-any</code>：默认只暴露别名，现在改为双名</h3>
+<table><thead><tr><th>场景</th><th>旧行为</th><th>新行为</th></tr></thead><tbody>
+<tr><td>CPA 配置 <code>gpt-6.2-sol</code> + alias <code>gpt-6.2-sol-agt</code></td><td>只生成 <code>gpt-6.2-sol-agt → gpt-6.2-sol</code></td><td>同时生成 <code>gpt-6.2-sol → gpt-6.2-sol</code> 与 <code>gpt-6.2-sol-agt → gpt-6.2-sol</code></td></tr>
+<tr><td><code>-any</code> 后缀</td><td>同上，真实名被隐藏</td><td>同上，真实名与别名都可请求</td></tr>
+<tr><td><code>-zcod</code> 等其他后缀</td><td>本来保留双名</td><td>不变</td></tr>
+</tbody></table>
+<p>实现开关：生成命令增加 <code>--keep-forced-alias-plain</code>。VPS 的 <code>config-sync</code> 与本地 <code>一键导入.py</code> 的 [16]/[17]/[18] 都已加入该参数。</p>
+<div class="warn"><b>调用方式：</b>模型白名单为 0 不代表不可用。带 <code>-agt</code> 的账号应看“模型映射”页；开启双名后，白名单会出现真实名，映射页保留别名。</div>
+
+<h3>9.3 Sub2API 两个目标：chiangma 与 siffcity</h3>
+<div class="diagram"><svg viewBox="0 0 960 300" role="img" aria-label="双目标同步">
+<rect x="20" y="35" width="220" height="90" rx="10" fill="#fff7e8" stroke="#b54708"/><text x="38" y="65" font-size="14" font-weight="700" fill="#7a2e0e">/opt/deploy/config.yaml</text><text x="38" y="90" font-size="12" fill="#344563">唯一模型配置源</text>
+<rect x="320" y="20" width="260" height="120" rx="10" fill="#fff1f3" stroke="#c01048"/><text x="338" y="50" font-size="14" font-weight="700" fill="#881337">cpa2sub2api-config-sync</text><text x="338" y="75" font-size="12" fill="#344563">settings.json / 环境变量</text><text x="338" y="96" font-size="12" fill="#344563">--all-targets --mirror-upstreams</text><text x="338" y="117" font-size="12" fill="#344563">--keep-forced-alias-plain</text>
+<rect x="670" y="20" width="250" height="75" rx="10" fill="#ecfdf3" stroke="#067647"/><text x="690" y="48" font-size="14" font-weight="700" fill="#065f46">chiangma</text><text x="690" y="70" font-size="12" fill="#344563">api.chiangma.com / 内部 sub2api:8080</text>
+<rect x="670" y="135" width="250" height="75" rx="10" fill="#ecfdf3" stroke="#067647"/><text x="690" y="163" font-size="14" font-weight="700" fill="#065f46">siffcity</text><text x="690" y="185" font-size="12" fill="#344563">https://api.siffcity.ccwu.cc</text>
+<line x1="240" y1="82" x2="318" y2="82" stroke="#64748b" stroke-width="2"/><line x1="580" y1="65" x2="668" y2="58" stroke="#64748b" stroke-width="2"/><line x1="580" y1="105" x2="668" y2="170" stroke="#64748b" stroke-width="2"/>
+<rect x="320" y="190" width="600" height="70" rx="10" fill="#f8fafc" stroke="#cbd5e1"/><text x="338" y="218" font-size="13" font-weight="700" fill="#334155">本地 [17]/[18] 同一套目标</text><text x="338" y="242" font-size="12" fill="#475569">settings.json → sub2api_targets → --all-targets；模型与参数使用同一 release。</text>
+</svg><figcaption>图 9-2：VPS 自动同步与本地 16-17-18 都覆盖两个 Sub2API 目标。</figcaption></div>
+<table><thead><tr><th>目标</th><th>地址</th><th>密钥来源</th></tr></thead><tbody>
+<tr><td>chiangma</td><td>VPS 内部 <code>http://sub2api:8080</code>；本地 <code>https://api.chiangma.com</code></td><td><code>SUB2API_ADMIN_KEY</code> / <code>sub2api_admin_key</code></td></tr>
+<tr><td>siffcity</td><td><code>https://api.siffcity.ccwu.cc</code></td><td><code>SUB2API_SIFFCITY_ADMIN_KEY</code> / <code>sub2api_siffcity_admin_key</code></td></tr>
+</tbody></table>
+<div class="warn"><b>不要把这两个地址当 CPA 上游。</b> <code>api.chiangma.com</code> 与 <code>api.siffcity.ccwu.cc</code> 是 Sub2API 管理目标；<code>newapi.chiangma.com</code> 才是 CPA 上游。</div>
+
+<h3>9.4 本地 16-17-18 与 VPS config-sync 对比</h3>
+<table><thead><tr><th>能力</th><th>本地 [16]-[18]</th><th>VPS config-sync</th></tr></thead><tbody>
+<tr><td>生成 release</td><td>[16]</td><td>自动</td></tr>
+<tr><td>预演</td><td>[17]</td><td>无独立预演；日志列出变更</td></tr>
+<tr><td>同步两个目标</td><td>[18] + <code>--all-targets</code></td><td>已加入 <code>--all-targets</code></td></tr>
+<tr><td>-agt / -any 双名</td><td>已加入 <code>--keep-forced-alias-plain</code></td><td>已加入</td></tr>
+<tr><td>activate runtime</td><td>不做</td><td>先 activate，再等 ready</td></tr>
+<tr><td>账号 Base URL</td><td>直连上游</td><td>runtime 路由 <code>/r/...</code> + pin</td></tr>
+<tr><td>适用</td><td>手动、应急、预演</td><td>日常自动</td></tr>
+</tbody></table>
+<div class="danger"><b>不要同时运行</b>本地 [18] 和 VPS config-sync：两者会写同一批 Sub2API 账号，后执行的会覆盖先执行的。日常只保留 config-sync；本地 [16]-[18] 仅作预演/应急。</div>
+
+<h3>9.5 本次真实故障与定位</h3>
+<table><thead><tr><th>现象</th><th>根因</th><th>处理</th></tr></thead><tbody>
+<tr><td><code>official_cpa_binary_commit_mismatch</code></td><td>runtime 镜像内 CLIProxyAPI 仍是 v8.1.17 / b2e9927，而 release 契约要求 v8.1.18 / 4b6f627</td><td>拉取并重建 v8.1.18 runtime；校验 <code>/CLIProxyAPI/CLIProxyAPI -h</code> 第一行</td></tr>
+<tr><td><code>Sub2API sync failed</code> 但日志无细节</td><td><code>config-sync/entrypoint.sh</code> 把 runtime 等待失败也写成同一字符串</td><td>先查容器内 <code>127.0.0.1:8381/health</code> 的 503 body，再查 Sub2API</td></tr>
+<tr><td>日志 SHA 不断变化 / 反复 retry</td><td>config.yaml 在同步期间被多次改写，非原子替换</td><td><code>cp</code> 临时文件后 <code>mv</code> 原子替换；等稳定</td></tr>
+<tr><td>Sub2API 模型白名单 0</td><td>模型是 alias 映射，不是同名白名单；或 <code>-agt/-any</code> 默认隐藏真实名</td><td>看“模型映射”页；需要双名时使用 <code>--keep-forced-alias-plain</code></td></tr>
+<tr><td>Docker Hub latest 拉取后仍是旧版</td><td><code>latest</code> 是可变标签；远端 latest 的 arm64 清单曾仍指向 v8.1.17</td><td>重新推送多架构 v8.1.18；VPS <code>pull</code> 后核对二进制 commit，不要只看 “Pulled”</td></tr>
+<tr><td>Watchtower 没自动升级</td><td>远端 latest digest 没变，或 latest 本身是旧镜像</td><td>先修复远端 latest；Watchtower 只在 digest 变化时重建</td></tr>
+</tbody></table>
+
+<h3>9.6 命令汇总</h3>
+<h4>VPS 正常更新配置</h4><pre><code>cd /opt/deploy
+cp config.yaml config.yaml.bak.$(date +%Y%m%d-%H%M%S)
+# 上传/原子替换 config.yaml
+docker compose restart cli-proxy-api
+docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
+# 看到 release ready 后 Ctrl+C</code></pre>
+<h4>VPS 检查双目标与 health</h4><pre><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+
+docker compose --profile official-cpa exec -T official-cpa-runtime \
+  python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health', timeout=10)))"</code></pre>
+<h4>修复 runtime 版本</h4><pre><code>docker compose pull official-cpa-runtime
+docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime
+docker compose --profile official-cpa exec -T official-cpa-runtime \
+  /CLIProxyAPI/CLIProxyAPI -h | head -1
+# 期望 v8.1.18 / 4b6f627...</code></pre>
+<h4>本地 16-17-18 使用下载的 VPS 配置</h4><pre><code>cd C:\Users\devin\Desktop\fsdownload\cpa2sub2api
+.\一键导入.cmd --config "C:\Users\devin\Desktop\fsdownload\config.yaml"
+# 然后依次输入 16、17、18
+# [17]/[18] 会读取 settings.json 的 chiangma 与 siffcity</code></pre>
+
+<h3>9.7 本次变更文件与镜像</h3>
+<table><thead><tr><th>文件/镜像</th><th>变更</th></tr></thead><tbody>
+<tr><td><code>cpa_account_injector.py</code></td><td>系列感知的 <code>select_family_generations()</code>；Claude 全局代际下限</td></tr>
+<tr><td><code>config-sync/entrypoint.sh</code></td><td>多目标 settings、<code>--all-targets</code>、<code>--keep-forced-alias-plain</code></td></tr>
+<tr><td><code>一键导入.py</code></td><td>[16]-[18] 统一加入 <code>--keep-forced-alias-plain</code></td></tr>
+<tr><td><code>docker-compose.yml</code> / <code>.env</code></td><td>增加 <code>SUB2API_SIFFCITY_BASE_URL</code>、<code>SUB2API_SIFFCITY_ADMIN_KEY</code></td></tr>
+<tr><td><code>swhesong/cpa2sub2api:latest</code></td><td>v8.1.18 / 4b6f627，多架构</td></tr>
+<tr><td><code>swhesong/cpa2sub2api-config-sync:latest</code></td><td>双目标 + 双名 + 先激活后同步</td></tr>
+</tbody></table>
+<div class="ok"><b>最终原则：</b>config.yaml 是唯一模型源；VPS config-sync 负责双目标自动同步；本地 16-18 仅作预演/应急；不要手工往 Sub2API 白名单里补模型。</div>
+</section>
 </main></div></div>
 <script>
 document.querySelectorAll('pre').forEach(function(pre){var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='复制';b.onclick=function(){var t=pre.innerText.replace(/^复制\s*/,'');navigator.clipboard.writeText(t).then(function(){b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1200)}).catch(function(){b.textContent='复制失败'})};pre.appendChild(b)})
