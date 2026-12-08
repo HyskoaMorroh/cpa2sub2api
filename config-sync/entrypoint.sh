@@ -77,12 +77,38 @@ while :; do
         --config "$CONFIG" \
         --output /app/out/generated-release.json; then
         sync_ok=1
-        if [ -n "${SUB2API_ADMIN_KEY:-}" ]; then
-          python /app/build_sub2api_release.py --direct --sync --yes \
-            --config "$CONFIG" \
-            --output /app/out/generated-release.json || sync_ok=0
+        sync_error="Sub2API sync failed"
+        # Activate the staged runtime BEFORE syncing Sub2API.  The old order
+        # called require_ready() while the runtime had no CURRENT generation,
+        # which returns 503 forever on a fresh state volume.
+        if ! python /app/official_cpa_runtime.py --activate-staged; then
+          sync_ok=0
+          sync_error="staged runtime activation failed"
         fi
-        python /app/official_cpa_runtime.py --activate-staged || true
+        if [ "$sync_ok" = 1 ] && [ -n "${SUB2API_ADMIN_KEY:-}" ]; then
+          # Wait for the activated generation to become ready.  Syncing while
+          # the runtime is still rebuilding makes require_ready() abort.
+          python - <<'PY' || sync_ok=0
+import json, os, time, urllib.request
+origin = os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN", "http://official-cpa-runtime:8381").rstrip("/")
+deadline = time.time() + 90
+while time.time() < deadline:
+    try:
+        with urllib.request.urlopen(origin + "/health", timeout=5) as response:
+            health = json.loads(response.read(65536))
+        if health.get("status") == "ready" and (health.get("consumer") or {}).get("pin_protocol") == 1:
+            raise SystemExit(0)
+    except Exception:
+        pass
+    time.sleep(2)
+raise SystemExit(1)
+PY
+          if [ "$sync_ok" = 1 ]; then
+            python /app/build_sub2api_release.py --direct --sync --yes \
+              --config "$CONFIG" \
+              --output /app/out/generated-release.json || sync_ok=0
+          fi
+        fi
         if [ "$sync_ok" = 1 ]; then
           LAST_SYNCED_SHA="$current"
           REGISTRY_STATUS=ready
@@ -91,8 +117,8 @@ while :; do
           log "release ready $current"
         else
           REGISTRY_STATUS=failed
-          write_status sync_failed "$current" "Sub2API sync failed"
-          log "Sub2API sync failed; keep old release and retry"
+          write_status sync_failed "$current" "$sync_error"
+          log "$sync_error; will retry"
         fi
       else
         REGISTRY_STATUS=failed
