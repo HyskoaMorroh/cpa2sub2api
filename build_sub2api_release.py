@@ -3159,8 +3159,22 @@ def main(argv=None) -> int:
     if args.sync and runtime_bundle and client is not None:
         try:
             official_cpa_runtime.require_ready(runtime_bundle)
-        except official_cpa_runtime.OfficialRuntimeError as exc:
-            raise SyncError(str(exc)) from None
+        except official_cpa_runtime.OfficialRuntimeError:
+            # A fresh state volume has no CURRENT generation; activating the
+            # bundle just built is the only way out.  Retry until the runtime
+            # has replaced its consumer and reports this exact generation.
+            official_cpa_runtime.activate_bundle(runtime_bundle)
+            deadline = time.monotonic() + 60
+            last_error = None
+            while time.monotonic() < deadline:
+                try:
+                    official_cpa_runtime.require_ready(runtime_bundle)
+                    break
+                except official_cpa_runtime.OfficialRuntimeError as exc:
+                    last_error = exc
+                    time.sleep(2)
+            else:
+                raise SyncError(str(last_error) if last_error else "official runtime not ready") from None
 
     if args.all_targets and client is not None:
         completed = sync_targets(targets, plan, args, contract, empty_credential_scopes, output_dir)
