@@ -85,7 +85,7 @@ sha256sum config.yaml</code></pre></div></div>
 docker compose restart cli-proxy-api
 docker compose --profile official-cpa up -d --force-recreate \
   cpa2sub2api-config-sync official-cpa-runtime</code></pre></div></div>
-<div class="step"><div class="n">4</div><div class="body"><b>等待自动同步，不手工 activate</b><pre><code>docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pre>看到 <code>Sub2API sync success</code> / <code>release ready</code> 即完成。</div></div>
+<div class="step"><div class="n">4</div><div class="body"><b>等待自动同步，不手工 activate</b><pre><code>docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pre><div class="note"><b><code>logs -f</code> 不会自动退出：</b>看到 <code>release ready</code> 或 <code>Sub2API sync success</code> 后按 <code>Ctrl+C</code> 只是停止跟踪日志，不会停止容器。随后用 <code>docker compose --profile official-cpa ps</code> 和 <code>config-sync-status.json</code> 确认 <code>healthy</code> / <code>ready</code>。</div>看到 <code>Sub2API sync success</code> / <code>release ready</code> 即完成。</div></div>
 <div class="ok"><b>不需要：</b><code>docker compose build</code>、手工改数据库、手工执行 <code>--activate-staged</code>、手工写模型清单。</div>
 </section>
 <section class="card" id="update"><h2>4. 修改配置后的唯一流程</h2>
