@@ -5,12 +5,15 @@
 ARG PYTHON_IMAGE
 ARG OFFICIAL_CPA_IMAGE
 ARG OFFICIAL_CPA_GO_IMAGE
+# Resolved by CI from the latest upstream release; never hardcode a stale tag.
+ARG CPA_SOURCE_COMMIT
+ARG CPA_SOURCE_VERSION
 
 FROM ${OFFICIAL_CPA_IMAGE} AS official-cpa
 
 FROM ${PYTHON_IMAGE} AS cpa-pin-source
 WORKDIR /src
-ADD https://codeload.github.com/router-for-me/CLIProxyAPI/tar.gz/4b6f627dd4bd86c76248fd5f3e1fbbc01545bdc2 /tmp/cpa.tar.gz
+ADD https://codeload.github.com/router-for-me/CLIProxyAPI/tar.gz/${CPA_SOURCE_COMMIT} /tmp/cpa.tar.gz
 RUN python -c 'import tarfile; archive = tarfile.open("/tmp/cpa.tar.gz"); archive.extractall("/tmp/cpa-source", filter="data")' \
     && mv /tmp/cpa-source/CLIProxyAPI-*/* /src/
 COPY third_party/cpa_pin/ /cpa-pin/
@@ -24,7 +27,7 @@ COPY --from=cpa-pin-source /src/ ./
 COPY --from=official-cpa /CLIProxyAPI/CLIProxyAPI /tmp/official-cpa-reference
 RUN test -s /tmp/official-cpa-reference \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-       -ldflags "-s -w -X main.Version=v8.1.18 -X main.Commit=4b6f627dd4bd86c76248fd5f3e1fbbc01545bdc2" \
+       -ldflags "-s -w -X main.Version=${CPA_SOURCE_VERSION} -X main.Commit=${CPA_SOURCE_COMMIT}" \
        -o /CLIProxyAPI/CLIProxyAPI ./cmd/server
 
 FROM ${PYTHON_IMAGE} AS runtime

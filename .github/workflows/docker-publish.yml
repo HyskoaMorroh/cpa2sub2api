@@ -43,6 +43,8 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: 'false'
 
 on:
+  schedule:
+    - cron: '0 3 * * *'
   push:
     branches: [master, main]
     tags: ["v*"]
@@ -66,6 +68,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      cpa_commit: ${{ steps.resolve.outputs.cpa_commit }}
+      cpa_version: ${{ steps.resolve.outputs.cpa_version }}
+      sub2api_commit: ${{ steps.resolve.outputs.sub2api_commit }}
+      cpamp_commit: ${{ steps.resolve.outputs.cpamp_commit }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 解析 GitHub 最新上游提交
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/resolve_upstreams.py
+
   # ── 先测再构建。测试失败就不该产出镜像 ────────────────────────────
   test:
     # Keep Python 3.9 on a runner with official tool-cache builds.
@@ -172,7 +191,7 @@ jobs:
 
   # ── 构建多架构镜像 ────────────────────────────────────────────────
   build:
-    needs: test
+    needs: [test, resolve]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -259,6 +278,8 @@ jobs:
             PYTHON_IMAGE=${{ vars.PYTHON_IMAGE }}
             OFFICIAL_CPA_IMAGE=${{ vars.OFFICIAL_CPA_IMAGE }}
             OFFICIAL_CPA_GO_IMAGE=${{ vars.OFFICIAL_CPA_GO_IMAGE }}
+            CPA_SOURCE_COMMIT=${{ needs.resolve.outputs.cpa_commit }}
+            CPA_SOURCE_VERSION=${{ needs.resolve.outputs.cpa_version }}
           load: true
           push: false
           tags: cpa2sub2api-ci:${{ github.sha }}
@@ -267,14 +288,16 @@ jobs:
 
       - name: 校验 runtime 二进制版本
         shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ needs.resolve.outputs.cpa_commit }}
         run: |
           set -euo pipefail
           image="cpa2sub2api-ci:${GITHUB_SHA}"
           first="$(docker run --rm --entrypoint /CLIProxyAPI/CLIProxyAPI "$image" -h | head -1)"
           echo "$first"
           case "$first" in
-            *"Version: v8.1.18"*"Commit: 4b6f627dd4bd86c76248fd5f3e1fbbc01545bdc2"*) ;;
-            *) echo "::error::runtime binary version regression: $first"; exit 1 ;;
+            *"Commit: $EXPECTED_COMMIT"*) ;;
+            *) echo "::error::runtime binary commit regression: $first"; exit 1 ;;
           esac
 
       - name: 镜像冒烟：推荐流程生成（联网核对线上契约）、参数透传、帮助
@@ -468,6 +491,8 @@ jobs:
             PYTHON_IMAGE=${{ vars.PYTHON_IMAGE }}
             OFFICIAL_CPA_IMAGE=${{ vars.OFFICIAL_CPA_IMAGE }}
             OFFICIAL_CPA_GO_IMAGE=${{ vars.OFFICIAL_CPA_GO_IMAGE }}
+            CPA_SOURCE_COMMIT=${{ needs.resolve.outputs.cpa_commit }}
+            CPA_SOURCE_VERSION=${{ needs.resolve.outputs.cpa_version }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -506,7 +531,7 @@ jobs:
 
   config-sync:
     if: github.event_name != 'pull_request'
-    needs: build
+    needs: [build, resolve]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -562,6 +587,9 @@ jobs:
           platforms: ${{ inputs.platforms || vars.BUILD_PLATFORMS || 'linux/amd64,linux/arm64' }}
           build-args: |
             BASE_IMAGE=${{ steps.base.outputs.image }}
+            CPA_SOURCE_REF=${{ needs.resolve.outputs.cpa_commit }}
+            SUB2API_SOURCE_REF=${{ needs.resolve.outputs.sub2api_commit }}
+            CPAMP_SOURCE_REF=${{ needs.resolve.outputs.cpamp_commit }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
