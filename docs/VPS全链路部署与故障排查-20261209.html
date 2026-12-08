@@ -47,6 +47,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#images">7. 镜像与版本</a>
 <a href="#checklist">8. 验收清单</a>
 <a href="#update-20261209">9. 2026-12-09 补丁与双目标</a>
+<a href="#update-20261209">9.8 命令用途说明</a>
 </nav>
 <main>
 <section class="card" id="arch"><h2>1. 组件与数据流</h2>
@@ -273,6 +274,29 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <tr><td><code>swhesong/cpa2sub2api-config-sync:latest</code></td><td>双目标 + 双名 + 先激活后同步</td></tr>
 </tbody></table>
 <div class="ok"><b>最终原则：</b>config.yaml 是唯一模型源；VPS config-sync 负责双目标自动同步；本地 16-18 仅作预演/应急；不要手工往 Sub2API 白名单里补模型。</div>
+
+<h3>9.8 三条常用命令逐条说明</h3>
+<div class="note"><b>修改 config.yaml 本身不强制要求执行这三条命令。</b> 它们都是只读检查；真正的同步由 config-sync 容器自动完成。</div>
+<table><thead><tr><th>命令</th><th>作用</th><th>是否必须</th><th>什么时候用</th></tr></thead><tbody>
+<tr><td><code>docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></td><td>持续跟踪 watcher 日志，等待 <code>release ready</code>；<code>Ctrl+C</code> 只停止跟踪日志，不停止容器</td><td>不必须</td><td>替换 config.yaml 后，想观察自动同步过程</td></tr>
+<tr><td><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'cat /app/state/config-sync-status.json'</code></td><td>读取状态文件：<code>status</code>、当前 <code>sha</code>、<code>last_error</code></td><td>不必须</td><td>不等日志时确认是否 ready；或失败后看状态</td></tr>
+<tr><td><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'find /app/out/targets -name sync-report.json -print'</code></td><td>列出每个 Sub2API 目标的同步报告路径，确认 chiangma 和 siffcity 都执行过</td><td>不必须</td><td>双目标同步完成后核对；不是每次改配置都必须</td></tr>
+</tbody></table>
+<div class="ok"><b>最小操作：</b>替换 <code>config.yaml</code> → 等 config-sync 自动同步 → 刷新 Sub2API 前端。日志、状态、报告只是核对手段，不是每次额外的操作步骤。</div>
+<h4>状态字段怎么看</h4>
+<table><thead><tr><th>字段</th><th>含义</th><th>正常值</th></tr></thead><tbody>
+<tr><td><code>status</code></td><td>watcher 当前状态</td><td><code>ready</code></td></tr>
+<tr><td><code>sha</code></td><td>本次处理的 config.yaml SHA</td><td>与 <code>sha256sum config.yaml</code> 一致</td></tr>
+<tr><td><code>last_error</code></td><td>失败原因</td><td>不存在或为空</td></tr>
+</tbody></table>
+<pre><code># 只读检查，不修改任何配置
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+
+# 只读检查：两个目标的报告
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'find /app/out/targets -name sync-report.json -print'</code></pre>
+<p class="small">如果 <code>find</code> 没有输出：可能当前镜像仍是单目标版本、<code>settings.json</code> 未生成，或本次只同步了一个目标。这不等于 config.yaml 更新失败；先看 <code>status</code> 和日志。</p>
 </section>
 </main></div></div>
 <script>
