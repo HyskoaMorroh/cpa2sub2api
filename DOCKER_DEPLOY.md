@@ -1,3 +1,107 @@
+# 2026-12-09 现行操作手册（先读这一页）
+
+> 本节是当前状态，优先于下面的历史记录。历史内容保留用于追溯，不再是日常操作步骤。
+
+![runtime](https://img.shields.io/badge/CLIProxyAPI-v8.1.18-175cd3)
+![sync](https://img.shields.io/badge/config--sync-auto-067647)
+![targets](https://img.shields.io/badge/Sub2API-chiangma%20%2B%20siffcity-93370d)
+![mode](https://img.shields.io/badge/manual%20approval-not%20required-b42318)
+
+## 30 秒判断
+
+| 你做了什么 | 需要执行什么 | 怎么确认 |
+|---|---|---|
+| CPAMP 添加/修改模型并保存 | 不需要命令，等待 watcher | 日志出现 `release ready` |
+| cpa-injector 重新生成 config.yaml | 上传覆盖 `/opt/deploy/config.yaml` | `config-sync-status.json` 为 `ready` |
+| 只改模型/账号 | 不需要 pull、不需要重建 runtime | Sub2API 前端刷新后模型出现 |
+| 升级 runtime/config-sync 镜像 | 两个镜像一起 pull + recreate | runtime `-h` 与 `/health` |
+| 同步失败 | 先看 status 和最后 50 行日志 | 不要先重启 |
+| 本地 16-17-18 | 只在 VPS config-sync 停用时使用 | 两者不能同时写同一批账号 |
+
+## 正常模型更新
+
+```text
+CPAMP 修改模型
+→ 保存/应用
+→ config-sync 10 秒内检测 config.yaml SHA
+→ 生成 release
+→ 激活 runtime
+→ 同步 chiangma
+→ 同步 siffcity
+→ 前端刷新
+```
+
+不需要：
+
+```text
+docker compose pull
+docker compose up --force-recreate
+本地一键导入 16-17-18
+手工 activate
+手工改 Sub2API model_mapping
+人工确认字段
+```
+
+## 关键设计
+
+| 项目 | 当前策略 |
+|---|---|
+| 模型来源 | 网站清单 ∪ 探活清单，探活临时失败不清空网站模型 |
+| 模型过滤 | Codex 系列两代、Claude 系列两代 + 全局下限 |
+| `-agt/-any` | 真实名和别名都导出 |
+| Sub2API 版本 | 自动跟随；不固定 `sub2api_source_ref`；每轮读取目标版本 |
+| CPA runtime | 与 config-sync 成对发布；CI 校验 commit |
+| 两个 Sub2API 目标 | chiangma + siffcity，使用 `--all-targets` |
+| 人工确认 | 取消，不再要求非开发人员看字段 |
+
+## 三条铁律
+
+```text
+1. 只改 config.yaml 时，不 pull、不重建镜像。
+2. 升级镜像时，runtime 和 config-sync 必须一起 pull + recreate。
+3. 本地 16-17-18 与 VPS config-sync 不能同时运行。
+```
+
+## 常用检查（可选，不是必须）
+
+```bash
+cd /opt/deploy
+
+# 状态
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+
+# 两个目标的同步报告
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'find /app/out/targets -name sync-report.json -print'
+
+# runtime 健康
+docker compose --profile official-cpa exec -T official-cpa-runtime \
+  python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health', timeout=10)))"
+
+# 镜像版本
+docker compose --profile official-cpa exec -T official-cpa-runtime \
+  /CLIProxyAPI/CLIProxyAPI -h | head -1
+```
+
+## 故障分诊
+
+| 现象 | 先看哪里 | 处理 |
+|---|---|---|
+| `official_cpa_binary_commit_mismatch` | runtime `-h` | 成对 pull runtime + config-sync |
+| `sync_failed` | `config-sync-status.json` + 最后 50 行日志 | 先看 runtime health，不要直接重启 |
+| 两站版本不一致 | 日志 target version | 等待两站自动升级到同一版本，自动重试 |
+| 模型白名单 0 | Sub2API「模型映射」页 | 可能是别名映射，不是同步失败 |
+| 修改没生效 | `sha256sum config.yaml` | SHA 没变说明 CPAMP 没有写回文件 |
+
+## 深度文档
+
+- 图文教程：`docs/VPS全链路部署与故障排查-20261209.html`
+- 部署细节：`DOCKER_DEPLOY.md`
+- 模型规则：桌面 `999.txt`、`9999.txt`、`模型生成规则手册-20261204.docx`
+
+---
+
 # 2026-12-08 00:28 最新修正（现行）
 
 本节是当前状态，优先于下面所有历史记录。
@@ -157,7 +261,7 @@ docker compose exec -T official-cpa-runtime python -c "from urllib.request impor
 
 ## 2026-12-07 官方 Runtime 逐路由绑定
 
-Go 适配层基于官方 CLIProxyAPI v8.1.17 源码。设置构建变量 `OFFICIAL_CPA_GO_IMAGE`，选择支持 Go 1.26.10 或更新版本的镜像。Go 进程监听容器内部回环 HTTP 端口。V8 私有执行副本使用 `server` 和 `oauth` 分组，原始挂载文件用于批次校验。
+Go 适配层基于官方 CLIProxyAPI v8.1.18 源码。设置构建变量 `OFFICIAL_CPA_GO_IMAGE`，选择支持 Go 1.26.10 或更新版本的镜像。Go 进程监听容器内部回环 HTTP 端口。V8 私有执行副本使用 `server` 和 `oauth` 分组，原始挂载文件用于批次校验。
 
 本地 Linux 容器以 `--network none` 通过同模型两上游的普通 JSON、SSE、WebSocket，核对每条路由的 Key 和请求头。无效签名、旧批次和重放返回 HTTP 401 或 403。`[18]` 已通过本地 Admin 夹具导入和读回。核对 `generated-release.receipt.json` 的源文件 SHA-256、导入文件 SHA-256、解析后源摘要、generation 与账号和路由计数。VPS 部署及真实上游另行验收。
 
@@ -190,7 +294,7 @@ VPS 使用 `swhesong/cpa2sub2api:latest` 重建后，容器内 `/health` 返回�
 ```text
 status: ready
 generation: 1a9b29e2290093f8009e17c110a8e874b3c0a22c34c6814791c9569f7e9175ec
-consumer.version: v8.1.17
+consumer.version: v8.1.18
 consumer.commit: b2e9927fc1f8be7e4c801f1bec58a8fe6c2a3f00
 consumer.pin_protocol: 1
 consumer.bound_routes: 188
@@ -797,6 +901,8 @@ build_sub2api_release.py
   keywords=model_not_found / model is not available / not available for this group
 ```
 
+Official runtime 的活跃账号会保留这条模型级 404 规则，停用账号仍不下发冷却规则。运行时向 Sub2API 保留原 404，具体换号由目标调度器处理。重新部署包含本次修复的 runtime 镜像后，用同一份配置同步账号，并在后台核对错误码 404、模型级和 3 分钟。
+
 镜像：
 
 ```text
@@ -859,7 +965,7 @@ credential#4d29546c: 缺 claude-sonnet-4-6 / gemini 三项 / grok-4.7
 日志：
 
 ```text
-[runtime] downscaled N inline image(s) to fit the model limit
+[runtime] upstream image limit N bytes; downscaled M inline image(s) and retrying
 ```
 
 因此 Codex 发送大截图时，runtime 会自动压缩后再交给上游，避免：
@@ -870,6 +976,8 @@ model rejects images larger than 1048576 bytes
 
 前提：VPS 使用新版 runtime 镜像 `swhesong/cpa2sub2api:latest`（已含 Pillow 和 image_normalize）。
 
+
+路由重试会为同一上游重新签名，避免被 CPA 防重放拒绝。按上游给出的图片字节上限判断，低于或等于上限的图片保持原样，压缩后仍超限的结果不采用。重试成功的 SSE 仍按流转发。本次修复随重新构建并部署的 runtime 镜像生效。
 
 ### 2026-12-08 02:15 图片 400 不污染后续请求
 
@@ -892,3 +1000,42 @@ model rejects images larger than 1048576 bytes
 ```
 
 需要新版 runtime 镜像 `swhesong/cpa2sub2api:latest`。
+
+
+### 2026-12-08 02:35 图片格式覆盖
+
+`image_normalize.py` 现在覆盖三种内联图片：
+
+```text
+OpenAI Responses / Chat:
+  image_url: "data:image/...;base64,..."
+
+Anthropic Claude:
+  source: {type: base64, media_type: image/png, data: "..."}
+
+Gemini:
+  inline_data / inlineData: {mime_type: image/png, data: "..."}
+```
+
+仍然是：
+
+```text
+先原图请求
+上游 400/413 写明真实上限才压缩
+按该上游上限缩放/重编码
+自动重试一次
+远程 http(s) URL 不下载
+```
+
+`.env` 保持用户要求：
+
+```text
+CPA2SUB2API_OFFICIAL_IMAGE=${DOCKERHUB_USERNAME}/cpa2sub2api:latest
+CPA2SUB2API_CONFIG_SYNC_IMAGE=${DOCKERHUB_USERNAME}/cpa2sub2api-config-sync:latest
+```
+
+不再固定 20261208 tag。
+
+### 2026-12-08 逐条复核补记
+
+独立 watcher 的同步和显式激活都成功后才写 ready。同步失败跳过显式激活。激活失败以 sync_failed 记录原因，并在退避后重试。跨服务的发布事务和失败回滚仍需验证。
