@@ -84,7 +84,7 @@ model_evidence.json
 {
   "evidence": [
     {
-      "host": "UPSTREAM-11",
+      "host": "runanytime.hxi.me",
       "section": "codex-api-key",
       "models": ["gpt-6.2-sol"],
       "source": "manual"
@@ -181,17 +181,17 @@ login_method: linuxdo
 
 ```text
 OPERATOR_LISTING_DIR=人工截图目录
-OPERATOR_LISTING_SITES=UPSTREAM-11,UPSTREAM-13
+OPERATOR_LISTING_SITES=runanytime.hxi.me,api.facai.cloudns.org
 ```
 
 截图目录：
 
 ```text
 operator-listings/
-  UPSTREAM-11/
+  runanytime.hxi.me/
     codex-api-key/
       screenshot.png
-  UPSTREAM-13/
+  api.facai.cloudns.org/
     claude-api-key/
       screenshot.png
 ```
@@ -222,26 +222,26 @@ A/A′/B 出现
 
 | 站点/段 | 账号 | 证据/状态 | 处理 |
 |---|---:|---|---|
-| UPSTREAM-02/codex | 19 | B=1 `gpt-6.1-sol` | 全段共用 |
-| UPSTREAM-06/codex | 7 | B=2 | 用 B；低优先级 |
-| UPSTREAM-06/claude | 7 | 当前无效 | H/M 或 placeholder |
-| UPSTREAM-07/codex | 5 | B=1，503 | H/B，低优先级 |
-| UPSTREAM-07/claude | 5 | B 失败 | H/M 或 placeholder |
-| UPSTREAM-01/codex | 5 | 停站，H=4 | 历史过滤 + 停用 |
-| UPSTREAM-05/codex | 1 | 带头 200 | 用 B |
-| UPSTREAM-05/claude | 1 | 用 B | 正常 |
-| UPSTREAM-05/gemini | 1 | 用 B | 正常 |
-| UPSTREAM-03/codex | 5 | B=2 | 用 B |
-| UPSTREAM-03/claude | 5 | B=9/10 | 用 B |
-| UPSTREAM-03/gemini | 5 | 目录有，/v1beta 503 | 保留目录、低优先级，等账号 |
-| UPSTREAM-08/codex | 3 | B=4，429 | H/B，低优先级 |
-| UPSTREAM-08/claude | 6 | B=6，403/429 | H/B，低优先级 |
-| UPSTREAM-04/codex | 1 | B=1 | 用 B |
-| UPSTREAM-04/claude | 1 | 429 | H/M 或 placeholder |
-| UPSTREAM-09/codex | 5 | B=2 | 用 B |
-| UPSTREAM-10/codex | 3 | B=2 | 用 B |
-| UPSTREAM-11 | — | A′ LinuxDo | 运营清单 + B |
-| UPSTREAM-13 | — | A′ LinuxDo | 运营截图 + B |
+| freegg.app/codex | 19 | B=1 `gpt-6.1-sol` | 全段共用 |
+| ai.chatflowsai.com/codex | 7 | B=2 | 用 B；低优先级 |
+| ai.chatflowsai.com/claude | 7 | 当前无效 | H/M 或 placeholder |
+| api.xingchiapi.com/codex | 5 | B=1，503 | H/B，低优先级 |
+| api.xingchiapi.com/claude | 5 | B 失败 | H/M 或 placeholder |
+| api666.zzzcoding.org/codex | 5 | 停站，H=4 | 历史过滤 + 停用 |
+| apikey.casa/codex | 1 | 带头 200 | 用 B |
+| apikey.casa/claude | 1 | 用 B | 正常 |
+| apikey.casa/gemini | 1 | 用 B | 正常 |
+| gogo.aiqingxiang.xyz/codex | 5 | B=2 | 用 B |
+| gogo.aiqingxiang.xyz/claude | 5 | B=9/10 | 用 B |
+| gogo.aiqingxiang.xyz/gemini | 5 | 目录有，/v1beta 503 | 保留目录、低优先级，等账号 |
+| k40.shengqainbang.cn/codex | 3 | B=4，429 | H/B，低优先级 |
+| k40.shengqainbang.cn/claude | 6 | B=6，403/429 | H/B，低优先级 |
+| keyruo.com/codex | 1 | B=1 | 用 B |
+| keyruo.com/claude | 1 | 429 | H/M 或 placeholder |
+| openminds.one/codex | 5 | B=2 | 用 B |
+| sub.omniai.cc/codex | 3 | B=2 | 用 B |
+| runanytime.hxi.me | — | A′ LinuxDo | 运营清单 + B |
+| api.facai.cloudns.org | — | A′ LinuxDo | 运营截图 + B |
 
 ## 12. 最终显示链路
 
@@ -271,3 +271,7 @@ custom_models 全量兜底
 ## 人工截图 OCR 状态
 
 项目内已内置 tools/tesseract（Tesseract 5.4 + 中英文语言包）；没有同名 sidecar 时自动 OCR，有 sidecar 时优先 sidecar；复制到其他电脑无需另装。OCR 只提取模型名，仍按类型/两代/低档/flash 过滤。
+
+## 人工截图优先级
+
+人工截图 A′ 只作为最后兜底：在线检测 B 或网站清单 A/历史 H 存在时不读取截图；以后在线检测到新模型时截图自动失效，不会旧图污染新配置。
