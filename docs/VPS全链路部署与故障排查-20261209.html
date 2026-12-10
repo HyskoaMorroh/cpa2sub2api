@@ -135,7 +135,7 @@ OPERATOR_LISTING_SITES=
 <tr><td>内容</td><td>必须完整显示模型名；不要打码、不要只截一部分；一个 section 一张或多张同目录截图</td></tr>
 <tr><td>命名</td><td><code>&lt;host&gt;/&lt;section&gt;/任意名.png</code>，同目录放同名 <code>.txt</code> 或 <code>.json</code></td></tr>
 <tr><td>清单</td><td><code>.txt</code> 每行一个模型名；<code>.json</code> 为 <code>{"models":[...]}</code></td></tr>
-<tr><td>OCR</td><td>已安装 Tesseract 5.4 + pytesseract；有同名 sidecar 时优先读 sidecar，没有时自动 OCR。无 Tesseract 的机器才需要 sidecar。</td></tr>
+<tr><td>OCR</td><td>项目内已内置 tools/tesseract（Tesseract 5.4 + 中英文语言包）；有同名 sidecar 优先，没有时自动 OCR。复制项目到其他电脑无需另装。</td></tr>
 <tr><td>安全</td><td>截图不得包含 API Key、邮箱、Cookie；只保留模型名区域</td></tr>
 </tbody></table>
 <div class="warn"><b>当前程序默认要求 sidecar：</b>没有同名 <code>.txt/.json</code> 时不会用截图猜模型；这样避免 OCR 误识别把垃圾模型写进配置。</div>

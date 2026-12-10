@@ -270,4 +270,4 @@ custom_models 全量兜底
 
 ## 人工截图 OCR 状态
 
-本机已安装 Tesseract 5.4 + pytesseract；截图目录没有同名 sidecar 时自动 OCR，有 sidecar 时优先 sidecar。OCR 只提取模型名，仍按类型/两代/低档/flash 过滤。
+项目内已内置 tools/tesseract（Tesseract 5.4 + 中英文语言包）；没有同名 sidecar 时自动 OCR，有 sidecar 时优先 sidecar；复制到其他电脑无需另装。OCR 只提取模型名，仍按类型/两代/低档/flash 过滤。
