@@ -267,3 +267,7 @@ custom_models 全量兜底
 把 /gemini、/codex、/claude 当 URL 后缀
 同站清单跨类型使用
 ```
+
+## 人工截图 OCR 状态
+
+本机已安装 Tesseract 5.4 + pytesseract；截图目录没有同名 sidecar 时自动 OCR，有 sidecar 时优先 sidecar。OCR 只提取模型名，仍按类型/两代/低档/flash 过滤。
