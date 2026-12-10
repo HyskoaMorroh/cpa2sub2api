@@ -322,9 +322,9 @@ def _redact(value, _inside_headers: bool = False):
 # ---------------------------------------------------------------------------
 # 线上契约：字段名、平台取值、请求头规则都从 GitHub 上的源码读
 # ---------------------------------------------------------------------------
-SUB2API_REPO = os.environ.get("SUB2API_REPO", "")
-CPA_REPO = os.environ.get("CPA_REPO", "")
-CPAMP_REPO = os.environ.get("CPAMP_REPO", "")
+SUB2API_REPO = os.environ.get("SUB2API_REPO", "") or "Wei-Shaw/sub2api"
+CPA_REPO = os.environ.get("CPA_REPO", "") or "router-for-me/CLIProxyAPI"
+CPAMP_REPO = os.environ.get("CPAMP_REPO", "") or "seakee/CPA-Manager-Plus"
 PRIORITY_FORMS = {
     "frontend/src/components/account/CreateAccountModal.vue": "form.priority",
     "frontend/src/components/account/EditAccountModal.vue": "form.priority",

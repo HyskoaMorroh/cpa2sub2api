@@ -62,7 +62,7 @@ services:
       SUB2API_ADMIN_KEY: ${SUB2API_ADMIN_KEY:-}
       SUB2API_REPO: ${SUB2API_REPO:-Wei-Shaw/sub2api}
       CPA_REPO: ${CPA_REPO:-router-for-me/CLIProxyAPI}
-      CPAMP_REPO: ${CPAMP_REPO:-cpamp-hq/cpamp}
+      CPAMP_REPO: ${CPAMP_REPO:-seakee/CPA-Manager-Plus}
       CONFIG_SYNC_INTERVAL: ${CONFIG_SYNC_INTERVAL:-10}
       CONFIG_SYNC_MAX_BACKOFF: ${CONFIG_SYNC_MAX_BACKOFF:-300}
     volumes:

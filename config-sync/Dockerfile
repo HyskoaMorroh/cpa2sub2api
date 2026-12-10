@@ -4,9 +4,9 @@
 #     --build-arg BASE_IMAGE=swhesong/cpa2sub2api:latest \
 #     -t swhesong/cpa2sub2api-config-sync:latest .
 ARG BASE_IMAGE=swhesong/cpa2sub2api:latest
+FROM ${BASE_IMAGE}
 ARG CPA_SOURCE_REF
 ARG CPAMP_SOURCE_REF
-FROM ${BASE_IMAGE}
 
 ENV CPA_SOURCE_REF=${CPA_SOURCE_REF} \
     CPAMP_SOURCE_REF=${CPAMP_SOURCE_REF}

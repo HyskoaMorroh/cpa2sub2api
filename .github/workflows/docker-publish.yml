@@ -413,7 +413,7 @@ jobs:
           assert summary["mode"] == "direct" and summary["accounts"] == 1, summary
           assert summary["contract"]["online"] is True, summary
           heads = summary["contract"]["current_heads"]
-          assert set(heads) == {"cpamp-hq/cpamp", "router-for-me/CLIProxyAPI", "Wei-Shaw/sub2api"}, heads
+          assert set(heads) == {"seakee/CPA-Manager-Plus", "router-for-me/CLIProxyAPI", "Wei-Shaw/sub2api"}, heads
           assert all(len(sha) == 40 and set(sha) <= set("0123456789abcdef") for sha in heads.values()), heads
           assert summary["contract"]["cached_sources"] == summary["contract"]["reused_recent"] == 0
           assert summary["contract"]["sub2api"] and summary["contract"]["cpa"], summary
