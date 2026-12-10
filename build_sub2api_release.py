@@ -322,9 +322,9 @@ def _redact(value, _inside_headers: bool = False):
 # ---------------------------------------------------------------------------
 # 线上契约：字段名、平台取值、请求头规则都从 GitHub 上的源码读
 # ---------------------------------------------------------------------------
-SUB2API_REPO = os.environ.get("SUB2API_REPO", "")
-CPA_REPO = os.environ.get("CPA_REPO", "")
-CPAMP_REPO = os.environ.get("CPAMP_REPO", "")
+SUB2API_REPO = os.environ.get("SUB2API_REPO", "") or "Wei-Shaw/sub2api"
+CPA_REPO = os.environ.get("CPA_REPO", "") or "router-for-me/CLIProxyAPI"
+CPAMP_REPO = os.environ.get("CPAMP_REPO", "") or "cpamp-hq/cpamp"
 PRIORITY_FORMS = {
     "frontend/src/components/account/CreateAccountModal.vue": "form.priority",
     "frontend/src/components/account/EditAccountModal.vue": "form.priority",
@@ -1057,7 +1057,13 @@ def _header_overrides(headers, platform: str, contract: dict, report: dict | Non
     kept = {}
     for index, (name, value) in enumerate(headers.items(), start=1):
         lower, text = str(name).strip().lower(), str(value).strip()
-        if (not lower or lower in contract["header_blocked"] or not _HEADER_NAME.match(lower)
+        # Codex upstreams such as apikey.casa/gogo use Cloudflare and require
+        # the Codex identity headers.  These are not credential-bearing and
+        # Sub2API explicitly permits overriding them; dropping them turns a
+        # valid model into an HTML 403/1010 page.
+        codex_identity = platform == "openai" and lower in {
+            "user-agent", "originator", "version", "accept"}
+        if (not lower or (lower in contract["header_blocked"] and not codex_identity) or not _HEADER_NAME.match(lower)
                 or len(lower.encode()) > limits["name"] or not text or len(text.encode()) > limits["value"]
                 or text.startswith("$")          # CPA 的动态头（$Name），Sub2API 只能存静态值
                 or (cpa_session and cpa_session.casefold() in text.casefold())
