@@ -122,7 +122,24 @@ OPERATOR_LISTING_SITES=
     codex-api-key/screenshot.png
   api.facai.cloudns.org/
     claude-api-key/screenshot.png</pre></div>
-</div><p>截图作为 A′，仍按类型/两代/低档/flash 过滤；非允许站截图只作对照。</p></section>
+</div>
+<div class="grid" style="margin-top:12px">
+<figure style="margin:0"><img src="images/operator-listing-ui-example.png" alt="网站登录模型清单截图示例" style="width:100%;border:1px solid #dfe6f2;border-radius:10px"><figcaption class="small">示例：登录后的网站模型清单；截图里必须能看清模型名。</figcaption></figure>
+<figure style="margin:0"><img src="images/operator-listing-folder-example.png" alt="operator-listings 目录结构示例" style="width:100%;border:1px solid #dfe6f2;border-radius:10px"><figcaption class="small">示例：host / section / 截图 + 同名 .txt 或 .json 清单。</figcaption></figure>
+</div>
+<h3>7.1 人工截图约束</h3>
+<table><colgroup><col style="width:22%"><col style="width:78%"></colgroup><thead><tr><th>项目</th><th>要求</th></tr></thead><tbody>
+<tr><td>格式</td><td>PNG / JPG / JPEG / WebP；不支持 GIF、PDF、HEIC</td></tr>
+<tr><td>大小</td><td>单张 ≤ 12 MiB；像素 ≤ 2400 万</td></tr>
+<tr><td>尺寸</td><td>最短边 ≥ 600 px；最长边 ≤ 12000 px</td></tr>
+<tr><td>内容</td><td>必须完整显示模型名；不要打码、不要只截一部分；一个 section 一张或多张同目录截图</td></tr>
+<tr><td>命名</td><td><code>&lt;host&gt;/&lt;section&gt;/任意名.png</code>，同目录放同名 <code>.txt</code> 或 <code>.json</code></td></tr>
+<tr><td>清单</td><td><code>.txt</code> 每行一个模型名；<code>.json</code> 为 <code>{"models":[...]}</code></td></tr>
+<tr><td>OCR</td><td>默认读 sidecar；只有安装 pytesseract 且设置 <code>OPERATOR_LISTING_OCR=1</code> 才直接识别图片</td></tr>
+<tr><td>安全</td><td>截图不得包含 API Key、邮箱、Cookie；只保留模型名区域</td></tr>
+</tbody></table>
+<div class="warn"><b>当前程序默认要求 sidecar：</b>没有同名 <code>.txt/.json</code> 时不会用截图猜模型；这样避免 OCR 误识别把垃圾模型写进配置。</div>
+<p>截图作为 A′，仍按类型/两代/低档/flash 过滤；非允许站截图只作对照。</p></section>
 <section class="card" id="s8"><h2>8. 清理、恢复、TTL</h2><div class="grid">
 <div class="mini greenbox"><h4>直接证据清理</h4><pre>cleanup_on_direct_evidence: true
 restore_on_new_evidence: true
