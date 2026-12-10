@@ -221,7 +221,7 @@ jobs:
       # Source repositories are repository variables, not hardcoded in the image.
       SUB2API_REPO: ${{ vars.SUB2API_REPO }}
       CPA_REPO: ${{ vars.CPA_REPO }}
-      CPAMP_REPO: ${{ vars.CPAMP_REPO }}
+      CPAMP_REPO: seakee/CPA-Manager-Plus
     steps:
       - name: Mask private event emails
         shell: bash
@@ -263,7 +263,7 @@ jobs:
         shell: bash
         run: |
           if [ -z "${{ vars.PYTHON_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_GO_IMAGE }}" ] || [ -z "${{ vars.SUB2API_REPO }}" ] || [ -z "${{ vars.CPA_REPO }}" ] || [ -z "${{ vars.CPAMP_REPO }}" ]; then
-            echo "::error::缺少仓库变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE / OFFICIAL_CPA_GO_IMAGE / SUB2API_REPO / CPA_REPO / CPAMP_REPO；本工作流不内置镜像或源码仓库，请先在 Settings → Variables 配置。"
+            echo "::error::缺少仓库变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE / OFFICIAL_CPA_GO_IMAGE / SUB2API_REPO / CPA_REPO；本工作流不内置镜像或源码仓库，请先在 Settings → Variables 配置。"
             exit 1
           fi
 
