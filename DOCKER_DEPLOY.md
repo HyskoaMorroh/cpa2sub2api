@@ -1060,3 +1060,22 @@ CPA2SUB2API_CONFIG_SYNC_IMAGE=${DOCKERHUB_USERNAME}/cpa2sub2api-config-sync:late
 ### 2026-12-08 逐条复核补记
 
 独立 watcher 的同步和显式激活都成功后才写 ready。同步失败跳过显式激活。激活失败以 sync_failed 记录原因，并在退避后重试。跨服务的发布事务和失败回滚仍需验证。
+
+## 2026-12-10 模型处理矩阵
+
+完整图文矩阵见：`docs/VPS全链路部署与故障排查-20261209.html` 第 10 章。
+
+```text
+网站清单 A + 在线检测 B
+→ 并集
+→ 按类型过滤
+→ 系列两代
+→ 低档词排除
+→ 404 负证据
+→ 权限组隔离
+→ config.yaml models
+→ Sub2API model_mapping
+```
+
+无证据不写全量，使用 `cpa-disabled-placeholder` 停用；LinuxDo 运营清单仅 runanytime，其他截图只作对照；api666 临时停站用历史证据。Sub2API 只写真实模型映射，404 做模型级冷却，403/429/503 不整站停用。
+
