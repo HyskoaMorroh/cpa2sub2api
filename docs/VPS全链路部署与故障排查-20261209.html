@@ -435,6 +435,7 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 </section>
 
 <section class="card" id="model-matrix"><h2>10. 模型处理全矩阵</h2>
+<div class="danger"><b>最终决策（2026-12-10）：</b>A 网站清单、A′ LinuxDo 运营清单、B 在线检测、H 历史证据、M 人工证据文件，仍按并集处理；<b>探活失败只降低该站优先级，不删除模型；同站任意 Key 成功仍全段共用；无证据时用 cpa-disabled-placeholder，M 文件补充后自动恢复正常；404 只做 Key-模型 TTL，不删除上游或 Key；flash 每站/每类型只保留最高等级的 flash；不按文本/非文本排除。</b></div>
 <p class="small">本矩阵按 <b>网站登录清单 A</b>、<b>LinuxDo 运营清单 A′</b>、<b>在线 /v1/models B</b>、<b>历史证据 H</b> 四类证据，覆盖 accounts.txt 中 85 个账号、10 个上游、4 种配置段。目标只有一个：<b>只显示真实可用且符合两代/低档规则的模型</b>。</p>
 <div class="legend"><span class="pill blue">A 网站清单</span><span class="pill purple">A′ LinuxDo</span><span class="pill green">B 在线检测</span><span class="pill amber">H 历史证据</span><span class="pill red">停用/占位</span></div>
 
@@ -455,10 +456,10 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 
 <h3>10.2 特殊情况：LinuxDo / Sub2API / 截图 / 停站</h3>
 <div class="split">
-<div class="mini-card purple"><h4>A′ LinuxDo 运营清单</h4><p>仅 <b>runanytime.hxi.me</b> 配置 <code>model_source=operator_listing</code>、<code>login_method=linuxdo</code>。登录成功时 A′ 与 B 并集；登录失败保留上次 A′；仍按类型、两代、低档过滤，不跨权限组。</p></div>
+<div class="mini-card purple"><h4>A′ LinuxDo 运营清单</h4><p><b>runanytime.hxi.me 与 facai</b> 可使用人工辅助截图；不再硬编码主机名，由 <code>allow_operator_listing: true</code>、<code>login_method: linuxdo</code> 与 <code>OPERATOR_LISTING_DIR</code> 控制。登录成功时 A′ 与 B 并集；登录失败保留上次 A′；仍按类型、两代、低档过滤。</p></div>
 <div class="mini-card blue"><h4>Sub2API 站不展示网站清单</h4><p><b>ai.chatflowsai / api.xingchiapi / api666 / apikey.casa / gogo / k40 / openminds / sub.omniai</b> 的网站页没有模型表。A 缺失 ≠ 没有模型：优先 B，再 H。</p></div>
 <div class="mini-card red"><h4>临时停站：api666</h4><p>SSL 不可达，不发起新探活；按此前 docx 证据 H：<code>gpt-6.2-sol / gpt-6-astra / gpt-5.3-codex-spark / codex-auto-review</code>，经两代/低档过滤后临时停用；不写 16 个全量模型。</p></div>
-<div class="mini-card amber"><h4>截图清单（非 LinuxDo）</h4><p>如 api.facai 的截图清单只作对照，不进入 A；用 B/H。只有 runanytime 的 LinuxDo 运营清单可作为 A′ 来源。</p></div>
+<div class="mini-card amber"><h4>截图清单（非 LinuxDo）</h4><p>如 api.facai 的截图清单只作对照，不进入 A；用 B/H。runanytime 与 facai 的 LinuxDo 运营截图可作为 A′ 来源，其他站截图仍只作对照。</p></div>
 <div class="mini-card green"><h4>401/403/429/503</h4><p>401 鉴权、403 Cloudflare 1010、429 限流、503 no accounts 都是临时失败；保留 A/H，不删模型。只有 404 model_not_found 是模型级负证据。</p></div>
 <div class="mini-card blue"><h4>站点级证据传播</h4><p>同 host + section 任意一把 Key 成功，该段所有 Key 共用这份证据。freegg 19 把 Key 只探 2 把，其余 17 把不再回落 8 个模型。</p></div>
 </div>
@@ -482,9 +483,9 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <h3>10.4 按上游类型的最终保留规则</h3>
 <div class="matrix-wrap"><table class="matrix"><colgroup><col style="width:16%"><col style="width:26%"><col style="width:30%"><col style="width:28%"></colgroup>
 <thead><tr><th>类型</th><th>系列/家族</th><th>保留</th><th>排除/例外</th></tr></thead><tbody>
-<tr><td><b>Codex</b><br>codex-api-key<br>openai-compatibility</td><td>astra / sol / terra / luna / vega / 新后缀</td><td>每系列最新两代；同代变体全保留；generic 与最新系列同主代；-agt/-any 真名+别名</td><td>mini/flash/fast/nano/lite/low；不按文本/非文本排除</td></tr>
+<tr><td><b>Codex</b><br>codex-api-key<br>openai-compatibility</td><td>astra / sol / terra / luna / vega / 新后缀</td><td>每系列最新两代；同代变体全保留；generic 与最新系列同主代；-agt/-any 真名+别名</td><td>mini/fast/nano/lite/low；flash 每站/每类型只保留最高等级；不按文本/非文本排除</td></tr>
 <tr><td><b>Claude</b><br>claude-api-key</td><td>opus / sonnet / haiku / mythos / fable</td><td>每家族最新两代；同代变体保留</td><td>全局旧代下限；haiku 不是低档；low 等低档词排除</td></tr>
-<tr><td><b>Gemini</b><br>gemini-api-key</td><td>argon / carbon / hydrogen / neon / pro</td><td>每系列最新两代；同代变体保留</td><td>flash/lite 属低档；不按文本/非文本排除</td></tr>
+<tr><td><b>Gemini</b><br>gemini-api-key</td><td>argon / carbon / hydrogen / neon / pro</td><td>每系列最新两代；同代变体保留</td><td>flash 每站/每类型只保留最高等级；lite 仍按低档排除；不按文本/非文本排除</td></tr>
 <tr><td><b>OpenAI 兼容</b><br>openai-compatibility</td><td>按模型家族拆：OpenAI / Claude / Gemini</td><td>一站一条目，多 Key 在 api-key-entries；按各自家族两代</td><td>站点类型白名单；low 低档词排除；不写全量</td></tr>
 </tbody></table></div>
 
@@ -495,7 +496,8 @@ B = gpt-6.2-astra, gpt-6-astra
 
 并集 = gpt-6.2-astra, gpt-6.1-sol, gpt-6-astra
 astra 取 6.2/6；sol 取 6.1
-最终 = gpt-6.2-astra, gpt-6-astra, gpt-6.1-sol</div></div>
+最终 = gpt-6.2-astra, gpt-6-astra, gpt-6.1-sol
+（B 失败时只降低站点优先级，不删除）</div></div>
 <div class="mini-card green"><h4>Claude：按家族两代</h4><div class="example">A = opus5.5, opus5, opus4.5,
     sonnet5.5, haiku5.5
 B = sonnet5.5, sonnet5, haiku5.5, haiku4.5
@@ -512,7 +514,7 @@ B = argon4, carbon4, pro3.1
 最终:
 argon4, carbon4
 pro3.1, pro3
-flash3 删除（低档）
+flash3 仅保留最高等级的 flash（本组仅一个）
 不因 image/embedding 排除</div></div>
 <div class="mini-card red"><h4>临时停站：api666</h4><div class="example">状态 = 停站，B 不探活
 H = gpt-6.2-sol, gpt-6-astra,

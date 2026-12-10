@@ -1079,3 +1079,7 @@ CPA2SUB2API_CONFIG_SYNC_IMAGE=${DOCKERHUB_USERNAME}/cpa2sub2api-config-sync:late
 
 无证据不写全量，使用 `cpa-disabled-placeholder` 停用；LinuxDo 运营清单仅 runanytime，其他截图只作对照；api666 临时停站用历史证据。Sub2API 只写真实模型映射，404 做模型级冷却，403/429/503 不整站停用。
 
+## 2026-12-10 最终决策
+
+A/A′/B/H/M 取并集；探活失败只降低优先级，不删除模型。同站任意 Key 成功全段共用，其余 Key 低优先级。无证据 placeholder，model_evidence.json 补充后恢复。404 只做 Key-模型 24h TTL，不删除上游/Key。flash 每站/每类型只保留最高等级；low/lite/mini/fast/nano 低档排除。直接证据清理旧模型，新证据恢复原停用类型。LinuxDo 使用 allow_operator_listing、login_method=linuxdo、OPERATOR_LISTING_DIR、OPERATOR_LISTING_SITES。
+
