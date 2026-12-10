@@ -1,538 +1,158 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VPS 全链路部署与故障排查 · cpa-injector + cpa2sub2api</title>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模型处理全矩阵 2026-12-10</title>
 <style>
-:root{--bg:#f5f7fb;--panel:#fff;--ink:#172033;--muted:#60708f;--line:#dfe6f2;--blue:#175cd3;--blue2:#eaf1ff;--green:#067647;--green2:#e9f9f0;--red:#b42318;--red2:#fff0ee;--amber:#93370d;--amber2:#fff6e8;--code:#0f172a;--codeink:#e6edf7}
+:root{--bg:#f5f7fb;--panel:#fff;--ink:#172033;--muted:#60708f;--line:#dfe6f2;--blue:#175cd3;--green:#067647;--amber:#93370d;--red:#b42318;--purple:#6941c6}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-a{color:var(--blue)}.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 70px}
-.hero{background:linear-gradient(135deg,#0e2a5a,#175cd3 60%,#38bdf8);color:#fff;border-radius:18px;padding:34px 36px;margin-bottom:26px;box-shadow:0 16px 40px #175cd31f}
-.hero h1{margin:0 0 8px;font-size:30px;line-height:1.3}.hero p{margin:0;color:#dbeafe;max-width:900px}.badges{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}.badge{background:#ffffff20;border:1px solid #ffffff40;border-radius:99px;padding:3px 10px;font-size:12px}
-.layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:26px}@media(max-width:900px){.layout{grid-template-columns:1fr}.toc{position:static!important}}
-.toc{position:sticky;top:18px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 16px 10px;box-shadow:0 4px 14px #17203308}.toc b{display:block;margin-bottom:6px}.toc a{display:block;text-decoration:none;color:#344563;padding:4px 6px;border-radius:6px;font-size:13px}.toc a:hover{background:var(--blue2);color:var(--blue)}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin-bottom:18px;box-shadow:0 4px 14px #17203306;overflow:hidden}.card h2{margin:0 0 12px;font-size:22px;scroll-margin-top:20px}.card h3{margin:22px 0 8px;font-size:17px}.card p{margin:8px 0}.muted{color:var(--muted)}.small{font-size:13px}
-.note,.warn,.ok,.danger{border-radius:10px;padding:12px 14px;margin:12px 0;border-left:4px solid}.note{background:var(--blue2);border-color:var(--blue)}.ok{background:var(--green2);border-color:var(--green)}.warn{background:var(--amber2);border-color:var(--amber)}.danger{background:var(--red2);border-color:var(--red)}
-table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;table-layout:fixed}td,th{overflow-wrap:anywhere;word-break:break-word}th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}th{background:#f0f4fa}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;background:#eef2f8;border:1px solid #e1e8f3;border-radius:5px;padding:1px 5px;color:#123b6d}
-pre{position:relative;background:var(--code);color:var(--codeink);border-radius:10px;padding:15px 52px 15px 16px;overflow:auto;line-height:1.6;font-size:13px}pre code{background:none;border:0;color:inherit;padding:0}.copy{position:absolute;right:8px;top:8px;border:1px solid #ffffff35;background:#ffffff12;color:#dbeafe;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.grid2{grid-template-columns:1fr}}
-.diagram{background:#fbfdff;border:1px dashed #bcd0ee;border-radius:12px;padding:10px;margin:14px 0;overflow:auto}.diagram svg{display:block;max-width:100%;height:auto;margin:auto}figcaption{color:var(--muted);font-size:12px;text-align:center;padding-top:4px}
-.step{display:flex;gap:12px;margin:10px 0}.step .n{flex:0 0 28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}.step .body{flex:1}
-.pill{display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:600}.pill.red{background:var(--red2);color:var(--red)}.pill.green{background:var(--green2);color:var(--green)}.pill.amber{background:var(--amber2);color:var(--amber)}
-footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
-@media print{.toc,.copy{display:none}.layout{display:block}.card{break-inside:avoid;box-shadow:none}.hero{background:#fff;color:#000;border:1px solid #ccc}}
-
-/* model matrix additions */
-.matrix{width:100%;border-collapse:separate;border-spacing:0;margin:14px 0 20px;font-size:12.5px;table-layout:fixed}
-.matrix th{background:#eef4ff;color:#123b6d;text-align:left;padding:9px 8px;border-bottom:2px solid #c7d7f5;font-weight:700}
-.matrix td{padding:9px 8px;border-bottom:1px solid #e5ebf5;vertical-align:top;overflow-wrap:anywhere}
-.matrix tr:nth-child(even) td{background:#fbfcff}
-.matrix .host{font-weight:700;color:#0e2a5a}
-.matrix .ok{color:#067647;font-weight:700}.matrix .warn{color:#93370d;font-weight:700}.matrix .bad{color:#b42318;font-weight:700}.matrix .muted2{color:#60708f}
-.legend{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 16px}.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;border:1px solid transparent}
-.pill.blue{background:#eaf1ff;color:#175cd3;border-color:#c7d7f5}.pill.green{background:#e9f9f0;color:#067647;border-color:#b7ebc9}.pill.amber{background:#fff6e8;color:#93370d;border-color:#f5d6a8}.pill.red{background:#fff0ee;color:#b42318;border-color:#f5c2bd}.pill.purple{background:#f4ecff;color:#6941c6;border-color:#dcccf7}
-.matrix-wrap{overflow:auto;border:1px solid #dfe6f2;border-radius:12px;background:#fff}
-.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:900px){.split{grid-template-columns:1fr}}
-.mini-card{border:1px solid #dfe6f2;border-radius:12px;padding:14px 16px;background:#fff}.mini-card h4{margin:0 0 6px;font-size:15px}
-.mini-card.green{border-left:5px solid #067647;background:#f7fdf9}.mini-card.amber{border-left:5px solid #b54708;background:#fffaf2}.mini-card.red{border-left:5px solid #b42318;background:#fff8f7}.mini-card.blue{border-left:5px solid #175cd3;background:#f7faff}.mini-card.purple{border-left:5px solid #6941c6;background:#fbf8ff}
+a{color:var(--blue)}.wrap{max-width:1240px;margin:0 auto;padding:28px 20px 70px}
+.hero{background:linear-gradient(135deg,#0e2a5a,#175cd3 60%,#38bdf8);color:#fff;border-radius:18px;padding:32px 34px;margin-bottom:22px;box-shadow:0 16px 40px #175cd31f}
+.hero h1{margin:0 0 8px;font-size:30px}.hero p{margin:0;color:#dbeafe;max-width:980px}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.badge{background:#ffffff20;border:1px solid #ffffff40;border-radius:99px;padding:3px 10px;font-size:12px}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px}@media(max-width:900px){.layout{grid-template-columns:1fr}.toc{position:static!important}}
+.toc{position:sticky;top:16px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 4px 14px #17203308}.toc b{display:block;margin-bottom:8px}.toc a{display:block;text-decoration:none;color:#344563;padding:5px 7px;border-radius:6px;font-size:13px}.toc a:hover{background:#eaf1ff;color:var(--blue)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin-bottom:18px;box-shadow:0 4px 14px #17203306;overflow:hidden}.card h2{margin:0 0 12px;font-size:22px}.card h3{margin:20px 0 8px;font-size:17px}
+.muted{color:var(--muted)}.small{font-size:13px}
+table{width:100%;border-collapse:separate;border-spacing:0;margin:12px 0 18px;font-size:12.5px;table-layout:fixed}th{background:#eef4ff;color:#123b6d;text-align:left;padding:9px 8px;border-bottom:2px solid #c7d7f5}td{padding:9px 8px;border-bottom:1px solid #e5ebf5;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even) td{background:#fbfcff}
+.legend{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}.pill{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;border:1px solid transparent}.blue{background:#eaf1ff;color:#175cd3;border-color:#c7d7f5}.green{background:#e9f9f0;color:#067647;border-color:#b7ebc9}.amber{background:#fff6e8;color:#93370d;border-color:#f5d6a8}.red{background:#fff0ee;color:#b42318;border-color:#f5c2bd}.purple{background:#f4ecff;color:#6941c6;border-color:#dcccf7}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.mini{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}.mini h4{margin:0 0 6px;font-size:15px}.mini.greenbox{border-left:5px solid #067647;background:#f7fdf9}.mini.amberbox{border-left:5px solid #b54708;background:#fffaf2}.mini.redbox{border-left:5px solid #b42318;background:#fff8f7}.mini.bluebox{border-left:5px solid #175cd3;background:#f7faff}.mini.purplebox{border-left:5px solid #6941c6;background:#fbf8ff}
 .flow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}.step{background:#f1f5fb;border:1px solid #d7e2f3;border-radius:8px;padding:6px 9px;font-size:12px;color:#344563}.arrow{color:#98a2b3;font-weight:700}
-.example{background:#0f172a;color:#e6edf7;border-radius:10px;padding:12px 14px;font:12px/1.6 ui-monospace,Consolas,monospace;overflow:auto;margin:8px 0}
-</style>
-</head>
-<body>
-<div class="wrap">
-<section class="hero">
-<h1>VPS 全链路部署与故障排查</h1>
-<p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
-<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span></div>
-</section>
-<div class="layout">
-<nav class="toc"><b>目录</b>
-<a href="#arch">1. 组件与数据流</a>
-<a href="#files">2. 文件到底改哪里</a>
-<a href="#normal">3. 正常部署流程</a>
-<a href="#update">4. 修改配置后的唯一流程</a>
-<a href="#errors">5. 故障排查（真实错误）</a>
-<a href="#e503">5.1 8381 拒绝连接</a>
-<a href="#ecommit">5.2 binary_commit_mismatch</a>
-<a href="#egeneration">5.3 尚未 ready / 源配置不匹配</a>
-<a href="#esync">5.4 sync_failed</a>
-<a href="#etag">5.5 固定版本 tag</a>
-<a href="#script">6. 自动更新机制（无需脚本）</a>
-<a href="#images">7. 镜像与版本</a>
-<a href="#checklist">8. 验收清单</a>
-<a href="#update-20261209">9. 2026-12-09 补丁与双目标</a>
-<a href="#model-matrix">10. 模型处理全矩阵</a>
-</nav>
+pre{background:#0f172a;color:#e6edf7;border-radius:10px;padding:12px 14px;font:12px/1.6 ui-monospace,Consolas,monospace;overflow:auto}
+.danger{background:#fff0ee;border-left:5px solid #b42318;border-radius:10px;padding:12px 14px;margin:10px 0}.ok{background:#e9f9f0;border-left:5px solid #067647;border-radius:10px;padding:12px 14px;margin:10px 0}.warn{background:#fff6e8;border-left:5px solid #b54708;border-radius:10px;padding:12px 14px;margin:10px 0}
+</style></head><body><div class="wrap">
+<div class="hero"><h1>模型处理全矩阵</h1><p>2026-12-10 现行唯一规则：A 网站清单、A′ LinuxDo、B 在线检测、H 历史证据、M 人工证据；并集、两代、低档/flash、404 TTL、无证据 placeholder。</p><div class="badges"><span class="badge">A / A′ / B / H / M</span><span class="badge">按 host + section 对应类型</span><span class="badge">不删除上游/Key</span><span class="badge">探活失败只降优先级</span></div></div>
+<div class="layout"><nav class="toc"><b>目录</b>
+<a href="#s1">1. 五类证据</a><a href="#s2">2. 总矩阵</a><a href="#s3">3. 特殊情况</a><a href="#s4">4. accounts 实例</a><a href="#s5">5. 类型规则</a><a href="#s6">6. 演算实例</a><a href="#s7">7. LinuxDo</a><a href="#s8">8. 清理/恢复/TTL</a><a href="#s9">9. 最终链路与验收</a></nav>
 <main>
-<section class="card" id="arch"><h2>1. 组件与数据流</h2>
-<div class="diagram"><svg viewBox="0 0 960 390" role="img" aria-label="部署架构图">
-<defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#64748b"/></marker></defs>
-<rect x="20" y="30" width="270" height="120" rx="12" fill="#eaf1ff" stroke="#175cd3"/><text x="40" y="62" font-size="16" font-weight="700" fill="#123b6d">cpa-injector（Windows）</text><text x="40" y="88" font-size="13" fill="#344563">config.yaml + accounts.txt</text><text x="40" y="110" font-size="13" fill="#344563">生成 out/config.official.yaml</text><text x="40" y="132" font-size="12" fill="#60708f">不把截图模型直接写进配置</text>
-<rect x="340" y="30" width="250" height="120" rx="12" fill="#fff7e8" stroke="#b54708"/><text x="360" y="62" font-size="16" font-weight="700" fill="#7a2e0e">VPS /opt/deploy</text><text x="360" y="88" font-size="13" fill="#344563">config.yaml（bind mount）</text><text x="360" y="110" font-size="13" fill="#344563">.env + docker-compose.yml</text><text x="360" y="132" font-size="12" fill="#60708f">镜像全部 latest</text>
-<rect x="650" y="20" width="280" height="70" rx="12" fill="#ecfdf3" stroke="#067647"/><text x="670" y="47" font-size="14" font-weight="700" fill="#065f46">nginx → cli-proxy-api:8317</text><text x="670" y="70" font-size="12" fill="#344563">对外 CPA API / 管理面</text>
-<rect x="650" y="105" width="280" height="70" rx="12" fill="#ecfdf3" stroke="#067647"/><text x="670" y="132" font-size="14" font-weight="700" fill="#065f46">sub2api:8080</text><text x="670" y="155" font-size="12" fill="#344563">网关，消费 CPA 路由</text>
-<rect x="650" y="190" width="280" height="70" rx="12" fill="#eef2ff" stroke="#3538cd"/><text x="670" y="217" font-size="14" font-weight="700" fill="#312e81">official-cpa-runtime:8381</text><text x="670" y="240" font-size="12" fill="#344563">容器内 8381，不发布到宿主机</text>
-<rect x="650" y="275" width="280" height="70" rx="12" fill="#fff1f3" stroke="#c01048"/><text x="670" y="302" font-size="14" font-weight="700" fill="#881337">cpa2sub2api-config-sync</text><text x="670" y="325" font-size="12" fill="#344563">10 秒 watcher，生成/激活/同步</text>
-<line x1="290" y1="92" x2="338" y2="92" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><line x1="590" y1="92" x2="648" y2="55" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><line x1="590" y1="105" x2="648" y2="140" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><line x1="590" y1="120" x2="648" y2="225" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/><line x1="790" y1="260" x2="790" y2="273" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/>
-<text x="300" y="180" font-size="12" fill="#60708f">上传/同步</text><text x="595" y="180" font-size="12" fill="#60708f">挂载映射</text>
-<rect x="20" y="230" width="580" height="110" rx="12" fill="#f8fafc" stroke="#cbd5e1"/><text x="40" y="258" font-size="14" font-weight="700" fill="#334155">更新顺序</text><text x="40" y="284" font-size="13" fill="#475569">1) 新 config.yaml 上传 → cli-proxy-api 重载</text><text x="40" y="307" font-size="13" fill="#475569">2) config-sync 生成 release → activate → 等 ready → sync Sub2API</text><text x="40" y="330" font-size="12" fill="#64748b">不重建镜像；不手工 activate；不再生成第二个 generation 后卡住</text>
-</svg><figcaption>图 1：配置从 Windows 到 VPS，再到 CPA / Sub2API 的实际路径。</figcaption></div>
-<div class="note"><b>一句话：</b><code>config.yaml</code> 是唯一需要替换的模型配置；<code>official-cpa-runtime</code> 和 <code>config-sync</code> 的工作是把它转换、激活、同步，不需要人工改模型清单。</div>
+<section class="card" id="s1"><h2>1. 五类证据</h2><div class="legend"><span class="pill blue">A 网站清单</span><span class="pill purple">A′ LinuxDo</span><span class="pill green">B 在线检测</span><span class="pill amber">H 历史</span><span class="pill red">M 人工文件</span></div>
+<table><colgroup><col style="width:14%"><col style="width:30%"><col style="width:56%"></colgroup><thead><tr><th>标记</th><th>含义</th><th>来源/用途</th></tr></thead><tbody>
+<tr><td><b>A</b></td><td>网站公开/登录模型清单</td><td>网站模型页、登录后页面；站点级证据</td></tr>
+<tr><td><b>A′</b></td><td>LinuxDo 人工辅助清单</td><td>截图目录，人工辅助登录；仅配置允许的站</td></tr>
+<tr><td><b>B</b></td><td>在线检测清单</td><td><code>GET /v1/models</code>，必须带站点真实身份头</td></tr>
+<tr><td><b>H</b></td><td>历史证据</td><td>上次成功检测/网站清单，临时失败时使用</td></tr>
+<tr><td><b>M</b></td><td>人工证据文件</td><td><code>model_evidence.json</code>，无证据站的恢复入口</td></tr>
+</tbody></table>
+<div class="ok"><b>核心原则：</b>A/A′/B/H/M 取并集；探活失败只降低优先级，不删除模型；不回落全量目录。</div>
 </section>
-<section class="card" id="files"><h2>2. 文件到底改哪里</h2>
-<table><thead><tr><th>文件 / 容器</th><th>作用</th><th>什么时候改</th></tr></thead><tbody>
-<tr><td><code>/opt/deploy/config.yaml</code></td><td>CPA 正式配置，bind 到 <code>cli-proxy-api</code> 和 runtime</td><td>模型/上游变化时替换</td></tr>
-<tr><td><code>/opt/deploy/.env</code></td><td>镜像 tag、Sub2API 管理密钥、端口等</td><td>只改镜像/环境变量时</td></tr>
-<tr><td><code>/opt/deploy/docker-compose.yml</code></td><td>服务、挂载、profile、healthcheck</td><td>只有部署结构变化时</td></tr>
-<tr><td><code>config-sync/entrypoint.sh</code></td><td>稳定 SHA → 生成 release → 激活 → 等 ready → 同步</td><td>只有修复启动顺序时（本次已修）</td></tr>
-<tr><td><code>build_sub2api_release.py</code></td><td>转换 CPA config → Sub2API release；<code>--sync</code> 前检查 runtime</td><td>只有同步逻辑变化时（本次已修）</td></tr>
-<tr><td><code>official_cpa_runtime.py</code></td><td>启动内部 CPA、<code>/health</code>、consumer pin</td><td>只有 runtime 逻辑变化时</td></tr>
-<tr><td><code>site_model_inventory.json</code> / <code>out/config.official.yaml</code></td><td>Windows 生成端输入/输出</td><td>生成端，不是 VPS</td></tr>
+<section class="card" id="s2"><h2>2. 处理总矩阵</h2>
+<table><colgroup><col style="width:6%"><col style="width:14%"><col style="width:16%"><col style="width:12%"><col style="width:28%"><col style="width:24%"></colgroup><thead><tr><th>#</th><th>A/A′</th><th>B</th><th>H/M</th><th>处理</th><th>结果</th></tr></thead><tbody>
+<tr><td>1</td><td>有</td><td>200 有</td><td>可选</td><td>并集 → 类型 → 两代 → 低档/flash</td><td>正常显示</td></tr>
+<tr><td>2</td><td>有</td><td>200 不同</td><td>可选</td><td>并集，不互删</td><td>两边候选</td></tr>
+<tr><td>3</td><td>有</td><td>401/403/429/超时</td><td>可选</td><td>保留 A/A′；只降低站点/Key 优先级</td><td>不删除模型</td></tr>
+<tr><td>4</td><td>有</td><td>200 空</td><td>可选</td><td>保留 A/A′</td><td>不覆盖</td></tr>
+<tr><td>5</td><td>无</td><td>200 有</td><td>可选</td><td>用 B</td><td>正常显示</td></tr>
+<tr><td>6</td><td>无</td><td>失败</td><td>有 H/M</td><td>用 H/M</td><td>恢复</td></tr>
+<tr><td>7</td><td>无</td><td>失败</td><td>无</td><td><code>cpa-disabled-placeholder</code></td><td>停用</td></tr>
+<tr><td>8</td><td>临时停站</td><td>不探活</td><td>有 H</td><td>历史模型 + section 停用</td><td>恢复后重核</td></tr>
+<tr><td>9</td><td>临时停站</td><td>不探活</td><td>无 H</td><td>placeholder</td><td>停用</td></tr>
+<tr><td>10</td><td>任意</td><td>404 model_not_found</td><td>任意</td><td>Key-模型 24h TTL，不删上游/Key</td><td>到期重试</td></tr>
+<tr><td>11</td><td>新证据</td><td>任意</td><td>旧配置</td><td>清理旧模型；恢复原停用类型</td><td>自动修正</td></tr>
 </tbody></table>
-<div class="warn"><b>最常错：</b>在 <code>/root</code> 执行 <code>docker compose ...</code>，报 <code>no such service</code>。compose 项目在 <code>/opt/deploy</code>，必须先 <code>cd /opt/deploy</code>。</div>
+<div class="warn"><b>优先级：</b>本 Key 自己成功 &gt; 同站其他 Key 成功 &gt; A/A′ &gt; H/M &gt; placeholder。探活失败只降优先级。</div>
 </section>
-<section class="card" id="normal"><h2>3. 正常部署流程</h2>
-<div class="step"><div class="n">1</div><div class="body"><b>VPS 上传文件</b><pre><code>cd /opt/deploy
-cp -a config.yaml "config.yaml.bak.$(date +%Y%m%d-%H%M%S)"
-# 上传新的 config.yaml、.env、docker-compose.yml</code></pre></div></div>
-<div class="step"><div class="n">2</div><div class="body"><b>先校验，不启动</b><pre><code>docker compose config --quiet
-sha256sum config.yaml</code></pre></div></div>
-<div class="step"><div class="n">3</div><div class="body"><b>拉 latest 并重建需要读配置的服务</b><pre><code>docker compose pull cli-proxy-api cpa2sub2api-config-sync official-cpa-runtime
-docker compose restart cli-proxy-api
-docker compose --profile official-cpa up -d --force-recreate \
-  cpa2sub2api-config-sync official-cpa-runtime</code></pre></div></div>
-<div class="step"><div class="n">4</div><div class="body"><b>等待自动同步，不手工 activate</b><pre><code>docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pre><div class="note"><b><code>logs -f</code> 不会自动退出：</b>看到 <code>release ready</code> 或 <code>Sub2API sync success</code> 后按 <code>Ctrl+C</code> 只是停止跟踪日志，不会停止容器。随后用 <code>docker compose --profile official-cpa ps</code> 和 <code>config-sync-status.json</code> 确认 <code>healthy</code> / <code>ready</code>。</div>看到 <code>Sub2API sync success</code> / <code>release ready</code> 即完成。</div></div>
-<div class="ok"><b>不需要：</b><code>docker compose build</code>、手工改数据库、手工执行 <code>--activate-staged</code>、手工写模型清单。</div>
+<section class="card" id="s3"><h2>3. 特殊情况</h2><div class="grid">
+<div class="mini purplebox"><h4>LinuxDo 人工辅助</h4><p>runanytime.hxi.me、api.facai.cloudns.org 可用人工截图 A′。由 <code>allow_operator_listing</code>、<code>login_method: linuxdo</code>、<code>OPERATOR_LISTING_DIR</code> 控制，不硬编码主机名。</p></div>
+<div class="mini bluebox"><h4>Sub2API 站网站不展示</h4><p>ai.chatflowsai、api.xingchiapi、api666、apikey、gogo、k40、openminds、sub.omniai 的网站页没有模型表。A 缺失 ≠ 无模型：用 B/H/M。</p></div>
+<div class="mini redbox"><h4>临时停站</h4><p>api666 SSL 不可达：不探活，用此前 4 个证据；两代/低档过滤后临时停用；不写 16 个全量模型。</p></div>
+<div class="mini amberbox"><h4>截图清单</h4><p>非 LinuxDo 站的截图只作对照，不进入 A；只有配置允许的 LinuxDo 站可用 A′。</p></div>
+<div class="mini greenbox"><h4>401/403/429/503</h4><p>临时失败：保留 A/H/M，不删模型；403 Cloudflare 1010 是身份头/边缘拦截，不是模型不存在。</p></div>
+<div class="mini bluebox"><h4>404</h4><p>只对该 Key-模型做 24h TTL；不删上游、不删 Key、不删整站。</p></div>
+</div></section>
+<section class="card" id="s4"><h2>4. accounts.txt 实例</h2>
+<table><colgroup><col style="width:23%"><col style="width:8%"><col style="width:26%"><col style="width:43%"></colgroup><thead><tr><th>站点/段</th><th>账号</th><th>证据/状态</th><th>处理与显示</th></tr></thead><tbody>
+<tr><td>freegg.app/codex</td><td>19</td><td>B=1 gpt-6.1-sol</td><td>全段共用；19 个只写 gpt-6.1-sol</td></tr>
+<tr><td>ai.chatflowsai.com/codex</td><td>7</td><td>B=2</td><td>用 B；低优先级</td></tr>
+<tr><td>ai.chatflowsai.com/claude</td><td>7</td><td>当前无效</td><td>H/M 或 placeholder</td></tr>
+<tr><td>api.xingchiapi.com/codex</td><td>5</td><td>B=1，503</td><td>H/B；低优先级，不回落全量</td></tr>
+<tr><td>api.xingchiapi.com/claude</td><td>5</td><td>B 失败</td><td>H/M 或 placeholder</td></tr>
+<tr><td>api666.zzzcoding.org/codex</td><td>5</td><td>停站，H=4</td><td>历史过滤 + 临时停用；不写 16 个</td></tr>
+<tr><td>apikey.casa/codex</td><td>1</td><td>带头 200</td><td>用 B；astra 可调用</td></tr>
+<tr><td>apikey.casa/claude/gemini</td><td>1+1</td><td>用 B</td><td>真实模型；低档/flash 规则</td></tr>
+<tr><td>gogo.aiqingxiang.xyz/codex</td><td>5</td><td>B=2</td><td>用 B；两代</td></tr>
+<tr><td>gogo.aiqingxiang.xyz/claude</td><td>5</td><td>B=9/10</td><td>用 B；家族两代</td></tr>
+<tr><td>gogo.aiqingxiang.xyz/gemini</td><td>5</td><td>目录有，/v1beta 503</td><td>保留目录、低优先级，等 Gemini 账号</td></tr>
+<tr><td>k40.../codex</td><td>3</td><td>B=4，429</td><td>H/B；低优先级</td></tr>
+<tr><td>k40.../claude</td><td>6</td><td>B=6，403/429</td><td>H/B；低优先级</td></tr>
+<tr><td>keyruo.com/codex</td><td>1</td><td>B=1</td><td>用 B；gpt-6.1-sol</td></tr>
+<tr><td>keyruo.com/claude</td><td>1</td><td>429</td><td>H/M 或 placeholder</td></tr>
+<tr><td>openminds.one/codex</td><td>5</td><td>B=2</td><td>用 B</td></tr>
+<tr><td>sub.omniai.cc/codex</td><td>3</td><td>B=2</td><td>用 B</td></tr>
+<tr><td>runanytime.hxi.me</td><td>—</td><td>A′ LinuxDo</td><td>运营清单 + B</td></tr>
+<tr><td>api.facai.cloudns.org</td><td>—</td><td>A′ LinuxDo</td><td>运营截图 + B</td></tr>
+</tbody></table>
+<div class="warn"><b>站名不是路径：</b><code>/gemini</code>、<code>/codex</code>、<code>/claude</code> 只是段名简写。实际 base-url 没有这些后缀。</div>
 </section>
-<section class="card" id="update"><h2>4. 修改配置后的唯一流程</h2>
-<p>只替换 <code>config.yaml</code> 时，运行时镜像无需重新构建。CLIProxyAPI 有 fsnotify watcher；config-sync 有 10 秒 watcher；runtime 会按状态重建 consumer。</p>
-<pre><code>cd /opt/deploy
-cp -a config.yaml "config.yaml.bak.$(date +%Y%m%d-%H%M%S)"
-# 上传新 config.yaml
-docker compose config --quiet
-docker compose restart cli-proxy-api
-docker compose --profile official-cpa up -d cpa2sub2api-config-sync official-cpa-runtime</code></pre>
-<div class="note">如果只改了 <code>config.yaml</code>，<b>不要</b>执行 <code>docker compose pull</code> 或 <code>build</code>。只有镜像/代码/环境变量变化才需要 pull 或重建。</div>
+<section class="card" id="s5"><h2>5. 按类型规则</h2><table><colgroup><col style="width:16%"><col style="width:30%"><col style="width:30%"><col style="width:24%"></colgroup><thead><tr><th>类型</th><th>系列/家族</th><th>保留</th><th>特殊</th></tr></thead><tbody>
+<tr><td>Codex</td><td>astra/sol/terra/luna/vega/新后缀</td><td>每系列最新两代；generic 同主代</td><td>-agt/-any 双名；低档词排除</td></tr>
+<tr><td>Claude</td><td>opus/sonnet/haiku/mythos/fable</td><td>每家族最新两代</td><td>旧代下限；haiku 不是低档</td></tr>
+<tr><td>Gemini</td><td>argon/carbon/hydrogen/neon/pro</td><td>每系列最新两代</td><td>flash 每站/每类型只留最高等级；不按文本过滤</td></tr>
+<tr><td>OpenAI 兼容</td><td>OpenAI/Claude/Gemini 家族</td><td>按家族分别两代</td><td>一站一条，多 Key 在 api-key-entries</td></tr>
+</tbody></table>
+<div class="danger"><b>低档词：</b>mini / fast / nano / lite / low；flash 不整类删除，只保留最高等级。不排除 image/embedding/audio/video/transcribe/content-safety。</div>
 </section>
-<section class="card" id="errors"><h2>5. 故障排查：按真实报错定位</h2>
-<p>不要看到 503 就重启全部。先看 <b>哪个 URL</b>、<b>哪个容器</b>、<b>health body</b>。</p>
-<h3 id="e503">5.1 宿主机 curl 8381 拒绝连接</h3>
-<pre><code>curl: (7) Failed to connect to 127.0.0.1 port 8381</code></pre>
-<p><span class="pill amber">正常</span> <code>official-cpa-runtime</code> 在 compose 中没有 <code>ports:</code>，8381 只在容器网络内部。宿主机不能直接访问。</p>
-<pre><code>docker compose --profile official-cpa exec -T official-cpa-runtime \
-  python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health', timeout=10)))"</code></pre>
-<p class="small">对应文件：<code>docker-compose.yml</code> 的 <code>official-cpa-runtime</code> 服务；它只暴露给 <code>sub2api-network</code> 和容器内部。</p>
-
-<h3 id="ecommit">5.2 <code>official_cpa_binary_commit_mismatch</code></h3>
-<pre><code>{"status":"unavailable","error":"official_cpa_binary_commit_mismatch","rebuild_error":null}</code></pre>
-<p><b>原因：</b>runtime 镜像里的 CLIProxyAPI 版本比配置契约旧。实测旧镜像：</p>
-<pre><code>CLIProxyAPI Version: v8.1.17
-Commit: b2e9927...</code></pre>
-<p>配置要求：</p>
-<pre><code>v8.1.18
-Commit 4b6f627dd4bd86c76248fd5f3e1fbbc01545bdc2</code></pre>
-<p><b>修复：</b>拉取 latest runtime 镜像并重建。校验镜像内版本：</p>
-<pre><code>docker run --rm --entrypoint /CLIProxyAPI/CLIProxyAPI \
-  swhesong/cpa2sub2api:latest -h | head -1</code></pre>
-<p>必须输出 <code>Version: v8.1.18</code> 和 <code>Commit: 4b6f627...</code>。对应文件：<code>Dockerfile</code> 中 <code>CPA_SOURCE_VERSION</code> 和 <code>CPA_SOURCE_COMMIT</code>。</p>
-
-<h3 id="egeneration">5.3 <code>官方 CPA runtime 尚未 ready 或源配置不匹配</code></h3>
-<pre><code>[停止] 官方 CPA runtime 尚未 ready 或源配置不匹配，已停止同步。</code></pre>
-<p><b>原因：</b>config-sync 第一次 build 生成 <code>abaa...</code> 并激活；<code>--sync</code> 第二次 build 又生成 <code>f5fd...</code>，但 runtime 还停在 <code>abaa...</code>，<code>require_ready()</code> 比对 generation 时失败。</p>
-<table><thead><tr><th>位置</th><th>错误逻辑</th></tr></thead><tbody>
-<tr><td><code>config-sync/entrypoint.sh</code></td><td>先 sync 后 activate，或第二次 build 后没有先 activate 新 generation</td></tr>
-<tr><td><code>build_sub2api_release.py</code> 的 <code>--sync</code></td><td>调用 <code>require_ready(runtime_bundle)</code> 时，runtime 仍是旧 generation</td></tr>
-<tr><td><code>official_cpa_runtime.py</code> 的 <code>activate_bundle()</code></td><td>只写 CURRENT；consumer 重建需要几秒</td></tr>
-</tbody></table>
-<p><b>已修复：</b>生成新 bundle 后先 <code>activate_bundle()</code>，最多重试 60 秒等待 health ready，再执行 Sub2API sync。对应提交 <code>5d4f087</code>；镜像 <code>cpa2sub2api-config-sync:latest</code> 已包含。</p>
-
-<h3 id="esync">5.4 <code>sync_failed</code> / Sub2API 同步失败</h3>
-<pre><code>{"status":"sync_failed","sha":"...","last_error":"Sub2API sync failed"}</code></pre>
-<pre><code>docker compose --profile official-cpa logs --tail=200 cpa2sub2api-config-sync
-docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
-  sh -c 'cat /app/state/config-sync-status.json'</code></pre>
-<p>常见原因：<code>SUB2API_ADMIN_KEY</code> 为空/错误、<code>SUB2API_BASE_URL</code> 不通、Sub2API 容器未 healthy、runtime 仍 503。先解决 runtime，再同步 Sub2API；不要直接手工改数据库。</p>
-<div class="danger"><b>不要</b>用 <code>docker compose restart</code> 掩盖错误；每次失败先看 <code>/app/state/config-sync-status.json</code> 的 <code>last_error</code> 和 <code>official-cpa-runtime</code> 的 health body。</div>
-
-<h3 id="etag">5.5 固定版本镜像 tag 被禁止</h3>
-<p>所有远程拉取统一：</p>
-<pre><code>swhesong/cpa2sub2api:latest
-swhesong/cpa2sub2api-config-sync:latest</code></pre>
-<p>禁止：<code>:20261208</code>、<code>:20261209</code>、<code>:20261208-arm64</code>。固定 tag 会让 VPS 拉到旧二进制，直接触发 5.2 的 commit mismatch。</p>
-</section>
-<section class="card" id="script"><h2>6. 自动更新机制（无需上传脚本）</h2>
-<p>VPS 不需要上传任何 <code>vps-update.sh</code>。配置更新由 <code>cpa2sub2api-config-sync</code> 常驻 watcher 自动完成；镜像更新由 <code>latest</code> tag 和 Watchtower / 手工 pull 完成。</p>
-<table><thead><tr><th>场景</th><th>需要做什么</th><th>是否需要脚本</th></tr></thead><tbody>
-<tr><td>只替换 <code>config.yaml</code></td><td><code>docker compose restart cli-proxy-api</code>，等 config-sync 自动生成/激活/同步</td><td>不需要</td></tr>
-<tr><td>升级 runtime/config-sync 镜像</td><td><code>docker compose pull ...</code> + <code>up -d --force-recreate ...</code></td><td>不需要</td></tr>
-<tr><td>检查状态</td><td><code>docker compose ps</code>、<code>logs</code>、容器内 health/status</td><td>不需要</td></tr>
-</tbody></table>
-<div class="ok"><b>原则：</b>不在 VPS 上传 shell 脚本；不在容器外手工 activate；只保留 compose 和 config.yaml 两类输入。</div>
-</section>
-<section class="card" id="images"><h2>7. 镜像与版本</h2>
-<table><thead><tr><th>镜像</th><th>用途</th><th>拉取方式</th></tr></thead><tbody>
-<tr><td><code>swhesong/cpa2sub2api:latest</code></td><td>official runtime，内含 v8.1.18 CLIProxyAPI</td><td><code>docker compose pull official-cpa-runtime</code></td></tr>
-<tr><td><code>swhesong/cpa2sub2api-config-sync:latest</code></td><td>config watcher + release + activate + Sub2API sync</td><td><code>docker compose pull cpa2sub2api-config-sync</code></td></tr>
-<tr><td><code>eceasy/cli-proxy-api:latest</code></td><td>对外 cli-proxy-api</td><td><code>docker compose pull cli-proxy-api</code></td></tr>
-<tr><td><code>seakee/cpa-manager-plus:latest</code></td><td>用量面板</td><td><code>docker compose pull cpa-manager-plus</code></td></tr>
-</tbody></table>
-<p>源码提交：<code>956d298</code>（config-sync 启动顺序）、<code>81f25a6</code>（全部 latest）、<code>5d4f087</code>（sync 前激活新 generation）。仓库：<code>https://github.com/HyskoaMorroh/cpa2sub2api</code>。</p>
-</section>
-<section class="card" id="checklist"><h2>8. 验收清单</h2>
-<table><thead><tr><th>检查</th><th>命令</th><th>通过标准</th></tr></thead><tbody>
-<tr><td>配置挂载</td><td><code>docker compose exec -T cli-proxy-api sha256sum /CLIProxyAPI/config.yaml</code></td><td>与宿主机一致</td></tr>
-<tr><td>CLIProxyAPI</td><td><code>curl -fsS http://127.0.0.1:8317/healthz</code></td><td><code>{"status":"ok"}</code></td></tr>
-<tr><td>runtime</td><td>容器内请求 <code>127.0.0.1:8381/health</code></td><td><code>status=ready</code>、<code>pin_protocol=1</code>、<code>bound_routes&gt;0</code></td></tr>
-<tr><td>config-sync</td><td>查看 <code>/app/state/config-sync-status.json</code></td><td><code>status=ready</code></td></tr>
-<tr><td>Sub2API</td><td><code>docker compose ps sub2api</code></td><td><code>healthy</code></td></tr>
-<tr><td>版本</td><td>runtime 内 CLIProxyAPI <code>-h</code></td><td>v8.1.18 / 4b6f627</td></tr>
-</tbody></table>
-<div class="ok"><b>最终原则：</b>配置文件更新 <b>不需要</b>重建镜像；镜像更新只用 <code>latest</code>；配置同步由 watcher 完成；人工只做上传、校验、观察结果。</div>
-</section>
-<footer>本教程对应 2026-12-09 实测：CLIProxyAPI v8.1.18、Sub2API fa5fcab、CPAMP ce5d08b。命令以 VPS 的 <code>/opt/deploy</code> 为准。</footer>
-
-<section class="card" id="update-20261209"><h2>9. 2026-12-09 补丁：系列规则、双目标同步、-agt/-any 双名</h2>
-<div class="note"><b>本节是最近一次实测结论，优先于前面旧说明。</b> 适用范围：CPA 配置生成、VPS config-sync、Sub2API 的 chiangma / siffcity 两个目标、runtime v8.1.18。</div>
-
-<h3>9.1 模型规则：先分系列，再取两代</h3>
-<div class="diagram"><svg viewBox="0 0 960 330" role="img" aria-label="模型系列两代规则">
-<rect x="20" y="20" width="920" height="70" rx="10" fill="#eaf1ff" stroke="#175cd3"/><text x="40" y="48" font-size="15" font-weight="700" fill="#123b6d">Codex：astra / sol / terra / luna 各自比较</text><text x="40" y="72" font-size="13" fill="#344563">每个系列取最新两代；gpt-6.2-astra 与 gpt-6-astra 同属 astra，二者都保留</text>
-<rect x="20" y="105" width="450" height="95" rx="10" fill="#ecfdf3" stroke="#067647"/><text x="38" y="133" font-size="14" font-weight="700" fill="#065f46">Astra</text><text x="38" y="158" font-size="13" fill="#344563">6.2-astra  ✓</text><text x="38" y="180" font-size="13" fill="#344563">6.0-astra  ✓（次新）</text>
-<rect x="490" y="105" width="450" height="95" rx="10" fill="#ecfdf3" stroke="#067647"/><text x="508" y="133" font-size="14" font-weight="700" fill="#065f46">Sol</text><text x="508" y="158" font-size="13" fill="#344563">6.2-sol  ✓</text><text x="508" y="180" font-size="13" fill="#344563">6.1-sol  ✓（次新）</text>
-<rect x="20" y="215" width="920" height="95" rx="10" fill="#fff6e8" stroke="#b54708"/><text x="40" y="243" font-size="15" font-weight="700" fill="#7a2e0e">Claude：opus / sonnet / haiku / mythos / fable 各自比较</text><text x="40" y="268" font-size="13" fill="#344563">每个系列取最新两代；同时有 Claude 全局代际下限，claude-3-5-haiku 这类旧代不再因为“该系列只有它”而保留。</text><text x="40" y="290" font-size="13" fill="#344563">gogo 实测：fable 5.2/5.1、opus 5.5/5、sonnet 5.5/5、haiku 5.5/4.5、mythos 5.2。</text>
-</svg><figcaption>图 9-1：系列内两段式；无系列后缀的通用模型按同一主代下限处理。</figcaption></div>
-<table><thead><tr><th>类型</th><th>规则</th><th>例子</th></tr></thead><tbody>
-<tr><td>Codex 系列</td><td>astra / sol / terra / luna 独立取最新两代</td><td>gpt-6.2-astra、gpt-6-astra 都保留；gpt-6.2-sol、gpt-6.1-sol 都保留</td></tr>
-<tr><td>Codex 无系列</td><td>与最新命名系列同主代，且最多保留 6.2 / 6.1 / 6.0</td><td>gpt-5.6 删除；gpt-6.0 可保留</td></tr>
-<tr><td>Claude 系列</td><td>opus / sonnet / haiku / mythos / fable 独立取最新两代</td><td>claude-opus-5-5 + claude-opus-5；claude-haiku-5-5 + claude-haiku-4-5</td></tr>
-<tr><td>Claude 全局下限</td><td>低于当前 Claude 主代下限的旧代删除</td><td>anyrouter 的 claude-3-5-haiku-20241022 删除</td></tr>
-<tr><td>旧占位</td><td>禁用条目写 cpa-disabled-placeholder；不手工补模型</td><td>无有效证据的段保持停用</td></tr>
-</tbody></table>
-<p>代码位置：<code>cpa_account_injector.py</code> 的 <code>select_family_generations()</code> 与 <code>product_line()</code>。正式配置必须重新生成，旧 <code>config.official.yaml</code> 不会自动按新规则重算。</p>
-
-<h3>9.2 <code>-agt</code> / <code>-any</code>：默认只暴露别名，现在改为双名</h3>
-<table><thead><tr><th>场景</th><th>旧行为</th><th>新行为</th></tr></thead><tbody>
-<tr><td>CPA 配置 <code>gpt-6.2-sol</code> + alias <code>gpt-6.2-sol-agt</code></td><td>只生成 <code>gpt-6.2-sol-agt → gpt-6.2-sol</code></td><td>同时生成 <code>gpt-6.2-sol → gpt-6.2-sol</code> 与 <code>gpt-6.2-sol-agt → gpt-6.2-sol</code></td></tr>
-<tr><td><code>-any</code> 后缀</td><td>同上，真实名被隐藏</td><td>同上，真实名与别名都可请求</td></tr>
-<tr><td><code>-zcod</code> 等其他后缀</td><td>本来保留双名</td><td>不变</td></tr>
-</tbody></table>
-<p>实现开关：生成命令增加 <code>--keep-forced-alias-plain</code>。VPS 的 <code>config-sync</code> 与本地 <code>一键导入.py</code> 的 [16]/[17]/[18] 都已加入该参数。</p>
-<div class="warn"><b>调用方式：</b>模型白名单为 0 不代表不可用。带 <code>-agt</code> 的账号应看“模型映射”页；开启双名后，白名单会出现真实名，映射页保留别名。</div>
-
-<h3>9.3 Sub2API 两个目标：chiangma 与 siffcity</h3>
-<div class="diagram"><svg viewBox="0 0 960 300" role="img" aria-label="双目标同步">
-<rect x="20" y="35" width="220" height="90" rx="10" fill="#fff7e8" stroke="#b54708"/><text x="38" y="65" font-size="14" font-weight="700" fill="#7a2e0e">/opt/deploy/config.yaml</text><text x="38" y="90" font-size="12" fill="#344563">唯一模型配置源</text>
-<rect x="320" y="20" width="260" height="120" rx="10" fill="#fff1f3" stroke="#c01048"/><text x="338" y="50" font-size="14" font-weight="700" fill="#881337">cpa2sub2api-config-sync</text><text x="338" y="75" font-size="12" fill="#344563">settings.json / 环境变量</text><text x="338" y="96" font-size="12" fill="#344563">--all-targets --mirror-upstreams</text><text x="338" y="117" font-size="12" fill="#344563">--keep-forced-alias-plain</text>
-<rect x="670" y="20" width="250" height="75" rx="10" fill="#ecfdf3" stroke="#067647"/><text x="690" y="48" font-size="14" font-weight="700" fill="#065f46">chiangma</text><text x="690" y="70" font-size="12" fill="#344563">api.chiangma.com / 内部 sub2api:8080</text>
-<rect x="670" y="135" width="250" height="75" rx="10" fill="#ecfdf3" stroke="#067647"/><text x="690" y="163" font-size="14" font-weight="700" fill="#065f46">siffcity</text><text x="690" y="185" font-size="12" fill="#344563">https://api.siffcity.ccwu.cc</text>
-<line x1="240" y1="82" x2="318" y2="82" stroke="#64748b" stroke-width="2"/><line x1="580" y1="65" x2="668" y2="58" stroke="#64748b" stroke-width="2"/><line x1="580" y1="105" x2="668" y2="170" stroke="#64748b" stroke-width="2"/>
-<rect x="320" y="190" width="600" height="70" rx="10" fill="#f8fafc" stroke="#cbd5e1"/><text x="338" y="218" font-size="13" font-weight="700" fill="#334155">本地 [17]/[18] 同一套目标</text><text x="338" y="242" font-size="12" fill="#475569">settings.json → sub2api_targets → --all-targets；模型与参数使用同一 release。</text>
-</svg><figcaption>图 9-2：VPS 自动同步与本地 16-17-18 都覆盖两个 Sub2API 目标。</figcaption></div>
-<table><thead><tr><th>目标</th><th>地址</th><th>密钥来源</th></tr></thead><tbody>
-<tr><td>chiangma</td><td>VPS 内部 <code>http://sub2api:8080</code>；本地 <code>https://api.chiangma.com</code></td><td><code>SUB2API_ADMIN_KEY</code> / <code>sub2api_admin_key</code></td></tr>
-<tr><td>siffcity</td><td><code>https://api.siffcity.ccwu.cc</code></td><td><code>SUB2API_SIFFCITY_ADMIN_KEY</code> / <code>sub2api_siffcity_admin_key</code></td></tr>
-</tbody></table>
-<div class="warn"><b>不要把这两个地址当 CPA 上游。</b> <code>api.chiangma.com</code> 与 <code>api.siffcity.ccwu.cc</code> 是 Sub2API 管理目标；<code>newapi.chiangma.com</code> 才是 CPA 上游。</div>
-
-<h3>9.4 本地 16-17-18 与 VPS config-sync 对比</h3>
-<table><thead><tr><th>能力</th><th>本地 [16]-[18]</th><th>VPS config-sync</th></tr></thead><tbody>
-<tr><td>生成 release</td><td>[16]</td><td>自动</td></tr>
-<tr><td>预演</td><td>[17]</td><td>无独立预演；日志列出变更</td></tr>
-<tr><td>同步两个目标</td><td>[18] + <code>--all-targets</code></td><td>已加入 <code>--all-targets</code></td></tr>
-<tr><td>-agt / -any 双名</td><td>已加入 <code>--keep-forced-alias-plain</code></td><td>已加入</td></tr>
-<tr><td>activate runtime</td><td>不做</td><td>先 activate，再等 ready</td></tr>
-<tr><td>账号 Base URL</td><td>直连上游</td><td>runtime 路由 <code>/r/...</code> + pin</td></tr>
-<tr><td>适用</td><td>手动、应急、预演</td><td>日常自动</td></tr>
-</tbody></table>
-<div class="danger"><b>不要同时运行</b>本地 [18] 和 VPS config-sync：两者会写同一批 Sub2API 账号，后执行的会覆盖先执行的。日常只保留 config-sync；本地 [16]-[18] 仅作预演/应急。</div>
-
-<h3>9.5 本次真实故障与定位</h3>
-<table><thead><tr><th>现象</th><th>根因</th><th>处理</th></tr></thead><tbody>
-<tr><td><code>official_cpa_binary_commit_mismatch</code></td><td>runtime 镜像内 CLIProxyAPI 仍是 v8.1.17 / b2e9927，而 release 契约要求 v8.1.18 / 4b6f627</td><td>拉取并重建 v8.1.18 runtime；校验 <code>/CLIProxyAPI/CLIProxyAPI -h</code> 第一行</td></tr>
-<tr><td><code>Sub2API sync failed</code> 但日志无细节</td><td><code>config-sync/entrypoint.sh</code> 把 runtime 等待失败也写成同一字符串</td><td>先查容器内 <code>127.0.0.1:8381/health</code> 的 503 body，再查 Sub2API</td></tr>
-<tr><td>日志 SHA 不断变化 / 反复 retry</td><td>config.yaml 在同步期间被多次改写，非原子替换</td><td><code>cp</code> 临时文件后 <code>mv</code> 原子替换；等稳定</td></tr>
-<tr><td>Sub2API 模型白名单 0</td><td>模型是 alias 映射，不是同名白名单；或 <code>-agt/-any</code> 默认隐藏真实名</td><td>看“模型映射”页；需要双名时使用 <code>--keep-forced-alias-plain</code></td></tr>
-<tr><td>Docker Hub latest 拉取后仍是旧版</td><td><code>latest</code> 是可变标签；远端 latest 的 arm64 清单曾仍指向 v8.1.17</td><td>重新推送多架构 v8.1.18；VPS <code>pull</code> 后核对二进制 commit，不要只看 “Pulled”</td></tr>
-<tr><td>Watchtower 没自动升级</td><td>远端 latest digest 没变，或 latest 本身是旧镜像</td><td>先修复远端 latest；Watchtower 只在 digest 变化时重建</td></tr>
-</tbody></table>
-
-<h3>9.6 命令汇总</h3>
-<h4>VPS 正常更新配置</h4><pre><code>cd /opt/deploy
-cp config.yaml config.yaml.bak.$(date +%Y%m%d-%H%M%S)
-# 上传/原子替换 config.yaml
-docker compose restart cli-proxy-api
-docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
-# 看到 release ready 后 Ctrl+C</code></pre>
-<h4>VPS 检查双目标与 health</h4><pre><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
-  sh -c 'cat /app/state/config-sync-status.json'
-
-docker compose --profile official-cpa exec -T official-cpa-runtime \
-  python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health', timeout=10)))"</code></pre>
-<h4>修复 runtime 版本</h4><pre><code>docker compose pull official-cpa-runtime
-docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime
-docker compose --profile official-cpa exec -T official-cpa-runtime \
-  /CLIProxyAPI/CLIProxyAPI -h | head -1
-# 期望 v8.1.18 / 4b6f627...</code></pre>
-<h4>本地 16-17-18 使用下载的 VPS 配置</h4><pre><code>cd C:\Users\devin\Desktop\fsdownload\cpa2sub2api
-.\一键导入.cmd --config "C:\Users\devin\Desktop\fsdownload\config.yaml"
-# 然后依次输入 16、17、18
-# [17]/[18] 会读取 settings.json 的 chiangma 与 siffcity</code></pre>
-
-<h3>9.7 本次变更文件与镜像</h3>
-<table><thead><tr><th>文件/镜像</th><th>变更</th></tr></thead><tbody>
-<tr><td><code>cpa_account_injector.py</code></td><td>系列感知的 <code>select_family_generations()</code>；Claude 全局代际下限</td></tr>
-<tr><td><code>config-sync/entrypoint.sh</code></td><td>多目标 settings、<code>--all-targets</code>、<code>--keep-forced-alias-plain</code></td></tr>
-<tr><td><code>一键导入.py</code></td><td>[16]-[18] 统一加入 <code>--keep-forced-alias-plain</code></td></tr>
-<tr><td><code>docker-compose.yml</code> / <code>.env</code></td><td>增加 <code>SUB2API_SIFFCITY_BASE_URL</code>、<code>SUB2API_SIFFCITY_ADMIN_KEY</code></td></tr>
-<tr><td><code>swhesong/cpa2sub2api:latest</code></td><td>v8.1.18 / 4b6f627，多架构</td></tr>
-<tr><td><code>swhesong/cpa2sub2api-config-sync:latest</code></td><td>双目标 + 双名 + 先激活后同步</td></tr>
-</tbody></table>
-<div class="ok"><b>最终原则：</b>config.yaml 是唯一模型源；VPS config-sync 负责双目标自动同步；本地 16-18 仅作预演/应急；不要手工往 Sub2API 白名单里补模型。</div>
-
-<h3>9.8 三条常用命令逐条说明</h3>
-<div class="note"><b>修改 config.yaml 本身不强制要求执行这三条命令。</b> 它们都是只读检查；真正的同步由 config-sync 容器自动完成。</div>
-<table><thead><tr><th>命令</th><th>作用</th><th>是否必须</th><th>什么时候用</th></tr></thead><tbody>
-<tr><td><code>docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></td><td>持续跟踪 watcher 日志，等待 <code>release ready</code>；<code>Ctrl+C</code> 只停止跟踪日志，不停止容器</td><td>不必须</td><td>替换 config.yaml 后，想观察自动同步过程</td></tr>
-<tr><td><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'cat /app/state/config-sync-status.json'</code></td><td>读取状态文件：<code>status</code>、当前 <code>sha</code>、<code>last_error</code></td><td>不必须</td><td>不等日志时确认是否 ready；或失败后看状态</td></tr>
-<tr><td><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'find /app/out/targets -name sync-report.json -print'</code></td><td>列出每个 Sub2API 目标的同步报告路径，确认 chiangma 和 siffcity 都执行过</td><td>不必须</td><td>双目标同步完成后核对；不是每次改配置都必须</td></tr>
-</tbody></table>
-<div class="ok"><b>最小操作：</b>替换 <code>config.yaml</code> → 等 config-sync 自动同步 → 刷新 Sub2API 前端。日志、状态、报告只是核对手段，不是每次额外的操作步骤。</div>
-<h4>状态字段怎么看</h4>
-<table><thead><tr><th>字段</th><th>含义</th><th>正常值</th></tr></thead><tbody>
-<tr><td><code>status</code></td><td>watcher 当前状态</td><td><code>ready</code></td></tr>
-<tr><td><code>sha</code></td><td>本次处理的 config.yaml SHA</td><td>与 <code>sha256sum config.yaml</code> 一致</td></tr>
-<tr><td><code>last_error</code></td><td>失败原因</td><td>不存在或为空</td></tr>
-</tbody></table>
-<pre><code># 只读检查，不修改任何配置
-docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
-  sh -c 'cat /app/state/config-sync-status.json'
-
-# 只读检查：两个目标的报告
-docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
-  sh -c 'find /app/out/targets -name sync-report.json -print'</code></pre>
-<p class="small">如果 <code>find</code> 没有输出：可能当前镜像仍是单目标版本、<code>settings.json</code> 未生成，或本次只同步了一个目标。这不等于 config.yaml 更新失败；先看 <code>status</code> 和日志。</p>
-<div class="ok"><b>当前两站版本：</b>chiangma <code>v0.2.28</code>，siffcity <code>v0.2.28</code>，版本一致；Sub2API 自动升级由 config-sync 每轮重新解析，不再固定 <code>sub2api_source_ref</code>。</div>
-
-<h3>9.9 为什么之前反复失效，以及长期稳定措施</h3>
-<div class="danger"><b>根因不是模型规则，而是发布链路有两个版本源：</b>手工推送的 v8.1.18 与 GitHub Actions 用旧 Dockerfile 自动构建并覆盖的 v8.1.17。</div>
-<table><thead><tr><th>问题</th><th>具体原因</th><th>已修复</th></tr></thead><tbody>
-<tr><td>latest 反复回到旧版本</td><td>清理后的仓库 <code>Dockerfile</code> 曾硬编码旧 commit；GitHub Actions 自动构建并覆盖手工镜像</td><td>Dockerfile 改为构建参数；CI 每次解析 GitHub 最新 HEAD，校验二进制 commit 后再推送</td></tr>
-<tr><td>config-sync 镜像长期不更新</td><td>原 CI 只构建 runtime，config-sync 靠手工推送</td><td>新增 <code>config-sync</code> CI job，随 master 自动构建并推送 latest</td></tr>
-<tr><td>上游 HEAD 前进后 runtime mismatch</td><td>CPA/CPAMP 的构建源码与 runtime 镜像必须匹配</td><td>config-sync 固定 <code>cpa_source_ref</code> / <code>cpamp_source_ref</code>；Sub2API 不固定，每轮读取目标版本并解析对应源码</td></tr>
-<tr><td>Watchtower 让 runtime/config-sync 不同步更新</td><td>两者版本耦合，Watchtower 可能只更新其中一个</td><td>compose 的 <code>WATCHTOWER_DISABLE_CONTAINERS</code> 排除 <code>deploy-official-cpa-runtime-1</code> 与 <code>deploy-cpa2sub2api-config-sync-1</code>；镜像更新由 CI + 显式 pull 控制</td></tr>
-<tr><td>config-sync 镜像缺少双名/双目标参数</td><td>镜像构建时没有检查脚本</td><td>config-sync Dockerfile 构建时 <code>grep</code> 校验 <code>--all-targets</code> 与 <code>--keep-forced-alias-plain</code></td></tr>
-</tbody></table>
-<div class="ok"><b>长期规则：</b>runtime 与 config-sync 必须作为一对升级；先等 CI 成功，再同时 pull + recreate；不要让 Watchtower 单独滚动其中一个。</div>
-
-<h4>本次稳定性提交</h4>
-<table><thead><tr><th>提交</th><th>内容</th></tr></thead><tbody>
-<tr><td><code>55208bc</code></td><td>清理仓库 Dockerfile 固定 v8.1.18，阻断 latest 回退</td></tr>
-<tr><td><code>db3d707</code></td><td>CI 增加 runtime 版本校验，并新增 config-sync 构建 job</td></tr>
-<tr><td><code>51c1acb</code></td><td>config-sync 固定审查过的上游 refs</td></tr>
-<tr><td><code>29e8faa</code></td><td>修复 config-sync CI 的 GHCR 大小写</td></tr>
-</tbody></table>
-
-<h4>正确升级顺序</h4>
-<pre><code>cd /opt/deploy
-
-# 1. 只在 CI 成功后执行
-docker compose pull official-cpa-runtime cpa2sub2api-config-sync
-
-# 2. 两个一起重建，避免版本错位
-docker compose --profile official-cpa up -d --force-recreate \
-  official-cpa-runtime cpa2sub2api-config-sync
-
-# 3. 验证
-docker compose --profile official-cpa exec -T official-cpa-runtime \
-  /CLIProxyAPI/CLIProxyAPI -h | head -1
-# 期望 v8.1.18 / 4b6f627...
-
-docker compose --profile official-cpa exec -T official-cpa-runtime \
-  python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8381/health', timeout=10)))"
-# 期望 status=ready</code></pre>
-<div class="warn"><b>只改 config.yaml 时</b>不要执行上面的 pull/重建；只替换配置，等 config-sync 自动同步即可。上面的升级顺序只用于镜像更新。</div>
-
-
-<h3>9.13 模型证据制与无证据停用（2026-12-10）</h3>
-<div class="danger"><b>不再用 custom_models.yaml 做全量兜底。</b> 没有实时探活、历史证据或网站清单的站点，写入 <code>cpa-disabled-placeholder</code> 并临时停用，不写任何真实模型。</div>
-<table><thead><tr><th>证据状态</th><th>生成行为</th></tr></thead><tbody>
-<tr><td>实时 <code>/v1/models</code> 成功</td><td>使用实时模型</td></tr>
-<tr><td>同站任意一把 Key 成功</td><td>站点证据传播给该段所有 Key，不再要求每把 Key 都探测</td></tr>
-<tr><td>实时失败，有历史成功缓存</td><td>使用历史证据，不回落全量</td></tr>
-<tr><td>全部没有</td><td><code>cpa-disabled-placeholder</code>，该段停用</td></tr>
-</tbody></table>
-<div class="ok"><b>已修复：</b>freegg 19 把 Key 只探 2 把时，其余 Key 曾回落全量，实际只有 <code>gpt-6.1-sol</code> 却写 8 个模型；现在同段所有 Key 只写 <code>gpt-6.1-sol</code>。</div>
-<div class="warn"><b>段名不是 URL：</b><code>/gemini</code>、<code>/codex</code>、<code>/claude</code> 只是文档段名简写。实际 base-url：gogo codex <code>https://gogo.aiqingxiang.xyz/v1</code>，gogo claude/gemini <code>https://gogo.aiqingxiang.xyz</code>，keyruo codex <code>https://keyruo.com/v1</code>，keyruo claude <code>https://keyruo.com</code>。</div>
-
-<h3>9.10 为什么 Dockerfile 不写死版本，但构建源码也不能写 latest</h3>
-<div class="note"><b>镜像 tag 保持 <code>latest</code>；Dockerfile 不再写死版本，而是由 CI 每次解析 GitHub 最新 HEAD 后传入精确 commit。</b> 构建源码仍不能直接使用 <code>latest</code>。</div>
-<table><thead><tr><th>位置</th><th>值</th><th>作用</th></tr></thead><tbody>
-<tr><td>compose 的 image</td><td><code>swhesong/cpa2sub2api:latest</code></td><td>告诉 VPS 拉哪个镜像标签；latest 是可变标签</td></tr>
-<tr><td>Dockerfile 的 <code>CPA_SOURCE_COMMIT</code></td><td>CI 解析的最新 HEAD，例如 <code>4b6f627...</code></td><td>告诉构建从哪个 git commit 编译 CLIProxyAPI</td></tr>
-<tr><td>Dockerfile 的 <code>CPA_SOURCE_VERSION</code></td><td>解析到的版本，例如 <code>v8.1.18</code></td><td>写进二进制，供 <code>-h</code> 和 runtime 契约校验</td></tr>
-</tbody></table>
-<p><code>latest</code> 不是 git commit，不能用于 <code>ADD codeload/.../latest</code> 和 <code>-X main.Commit=latest</code>：</p>
-<ul>
-<li>同一份 Dockerfile 每次构建可能得到不同源码，不可复现；</li>
-<li>二进制 <code>-h</code> 会显示 <code>latest</code>，runtime 契约要求 40 位 commit 或 <code>vX.Y.Z</code>，会直接 mismatch；</li>
-<li>CI 无法判断“构建成功的镜像到底对应哪次上游提交”。</li>
-</ul>
-<div class="ok"><b>当前做法：</b>CI 每次解析最新 HEAD 并传入精确 commit；镜像 tag 仍然发布 <code>latest</code>。这样既跟随上游，又能校验本次二进制到底来自哪个 commit。</div>
-<h4>以后上游升级时怎么做</h4>
-<pre><code># 1. 查上游最新 release / commit
-# 2. 同时更新：
-#    Dockerfile 的 CPA_SOURCE_VERSION / CPA_SOURCE_COMMIT
-#    CI 版本校验中的期望值
-#    config-sync entrypoint 的 cpa_source_ref 默认值
-# 3. 跑 CI：必须通过二进制 -h、release 生成、config-sync 构建
-# 4. CI 推送新的 latest；VPS 成对 pull runtime + config-sync
-</code></pre>
-<div class="warn"><b>不要为了“自动跟上上游”把源码 pin 改成 latest。</b> 这会重新引入不可复现和 commit mismatch。需要自动化时应增加“上游版本检查 / 更新 PR”任务，而不是让生产构建跟随可变分支。</div>
-
-<h3>9.11 网站模型清单与探活清单：强制取并集</h3>
-<div class="danger"><b>旧行为会导致误删：</b>网站公开页已有 <code>gpt-6.2-astra</code>，但某个 Key 的探活临时 401，旧逻辑会丢弃网页清单，最终配置只剩 <code>gpt-6.2-sol</code>。</div>
-<table><thead><tr><th>来源</th><th>旧行为</th><th>新行为</th></tr></thead><tbody>
-<tr><td>网站公开/登录清单</td><td>探活成功或清单时间较旧时被丢弃</td><td>始终作为增量证据并入</td></tr>
-<tr><td>Key 的 <code>/v1/models</code></td><td>失败时清空候选，网页清单也可能被丢</td><td>成功结果并入；失败不清空网页清单</td></tr>
-<tr><td><code>probe_only</code> 站点</td><td>直接 <code>inventory = None</code></td><td>仍保留网页清单，与探活取并集</td></tr>
-<tr><td>最终选型</td><td>只按探活结果裁剪</td><td>先并集，再按系列两代规则筛旧代</td></tr>
-</tbody></table>
-<p>实现位置：<code>cpa_account_injector.py</code> 的 <code>models_for()</code>。</p>
-<ul>
-<li><code>matches_site_scope()</code> 不再因 <code>scoped_success</code> 或 <code>fresh_website</code> 拒绝网页清单；</li>
-<li><code>typed_listing</code>、<code>public_listing</code>、<code>browser_model_lists</code>、<code>generation_website_listing</code> 全部并入 <code>inventory</code>；</li>
-<li>探活失败时，<code>combined = admitted(inventory) + admitted(reach)</code>；</li>
-<li>只有并集为空才回退到声明/目录。</li>
-</ul>
-<div class="ok"><b>结果：</b>agentrouter 即使某把 Key 临时 401，只要网站清单仍有 <code>gpt-6.2-astra</code>，配置就会保留它；探活成功时也不会把网站清单裁掉。</div>
-<div class="warn"><b>注意：</b>并集是“候选证据”的并集；最终仍受协议族、系列两代、Claude 全局下限等规则过滤。不会因为取并集而无条件保留所有旧模型。</div>
-<p>cpa2sub2api 不需要再检测模型：它只消费并集后的 <code>config.yaml</code>，把模型写入 Sub2API <code>model_mapping</code>。因此必须先把 cpa-injector 的并集结果生成并上传。</p>
-
-<h3>9.12 Sub2API 自动升级模式：不再要求人工确认</h3>
-<div class="ok"><b>已改为：Sub2API 自动跟随版本，不再固定 <code>sub2api_source_ref</code>，也不再要求人工核对字段。</b> 每次同步前读取目标 <code>/admin/system/version</code>，再按该版本源码生成 release。</div>
-<table><thead><tr><th>组件</th><th>更新方式</th><th>锁定策略</th></tr></thead><tbody>
-<tr><td>Sub2API</td><td>Watchtower / latest 自动升级，可一天多次</td><td>不固定源码 ref；每轮按目标版本解析</td></tr>
-<tr><td>CLIProxyAPI runtime</td><td>由 CI 发布 latest</td><td>CPA 源码与 runtime 成对固定</td></tr>
-<tr><td>config-sync</td><td>由 CI 发布 latest</td><td>只固定 CPA/CPAMP ref，不固定 Sub2API ref</td></tr>
-<tr><td>config.yaml 模型</td><td>cpa-injector 更新后自动同步</td><td>不需要人工确认</td></tr>
-</tbody></table>
-<h4>目标版本变化时会发生什么</h4>
-<pre><code>config-sync 读取 chiangma + siffcity 的 /admin/system/version
-→ 两站版本一致：解析该版本源码，生成 release，自动同步
-→ 两站版本暂时不一致：本轮保留旧账号，退避后重试
-→ 新版本源码不兼容：本轮不同步，旧账号继续服务，不要求你确认</code></pre>
-<div class="warn"><b>自动模式的边界：</b>转换器会写它认识的字段；Sub2API 新版本新增、且转换器尚未映射的字段不会被凭空写入。但已有账号的未知字段会保留，不会因为自动升级被清空。</div>
-<h4>为什么不再要求你确认</h4>
-<ul>
-<li>Sub2API 一天多次发版，人工确认不可持续；</li>
-<li>字段差异应由程序判断，而不是让非开发人员看源码；</li>
-<li>失败时保留旧 release/旧账号，下一轮自动重试；</li>
-<li>不会因为新版本出现就阻塞现有模型服务。</li>
-</ul>
-<p>相关代码：<code>preflight_target_versions()</code>、<code>verify_contract()</code>、config-sync 的 settings 生成逻辑。Sub2API 的 <code>sub2api_source_ref</code> 已从 config-sync 固定项中移除。</p>
-</section>
-
-<section class="card" id="model-matrix"><h2>10. 模型处理全矩阵</h2>
-<div class="danger"><b>最终决策（2026-12-10）：</b>A 网站清单、A′ LinuxDo 运营清单、B 在线检测、H 历史证据、M 人工证据文件，仍按并集处理；<b>探活失败只降低该站优先级，不删除模型；同站任意 Key 成功仍全段共用；无证据时用 cpa-disabled-placeholder，M 文件补充后自动恢复正常；404 只做 Key-模型 TTL，不删除上游或 Key；flash 每站/每类型只保留最高等级的 flash；不按文本/非文本排除。</b></div>
-<p class="small">本矩阵按 <b>网站登录清单 A</b>、<b>LinuxDo 运营清单 A′</b>、<b>在线 /v1/models B</b>、<b>历史证据 H</b> 四类证据，覆盖 accounts.txt 中 85 个账号、10 个上游、4 种配置段。目标只有一个：<b>只显示真实可用且符合两代/低档规则的模型</b>。</p>
-<div class="legend"><span class="pill blue">A 网站清单</span><span class="pill purple">A′ LinuxDo</span><span class="pill green">B 在线检测</span><span class="pill amber">H 历史证据</span><span class="pill red">停用/占位</span></div>
-
-<h3>10.1 两清单五状态：遇到什么情况怎么处理</h3>
-<div class="matrix-wrap"><table class="matrix"><colgroup><col style="width:15%"><col style="width:13%"><col style="width:13%"><col style="width:13%"><col style="width:24%"><col style="width:22%"></colgroup>
-<thead><tr><th>情况</th><th>A 网站清单</th><th>B 在线检测</th><th>H 历史</th><th>处理动作</th><th>最终显示</th></tr></thead><tbody>
-<tr><td><b>1 双成功</b></td><td class="ok">有模型</td><td class="ok">200 有模型</td><td class="muted2">可选</td><td>A ∪ B 并集 → 类型过滤 → 系列两代 → 低档排除</td><td>并集过滤后的模型</td></tr>
-<tr><td><b>2 清单冲突</b></td><td class="ok">有 A</td><td class="ok">有 B，模型不同</td><td class="muted2">可选</td><td>不互相删除，A ∪ B；同一系列再取两代</td><td>A、B 都进入候选</td></tr>
-<tr><td><b>3 A 有 B 失败</b></td><td class="ok">有模型</td><td class="bad">401/403/429/超时</td><td class="muted2">可选</td><td>保留 A；B 只记临时失败；不得回落全量</td><td>用 A</td></tr>
-<tr><td><b>4 A 有 B 空</b></td><td class="ok">有模型</td><td class="warn">200 但无该类型</td><td class="muted2">可选</td><td>B 不覆盖 A；保留 A 的该类型</td><td>用 A</td></tr>
-<tr><td><b>5 A 无 B 有</b></td><td class="muted2">无/Sub2API 不展示</td><td class="ok">200 有模型</td><td class="muted2">可选</td><td>用 B；再按类型/系列/低档过滤</td><td>用 B</td></tr>
-<tr><td><b>6 A、B 都无</b></td><td class="bad">空/无</td><td class="bad">失败或空</td><td class="warn">无</td><td>不写全量；<code>cpa-disabled-placeholder</code>，weight 0，excluded-models ["*"]</td><td>停用，不显示真实模型</td></tr>
-<tr><td><b>7 临时停站</b></td><td class="bad">可能无</td><td class="bad">不发起探活</td><td class="ok">有此前证据</td><td>用 H；section 临时停用；站恢复后重核</td><td>历史模型，状态停用</td></tr>
-<tr><td><b>8 临时停站且无历史</b></td><td class="bad">无</td><td class="bad">不探活</td><td class="bad">无</td><td>placeholder + 停用；不回落全量</td><td><code>cpa-disabled-placeholder</code></td></tr>
-<tr><td><b>9 404 模型不存在</b></td><td class="muted2">可能仍有</td><td class="bad">404 model_not_found</td><td class="ok">已有</td><td>只删该 Key-该模型；不删整站、不删整个账号</td><td>该 Key 不显示该模型</td></tr>
-<tr><td><b>10 权限组不同</b></td><td class="muted2">站点级 A</td><td class="warn">按 Key 分组</td><td class="muted2">分组</td><td>不跨组并集；组内无证据该组 placeholder</td><td>各组分别显示</td></tr>
-</tbody></table></div>
-
-<h3>10.2 特殊情况：LinuxDo / Sub2API / 截图 / 停站</h3>
-<div class="split">
-<div class="mini-card purple"><h4>A′ LinuxDo 运营清单</h4><p><b>runanytime.hxi.me 与 facai</b> 可使用人工辅助截图；不再硬编码主机名，由 <code>allow_operator_listing: true</code>、<code>login_method: linuxdo</code> 与 <code>OPERATOR_LISTING_DIR</code> 控制。登录成功时 A′ 与 B 并集；登录失败保留上次 A′；仍按类型、两代、低档过滤。</p></div>
-<div class="mini-card blue"><h4>Sub2API 站不展示网站清单</h4><p><b>ai.chatflowsai / api.xingchiapi / api666 / apikey.casa / gogo / k40 / openminds / sub.omniai</b> 的网站页没有模型表。A 缺失 ≠ 没有模型：优先 B，再 H。</p></div>
-<div class="mini-card red"><h4>临时停站：api666</h4><p>SSL 不可达，不发起新探活；按此前 docx 证据 H：<code>gpt-6.2-sol / gpt-6-astra / gpt-5.3-codex-spark / codex-auto-review</code>，经两代/低档过滤后临时停用；不写 16 个全量模型。</p></div>
-<div class="mini-card amber"><h4>截图清单（非 LinuxDo）</h4><p>如 api.facai 的截图清单只作对照，不进入 A；用 B/H。runanytime 与 facai 的 LinuxDo 运营截图可作为 A′ 来源，其他站截图仍只作对照。</p></div>
-<div class="mini-card green"><h4>401/403/429/503</h4><p>401 鉴权、403 Cloudflare 1010、429 限流、503 no accounts 都是临时失败；保留 A/H，不删模型。只有 404 model_not_found 是模型级负证据。</p></div>
-<div class="mini-card blue"><h4>站点级证据传播</h4><p>同 host + section 任意一把 Key 成功，该段所有 Key 共用这份证据。freegg 19 把 Key 只探 2 把，其余 17 把不再回落 8 个模型。</p></div>
-</div>
-
-<h3>10.3 accounts.txt 实例上游总表</h3>
-<div class="matrix-wrap"><table class="matrix"><colgroup><col style="width:19%"><col style="width:8%"><col style="width:14%"><col style="width:18%"><col style="width:20%"><col style="width:21%"></colgroup>
-<thead><tr><th>上游 / 段</th><th>账号</th><th>A / A′</th><th>B 实测</th><th>处理</th><th>最终显示</th></tr></thead><tbody>
-<tr><td class="host">freegg.app<br>codex</td><td>19</td><td class="muted2">无</td><td class="ok">1：gpt-6.1-sol</td><td>站点级证据传播</td><td class="ok">全部 19 个只写 gpt-6.1-sol</td></tr>
-<tr><td class="host">ai.chatflowsai.com<br>codex / claude</td><td>7+7</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 2；claude 当前无效</td><td>codex 用 B；claude 用 H，否则 placeholder</td><td class="warn">codex：gpt-6-astra / gpt-6.1-sol；claude：待恢复</td></tr>
-<tr><td class="host">api.xingchiapi.com<br>codex / claude</td><td>5+5</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 1；503 鉴权过载</td><td>用 H/B；不回落全量</td><td class="warn">gpt-6-astra；claude 用历史</td></tr>
-<tr><td class="host">api666.zzzcoding.org<br>codex</td><td>5</td><td class="red">停站</td><td class="red">不探活（SSL）</td><td>H 此前 4 个；两代/低档过滤；临时停用</td><td class="red">不显示 16 个全量；恢复后重核</td></tr>
-<tr><td class="host">apikey.casa<br>codex / claude / gemini</td><td>1+1+1</td><td class="muted2">无（Sub2API）</td><td class="ok">带 Codex 头可 200</td><td>B；保留 user-agent/originator/version/accept</td><td class="ok">真实支持模型；astra 可调用</td></tr>
-<tr><td class="host">gogo.aiqingxiang.xyz<br>codex / claude / gemini</td><td>5+5+5</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 2；claude 9/10；gemini 目录 11 但 /v1beta 503</td><td>codex/claude 用 B；gemini 标不可用</td><td class="warn">不写全量 8/11；gemini 等账号恢复</td></tr>
-<tr><td class="host">k40.shengqainbang.cn<br>codex / claude</td><td>3+6</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 4；claude 6；429/403</td><td>用 H/B；限流不删模型</td><td class="warn">两代过滤后的真实模型</td></tr>
-<tr><td class="host">keyruo.com<br>codex / claude</td><td>1+1</td><td class="muted2">无</td><td class="ok/warn">codex 1；claude 429</td><td>codex 用 B；claude placeholder/等恢复</td><td class="warn">codex：gpt-6.1-sol；claude：不写全量</td></tr>
-<tr><td class="host">openminds.one<br>codex</td><td>5</td><td class="muted2">无（Sub2API）</td><td class="ok">2</td><td>B；两代过滤</td><td class="ok">gpt-6-astra / gpt-6.1-sol</td></tr>
-<tr><td class="host">sub.omniai.cc<br>codex</td><td>3</td><td class="muted2">无（Sub2API）</td><td class="ok">2</td><td>B；两代过滤</td><td class="ok">gpt-6-astra / gpt-6.1-sol</td></tr>
-<tr><td class="host">runanytime.hxi.me<br>LinuxDo 特例</td><td>—</td><td class="purple">A′ 运营清单</td><td class="ok">B 可用</td><td>A′ ∪ B；仅此站允许 LinuxDo 运营清单</td><td class="ok">运营清单经两代/低档过滤</td></tr>
-</tbody></table></div>
-
-<h3>10.4 按上游类型的最终保留规则</h3>
-<div class="matrix-wrap"><table class="matrix"><colgroup><col style="width:16%"><col style="width:26%"><col style="width:30%"><col style="width:28%"></colgroup>
-<thead><tr><th>类型</th><th>系列/家族</th><th>保留</th><th>排除/例外</th></tr></thead><tbody>
-<tr><td><b>Codex</b><br>codex-api-key<br>openai-compatibility</td><td>astra / sol / terra / luna / vega / 新后缀</td><td>每系列最新两代；同代变体全保留；generic 与最新系列同主代；-agt/-any 真名+别名</td><td>mini/fast/nano/lite/low；flash 每站/每类型只保留最高等级；不按文本/非文本排除</td></tr>
-<tr><td><b>Claude</b><br>claude-api-key</td><td>opus / sonnet / haiku / mythos / fable</td><td>每家族最新两代；同代变体保留</td><td>全局旧代下限；haiku 不是低档；low 等低档词排除</td></tr>
-<tr><td><b>Gemini</b><br>gemini-api-key</td><td>argon / carbon / hydrogen / neon / pro</td><td>每系列最新两代；同代变体保留</td><td>flash 每站/每类型只保留最高等级；lite 仍按低档排除；不按文本/非文本排除</td></tr>
-<tr><td><b>OpenAI 兼容</b><br>openai-compatibility</td><td>按模型家族拆：OpenAI / Claude / Gemini</td><td>一站一条目，多 Key 在 api-key-entries；按各自家族两代</td><td>站点类型白名单；low 低档词排除；不写全量</td></tr>
-</tbody></table></div>
-
-<h3>10.5 四个演算实例</h3>
-<div class="split">
-<div class="mini-card blue"><h4>Codex：A、B 冲突</h4><div class="example">A = gpt-6.2-astra, gpt-6.1-sol
+<section class="card" id="s6"><h2>6. 演算实例</h2><div class="grid">
+<div class="mini bluebox"><h4>Codex：A/B 冲突</h4><pre>A = gpt-6.2-astra, gpt-6.1-sol
 B = gpt-6.2-astra, gpt-6-astra
-
-并集 = gpt-6.2-astra, gpt-6.1-sol, gpt-6-astra
-astra 取 6.2/6；sol 取 6.1
-最终 = gpt-6.2-astra, gpt-6-astra, gpt-6.1-sol
-（B 失败时只降低站点优先级，不删除）</div></div>
-<div class="mini-card green"><h4>Claude：按家族两代</h4><div class="example">A = opus5.5, opus5, opus4.5,
-    sonnet5.5, haiku5.5
-B = sonnet5.5, sonnet5, haiku5.5, haiku4.5
-
-最终:
-opus    5.5, 5
-sonnet  5.5, 5
-haiku   5.5, 4.5
-opus4.5 删除（第三段）</div></div>
-<div class="mini-card amber"><h4>Gemini：flash 低档排除</h4><div class="example">A = argon4, carbon4,
-    pro3.1, pro3, flash3
-B = argon4, carbon4, pro3.1
-
-最终:
-argon4, carbon4
+并集 → astra 6.2/6, sol 6.1
+结果 = gpt-6.2-astra, gpt-6-astra, gpt-6.1-sol</pre></div>
+<div class="mini greenbox"><h4>Claude：家族两代</h4><pre>opus 5.5, 5
+sonnet 5.5, 5
+haiku 5.5, 4.5
+opus 4.5 删除（第三段）</pre></div>
+<div class="mini amberbox"><h4>Gemini：flash 最高一个</h4><pre>argon4, carbon4
 pro3.1, pro3
-flash3 仅保留最高等级的 flash（本组仅一个）
-不因 image/embedding 排除</div></div>
-<div class="mini-card red"><h4>临时停站：api666</h4><div class="example">状态 = 停站，B 不探活
-H = gpt-6.2-sol, gpt-6-astra,
-    gpt-5.3-codex-spark, codex-auto-review
+flash3.1（只留最高）
+flash3.0 删除
+不因 image/embedding 删除</pre></div>
+<div class="mini redbox"><h4>api666 临时停站</h4><pre>B 不探活
+H = 4 个此前模型
+两代/低档过滤
+section 临时停用
+不写 16 个全量</pre></div>
+</div></section>
+<section class="card" id="s7"><h2>7. LinuxDo 人工辅助</h2><div class="grid">
+<div class="mini purplebox"><h4>配置</h4><pre>allow_operator_listing: true
+login_method: linuxdo
 
-过滤 = 两代 + 低档词
-结果 = section 临时停用
-不写 16 个全量模型
-恢复后重新探活</div></div>
-</div>
+OPERATOR_LISTING_DIR=...
+OPERATOR_LISTING_SITES=
+  runanytime.hxi.me,
+  api.facai.cloudns.org</pre></div>
+<div class="mini purplebox"><h4>目录</h4><pre>operator-listings/
+  runanytime.hxi.me/
+    codex-api-key/screenshot.png
+  api.facai.cloudns.org/
+    claude-api-key/screenshot.png</pre></div>
+</div><p>截图作为 A′，仍按类型/两代/低档/flash 过滤；非允许站截图只作对照。</p></section>
+<section class="card" id="s8"><h2>8. 清理、恢复、TTL</h2><div class="grid">
+<div class="mini greenbox"><h4>直接证据清理</h4><pre>cleanup_on_direct_evidence: true
+restore_on_new_evidence: true
 
-<h3>10.6 最终显示链路</h3>
-<div class="flow"><span class="step">A / A′ / B / H</span><span class="arrow">→</span><span class="step">并集</span><span class="arrow">→</span><span class="step">类型过滤</span><span class="arrow">→</span><span class="step">系列两代</span><span class="arrow">→</span><span class="step">低档排除</span><span class="arrow">→</span><span class="step">404 负证据</span><span class="arrow">→</span><span class="step">权限组隔离</span><span class="arrow">→</span><span class="step">config.yaml models</span><span class="arrow">→</span><span class="step">Sub2API model_mapping</span><span class="arrow">→</span><span class="step">前端显示</span></div>
-<div class="danger"><b>禁止：</b>没有证据时写全量目录；用 custom_models 做全量兜底；因为 403/429 删网站模型；因为 404 删整个账号；把 /gemini、/codex、/claude 当成 URL 后缀。</div>
-<div class="note"><b>站名说明：</b>gogo.aiqingxiang.xyz、keyruo.com 是主机；<code>/gemini</code>、<code>/codex</code>、<code>/claude</code> 只是本文段名简写。实际 base-url 见配置：gogo codex <code>https://gogo.aiqingxiang.xyz/v1</code>，gogo claude/gemini <code>https://gogo.aiqingxiang.xyz</code>，keyruo codex <code>https://keyruo.com/v1</code>，keyruo claude <code>https://keyruo.com</code>。</div>
+A/A′/B 出现
+→ 清理旧模型
+→ 恢复原停用类型
+→ 不删除上游/Key</pre></div>
+<div class="mini amberbox"><h4>404 TTL</h4><pre>404 model_not_found
+→ 该 Key-模型 24h TTL
+→ 到期重试
+→ 不删上游/Key</pre></div>
+<div class="mini redbox"><h4>无证据</h4><pre>无 A/A′/B/H/M
+→ cpa-disabled-placeholder
+→ weight 0
+→ excluded-models ["*"]
+M 文件补充后恢复</pre></div>
+<div class="mini bluebox"><h4>人工证据文件</h4><pre>model_evidence.json
+{
+ "evidence":[{
+  "host":"...",
+  "section":"codex-api-key",
+  "models":["..."],
+  "source":"manual"
+ }]
+}</pre></div>
+</div></section>
+<section class="card" id="s9"><h2>9. 最终链路与验收</h2><div class="flow"><span class="step">A/A′/B/H/M</span><span class="arrow">→</span><span class="step">并集</span><span class="arrow">→</span><span class="step">类型过滤</span><span class="arrow">→</span><span class="step">系列两代</span><span class="arrow">→</span><span class="step">低档/flash</span><span class="arrow">→</span><span class="step">404 TTL</span><span class="arrow">→</span><span class="step">config models</span><span class="arrow">→</span><span class="step">Sub2API mapping</span><span class="arrow">→</span><span class="step">前端</span></div>
+<div class="danger"><b>禁止：</b>无证据写全量；custom_models 全量兜底；401/403/429/503 删模型；404 删上游/Key；把段名当 URL；同站清单跨类型使用。</div>
+<div class="ok"><b>验收：</b>freegg 只 gpt-6.1-sol；api666 不出现 16 个；gogo gemini 不写全量 11 个；keyruo claude 不用全量；apikey 带 Codex 头可 200。</div>
+<p class="small">生成后仍需人工检查，不能因为没有报错就直接上传 VPS。</p>
 </section>
-</main></div></div>
-<script>
-document.querySelectorAll('pre').forEach(function(pre){var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='复制';b.onclick=function(){var t=pre.innerText.replace(/^复制\s*/,'');navigator.clipboard.writeText(t).then(function(){b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1200)}).catch(function(){b.textContent='复制失败'})};pre.appendChild(b)})
-</script>
-</body></html>
+</main></div></div></body></html>
