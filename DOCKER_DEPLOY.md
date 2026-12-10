@@ -2,10 +2,31 @@
 
 > 本节是当前状态，优先于下面的历史记录。历史内容保留用于追溯，不再是日常操作步骤。
 
-![runtime](https://img.shields.io/badge/CLIProxyAPI-v8.1.18-175cd3)
+![runtime](https://img.shields.io/badge/CLIProxyAPI-latest-175cd3)
 ![sync](https://img.shields.io/badge/config--sync-auto-067647)
 ![targets](https://img.shields.io/badge/Sub2API-chiangma%20%2B%20siffcity-93370d)
 ![mode](https://img.shields.io/badge/manual%20approval-not%20required-b42318)
+
+## 2026-12-10 复盘：为什么前几轮没有抓住根因
+
+| 表象 | 真实原因 | 之前的错误做法 | 现在的做法 |
+|---|---|---|---|
+| `apikey.casa` 返回 403/HTML | 探活和账号请求没带 Codex `user-agent/originator`，Cloudflare 返回 1010 | 只看 `/v1/models`，没带真实请求头；把 403 当成模型不存在 | 探活复用配置请求头；runtime 保留身份头并合并 scope |
+| 模型列表有 astra 但调用失败 | 网站清单是站点级，不代表每把 Key 都能推理 | 把网站清单直接当成账号能力 | 网站并集 + 真实推理失败证据分开处理 |
+| 新系列被裁掉 | `product_line()` 只认 astra/sol/terra/luna | 新系列被当成 generic | 任意非通用后缀自动成为独立系列 |
+| 上游 HEAD 前进后 mismatch | 只固定旧 commit，没有统一版本源 | 分别修 Dockerfile、手工 latest、本地 exe | CI 统一解析 HEAD，构建时校验 commit |
+| CPA-Manager-Plus 契约漂移 | 使用了 `cpamp-hq/cpamp` 旧别名 | 旧别名重定向掩盖仓库变更 | 统一为 `seakee/CPA-Manager-Plus` |
+| 同步失败被误判为配置错误 | `sync_failed` 同时覆盖 runtime/Sub2API | 先重启、先改配置 | 先看 runtime health，再看账户请求头和上游响应 |
+
+**根本教训：**
+
+```text
+模型名字出现在 /v1/models ≠ 该账号能推理
+探活 403 ≠ 模型不存在
+网站清单 ≠ 每把 Key 的能力
+构建成功 ≠ 镜像里的 commit 正确
+配置同步成功 ≠ 上游一定可用
+```
 
 ## 30 秒判断
 
