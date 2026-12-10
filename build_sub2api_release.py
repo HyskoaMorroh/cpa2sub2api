@@ -1057,7 +1057,7 @@ def _header_overrides(headers, platform: str, contract: dict, report: dict | Non
     kept = {}
     for index, (name, value) in enumerate(headers.items(), start=1):
         lower, text = str(name).strip().lower(), str(value).strip()
-        # Codex upstreams such as apikey.casa/gogo use Cloudflare and require
+        # Some Codex upstreams use Cloudflare and require
         # the Codex identity headers. These are not credential-bearing and
         # Sub2API explicitly permits overriding them.
         codex_identity = platform == "openai" and lower in {
