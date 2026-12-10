@@ -37,10 +37,8 @@ HOP_HEADERS = frozenset({"connection", "keep-alive", "proxy-authenticate", "prox
                          "te", "trailer", "transfer-encoding", "upgrade"})
 
 _IMAGE_LIMIT_RE = re.compile(
-    r"\b(?:larger than|exceeds|maximum|limit(?:ed)?|max)\b"
-    r"[^0-9]{0,80}(\d+)\s*bytes?\b", re.I)
-_IMAGE_LIMIT_SUBJECT_RE = re.compile(r"\b(?:images?|image_url|input_image)\b|图片|图像", re.I)
-_IMAGE_LIMIT_PER_IMAGE_RE = re.compile(r"\s*(?:per|/|for\s+(?:each|an?))\s*image\b", re.I)
+    r"(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?\s+to|max(?:imum)?)"
+    r"[^0-9]{0,80}(\d{4,})\s*bytes?", re.I)
 
 
 def _image_limit_from_error(body: bytes) -> int | None:
@@ -52,14 +50,11 @@ def _image_limit_from_error(body: bytes) -> int | None:
     match = _IMAGE_LIMIT_RE.search(text)
     if not match:
         return None
-    description = text[max(0, match.start() - 80):match.end()]
-    if not (_IMAGE_LIMIT_SUBJECT_RE.search(description) or _IMAGE_LIMIT_PER_IMAGE_RE.match(text, match.end())):
-        return None
     try:
         limit = int(match.group(1))
     except ValueError:
         return None
-    return limit if limit > 0 else None
+    return limit if limit >= 1024 else None
 
 AUTH_HEADERS = frozenset({"authorization", "x-api-key", "x-goog-api-key"})
 
@@ -234,10 +229,7 @@ def build_plan(document, entries, seconds, contract, report, concurrency, keep_p
     projected = []
     for entry in entries:
         item = copy.deepcopy(entry)
-        # Keep the Codex identity headers so the upstream's Cloudflare check
-        # sees the same client as the source.  Credential/connection headers
-        # are still stripped; build_sub2api_release only allows the reviewed
-        # identity set.
+        # Keep Codex identity headers for Cloudflare-protected upstreams.
         item["headers"] = {
             name: value for name, value in (item.get("headers") or {}).items()
             if str(name).strip().lower() in {"user-agent", "originator", "version", "accept"}
@@ -268,25 +260,18 @@ def build_plan(document, entries, seconds, contract, report, concurrency, keep_p
                            if key not in {"api_key", "headers", "v8_fields"}} for entry in sources]
         routes[route_id] = {"identity": identity, "token": token, "models": list(mapping), "model_mapping": mapping.copy(),
                             "disabled": account["extra"]["cpa2sub2api_desired_status"] == "inactive"}
-        model_not_found_rules = []
         if not routes[route_id]["disabled"]:
             snapshots = [_header_snapshot(entry["headers"]) for entry in sources]
             if not snapshots or any(snapshot != snapshots[0] for snapshot in snapshots):
                 raise RoutePinError("source_route_headers_ambiguous")
             routes[route_id]["pin"] = snapshots[0]
-            model_not_found_rules = [rule for rule in account["credentials"].get("temp_unschedulable_rules", ())
-                                     if rule["error_code"] == 404 and rule["scope"] == "model"]
-        # Preserve upstream-required headers (Codex user-agent/originator/etc.)
-        # and only add the route scope header.  Replacing the whole map made
-        # Cloudflare-protected upstreams return HTML 403/1010.
         route_headers = dict(account["credentials"].get("header_overrides") or {})
         route_headers[SCOPE_HEADER] = scope_template
         account["credentials"].update({"base_url": binding["base_url"] + "/r/" + route_id,
                                        "api_key": token,
                                        "header_override_enabled": True,
                                        "header_overrides": route_headers,
-                                       "temp_unschedulable_enabled": bool(model_not_found_rules),
-                                       "temp_unschedulable_rules": model_not_found_rules,
+                                       "temp_unschedulable_enabled": False, "temp_unschedulable_rules": [],
                                        "custom_error_codes_enabled": False, "custom_error_codes": []})
         account["extra"]["cpa2sub2api_official_runtime"] = {
             "format": 1, "source_sha256": source_sha, "route_id": route_id,
@@ -444,17 +429,6 @@ def _headers(headers, *, request=False, preserve_auth=False, preserve_scope=Fals
         if not preserve_scope:
             blocked.add(SCOPE_HEADER)
     return [(key, value) for key, value in headers.items() if key.lower() not in blocked]
-
-
-async def _stream_response(request, upstream):
-    from aiohttp import web
-
-    response = web.StreamResponse(status=upstream.status, headers=_headers(upstream.headers))
-    await response.prepare(request)
-    async for chunk in upstream.content.iter_any():
-        await response.write(chunk)
-    await response.write_eof()
-    return response
 
 
 def _path(path):
@@ -870,20 +844,14 @@ class OfficialRuntime:
             if route is not None:
                 snapshot = route["pin"]
                 headers = [(name, value) for name, value in headers if name.lower() not in snapshot["header_names"]]
+                headers.append((PIN_HEADER, _pin_header(
+                    self.consumer_pin, bundle, route_id, self.consumer_routes[route_id],
+                    route["identity"][2], snapshot["headers_sha256"], request.method, target.raw_path_qs)))
             elif keys and not original_auth:
                 headers.append(("Authorization", "Bearer " + keys[0]))
-
-            def attempt_headers():
-                if route is None:
-                    return headers
-                # The consumer accepts each signed nonce only once, including on image retries.
-                binding = _pin_header(self.consumer_pin, bundle, route_id, self.consumer_routes[route_id],
-                                      route["identity"][2], route["pin"]["headers_sha256"], request.method, target.raw_path_qs)
-                return [*headers, (PIN_HEADER, binding)]
-
             if websocket:
                 try:
-                    return await self._websocket(request, target, attempt_headers(), route)
+                    return await self._websocket(request, target, headers, route)
                 except WSServerHandshakeError as exc:
                     if route is not None and exc.status in {401, 403}:
                         return web.Response(status=exc.status)
@@ -901,11 +869,10 @@ class OfficialRuntime:
             if scope_key is not None:
                 self.pending[scope_key] = asyncio.Event()
             try:
-                async with self.client.request(request.method, target, data=body, headers=attempt_headers(),
-                                               allow_redirects=False) as response:
+                async with self.client.request(request.method, target, data=body, headers=headers, allow_redirects=False) as response:
+                    response_headers = _headers(response.headers)
                     if response.status >= 400:
                         status = response.status
-                        response_headers = _headers(response.headers)
                         response_body = await response.read()
                         if response.status in (400, 413) and image_normalize is not None and body:
                             limit = _image_limit_from_error(response_body)
@@ -913,20 +880,23 @@ class OfficialRuntime:
                             if limit:
                                 try:
                                     value = json.loads(body)
-                                    value, changed = image_normalize.normalize(value, limit)
+                                    value, changed = image_normalize.normalize(value, max(1024, limit - 4096))
                                     if changed:
                                         retry_body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                                         print(f"[runtime] upstream image limit {limit} bytes; "
                                               f"downscaled {changed} inline image(s) and retrying", file=sys.stderr)
-                                except (ValueError, TypeError, OSError):
+                                except (ValueError, TypeError, UnicodeError):
                                     retry_body = None
                             if retry_body is not None:
                                 async with self.client.request(request.method, target, data=retry_body,
-                                                               headers=attempt_headers(), allow_redirects=False) as retried:
+                                                               headers=headers, allow_redirects=False) as retried:
+                                    retry_headers = _headers(retried.headers)
+                                    retry_body_response = await retried.read()
                                     if retried.status < 400:
-                                        return await _stream_response(request, retried)
-                                    response_body = await retried.read()
-                                    response_headers = _headers(retried.headers)
+                                        return web.Response(status=retried.status, headers=retry_headers,
+                                                            body=retry_body_response)
+                                    response_body = retry_body_response
+                                    response_headers = retry_headers
                                     status = retried.status
                         # A client-side 400/413 (for example an oversized image)
                         # belongs to this attempt only.  Never cache it for the
@@ -935,7 +905,12 @@ class OfficialRuntime:
                         if scope_key is not None and status in {429, 500, 502, 503, 504, 524}:
                             self.errors[scope_key] = (time.monotonic() + 3600, status, response_headers, response_body)
                         return web.Response(status=status, headers=response_headers, body=response_body)
-                    return await _stream_response(request, response)
+                    result = web.StreamResponse(status=response.status, headers=response_headers)
+                    await result.prepare(request)
+                    async for chunk in response.content.iter_any():
+                        await result.write(chunk)
+                    await result.write_eof()
+                    return result
             finally:
                 event = self.pending.pop(scope_key, None)
                 if event is not None:
