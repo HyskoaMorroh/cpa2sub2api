@@ -22,6 +22,22 @@ pre{position:relative;background:var(--code);color:var(--codeink);border-radius:
 .pill{display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:600}.pill.red{background:var(--red2);color:var(--red)}.pill.green{background:var(--green2);color:var(--green)}.pill.amber{background:var(--amber2);color:var(--amber)}
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 @media print{.toc,.copy{display:none}.layout{display:block}.card{break-inside:avoid;box-shadow:none}.hero{background:#fff;color:#000;border:1px solid #ccc}}
+
+/* model matrix additions */
+.matrix{width:100%;border-collapse:separate;border-spacing:0;margin:14px 0 20px;font-size:12.5px;table-layout:fixed}
+.matrix th{background:#eef4ff;color:#123b6d;text-align:left;padding:9px 8px;border-bottom:2px solid #c7d7f5;font-weight:700}
+.matrix td{padding:9px 8px;border-bottom:1px solid #e5ebf5;vertical-align:top;overflow-wrap:anywhere}
+.matrix tr:nth-child(even) td{background:#fbfcff}
+.matrix .host{font-weight:700;color:#0e2a5a}
+.matrix .ok{color:#067647;font-weight:700}.matrix .warn{color:#93370d;font-weight:700}.matrix .bad{color:#b42318;font-weight:700}.matrix .muted2{color:#60708f}
+.legend{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 16px}.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;border:1px solid transparent}
+.pill.blue{background:#eaf1ff;color:#175cd3;border-color:#c7d7f5}.pill.green{background:#e9f9f0;color:#067647;border-color:#b7ebc9}.pill.amber{background:#fff6e8;color:#93370d;border-color:#f5d6a8}.pill.red{background:#fff0ee;color:#b42318;border-color:#f5c2bd}.pill.purple{background:#f4ecff;color:#6941c6;border-color:#dcccf7}
+.matrix-wrap{overflow:auto;border:1px solid #dfe6f2;border-radius:12px;background:#fff}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:900px){.split{grid-template-columns:1fr}}
+.mini-card{border:1px solid #dfe6f2;border-radius:12px;padding:14px 16px;background:#fff}.mini-card h4{margin:0 0 6px;font-size:15px}
+.mini-card.green{border-left:5px solid #067647;background:#f7fdf9}.mini-card.amber{border-left:5px solid #b54708;background:#fffaf2}.mini-card.red{border-left:5px solid #b42318;background:#fff8f7}.mini-card.blue{border-left:5px solid #175cd3;background:#f7faff}.mini-card.purple{border-left:5px solid #6941c6;background:#fbf8ff}
+.flow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}.step{background:#f1f5fb;border:1px solid #d7e2f3;border-radius:8px;padding:6px 9px;font-size:12px;color:#344563}.arrow{color:#98a2b3;font-weight:700}
+.example{background:#0f172a;color:#e6edf7;border-radius:10px;padding:12px 14px;font:12px/1.6 ui-monospace,Consolas,monospace;overflow:auto;margin:8px 0}
 </style>
 </head>
 <body>
@@ -47,6 +63,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <a href="#images">7. 镜像与版本</a>
 <a href="#checklist">8. 验收清单</a>
 <a href="#update-20261209">9. 2026-12-09 补丁与双目标</a>
+<a href="#model-matrix">10. 模型处理全矩阵</a>
 </nav>
 <main>
 <section class="card" id="arch"><h2>1. 组件与数据流</h2>
@@ -337,6 +354,18 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 # 期望 status=ready</code></pre>
 <div class="warn"><b>只改 config.yaml 时</b>不要执行上面的 pull/重建；只替换配置，等 config-sync 自动同步即可。上面的升级顺序只用于镜像更新。</div>
 
+
+<h3>9.13 模型证据制与无证据停用（2026-12-10）</h3>
+<div class="danger"><b>不再用 custom_models.yaml 做全量兜底。</b> 没有实时探活、历史证据或网站清单的站点，写入 <code>cpa-disabled-placeholder</code> 并临时停用，不写任何真实模型。</div>
+<table><thead><tr><th>证据状态</th><th>生成行为</th></tr></thead><tbody>
+<tr><td>实时 <code>/v1/models</code> 成功</td><td>使用实时模型</td></tr>
+<tr><td>同站任意一把 Key 成功</td><td>站点证据传播给该段所有 Key，不再要求每把 Key 都探测</td></tr>
+<tr><td>实时失败，有历史成功缓存</td><td>使用历史证据，不回落全量</td></tr>
+<tr><td>全部没有</td><td><code>cpa-disabled-placeholder</code>，该段停用</td></tr>
+</tbody></table>
+<div class="ok"><b>已修复：</b>freegg 19 把 Key 只探 2 把时，其余 Key 曾回落全量，实际只有 <code>gpt-6.1-sol</code> 却写 8 个模型；现在同段所有 Key 只写 <code>gpt-6.1-sol</code>。</div>
+<div class="warn"><b>段名不是 URL：</b><code>/gemini</code>、<code>/codex</code>、<code>/claude</code> 只是文档段名简写。实际 base-url：gogo codex <code>https://gogo.aiqingxiang.xyz/v1</code>，gogo claude/gemini <code>https://gogo.aiqingxiang.xyz</code>，keyruo codex <code>https://keyruo.com/v1</code>，keyruo claude <code>https://keyruo.com</code>。</div>
+
 <h3>9.10 为什么 Dockerfile 不写死版本，但构建源码也不能写 latest</h3>
 <div class="note"><b>镜像 tag 保持 <code>latest</code>；Dockerfile 不再写死版本，而是由 CI 每次解析 GitHub 最新 HEAD 后传入精确 commit。</b> 构建源码仍不能直接使用 <code>latest</code>。</div>
 <table><thead><tr><th>位置</th><th>值</th><th>作用</th></tr></thead><tbody>
@@ -403,6 +432,102 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <li>不会因为新版本出现就阻塞现有模型服务。</li>
 </ul>
 <p>相关代码：<code>preflight_target_versions()</code>、<code>verify_contract()</code>、config-sync 的 settings 生成逻辑。Sub2API 的 <code>sub2api_source_ref</code> 已从 config-sync 固定项中移除。</p>
+</section>
+
+<section class="card" id="model-matrix"><h2>10. 模型处理全矩阵</h2>
+<p class="small">本矩阵按 <b>网站登录清单 A</b>、<b>LinuxDo 运营清单 A′</b>、<b>在线 /v1/models B</b>、<b>历史证据 H</b> 四类证据，覆盖 accounts.txt 中 85 个账号、10 个上游、4 种配置段。目标只有一个：<b>只显示真实可用且符合两代/低档规则的模型</b>。</p>
+<div class="legend"><span class="pill blue">A 网站清单</span><span class="pill purple">A′ LinuxDo</span><span class="pill green">B 在线检测</span><span class="pill amber">H 历史证据</span><span class="pill red">停用/占位</span></div>
+
+<h3>10.1 两清单五状态：遇到什么情况怎么处理</h3>
+<div class="matrix-wrap"><table class="matrix"><colgroup><col style="width:15%"><col style="width:13%"><col style="width:13%"><col style="width:13%"><col style="width:24%"><col style="width:22%"></colgroup>
+<thead><tr><th>情况</th><th>A 网站清单</th><th>B 在线检测</th><th>H 历史</th><th>处理动作</th><th>最终显示</th></tr></thead><tbody>
+<tr><td><b>1 双成功</b></td><td class="ok">有模型</td><td class="ok">200 有模型</td><td class="muted2">可选</td><td>A ∪ B 并集 → 类型过滤 → 系列两代 → 低档排除</td><td>并集过滤后的模型</td></tr>
+<tr><td><b>2 清单冲突</b></td><td class="ok">有 A</td><td class="ok">有 B，模型不同</td><td class="muted2">可选</td><td>不互相删除，A ∪ B；同一系列再取两代</td><td>A、B 都进入候选</td></tr>
+<tr><td><b>3 A 有 B 失败</b></td><td class="ok">有模型</td><td class="bad">401/403/429/超时</td><td class="muted2">可选</td><td>保留 A；B 只记临时失败；不得回落全量</td><td>用 A</td></tr>
+<tr><td><b>4 A 有 B 空</b></td><td class="ok">有模型</td><td class="warn">200 但无该类型</td><td class="muted2">可选</td><td>B 不覆盖 A；保留 A 的该类型</td><td>用 A</td></tr>
+<tr><td><b>5 A 无 B 有</b></td><td class="muted2">无/Sub2API 不展示</td><td class="ok">200 有模型</td><td class="muted2">可选</td><td>用 B；再按类型/系列/低档过滤</td><td>用 B</td></tr>
+<tr><td><b>6 A、B 都无</b></td><td class="bad">空/无</td><td class="bad">失败或空</td><td class="warn">无</td><td>不写全量；<code>cpa-disabled-placeholder</code>，weight 0，excluded-models ["*"]</td><td>停用，不显示真实模型</td></tr>
+<tr><td><b>7 临时停站</b></td><td class="bad">可能无</td><td class="bad">不发起探活</td><td class="ok">有此前证据</td><td>用 H；section 临时停用；站恢复后重核</td><td>历史模型，状态停用</td></tr>
+<tr><td><b>8 临时停站且无历史</b></td><td class="bad">无</td><td class="bad">不探活</td><td class="bad">无</td><td>placeholder + 停用；不回落全量</td><td><code>cpa-disabled-placeholder</code></td></tr>
+<tr><td><b>9 404 模型不存在</b></td><td class="muted2">可能仍有</td><td class="bad">404 model_not_found</td><td class="ok">已有</td><td>只删该 Key-该模型；不删整站、不删整个账号</td><td>该 Key 不显示该模型</td></tr>
+<tr><td><b>10 权限组不同</b></td><td class="muted2">站点级 A</td><td class="warn">按 Key 分组</td><td class="muted2">分组</td><td>不跨组并集；组内无证据该组 placeholder</td><td>各组分别显示</td></tr>
+</tbody></table></div>
+
+<h3>10.2 特殊情况：LinuxDo / Sub2API / 截图 / 停站</h3>
+<div class="split">
+<div class="mini-card purple"><h4>A′ LinuxDo 运营清单</h4><p>仅 <b>runanytime.hxi.me</b> 配置 <code>model_source=operator_listing</code>、<code>login_method=linuxdo</code>。登录成功时 A′ 与 B 并集；登录失败保留上次 A′；仍按类型、两代、低档过滤，不跨权限组。</p></div>
+<div class="mini-card blue"><h4>Sub2API 站不展示网站清单</h4><p><b>ai.chatflowsai / api.xingchiapi / api666 / apikey.casa / gogo / k40 / openminds / sub.omniai</b> 的网站页没有模型表。A 缺失 ≠ 没有模型：优先 B，再 H。</p></div>
+<div class="mini-card red"><h4>临时停站：api666</h4><p>SSL 不可达，不发起新探活；按此前 docx 证据 H：<code>gpt-6.2-sol / gpt-6-astra / gpt-5.3-codex-spark / codex-auto-review</code>，经两代/低档过滤后临时停用；不写 16 个全量模型。</p></div>
+<div class="mini-card amber"><h4>截图清单（非 LinuxDo）</h4><p>如 api.facai 的截图清单只作对照，不进入 A；用 B/H。只有 runanytime 的 LinuxDo 运营清单可作为 A′ 来源。</p></div>
+<div class="mini-card green"><h4>401/403/429/503</h4><p>401 鉴权、403 Cloudflare 1010、429 限流、503 no accounts 都是临时失败；保留 A/H，不删模型。只有 404 model_not_found 是模型级负证据。</p></div>
+<div class="mini-card blue"><h4>站点级证据传播</h4><p>同 host + section 任意一把 Key 成功，该段所有 Key 共用这份证据。freegg 19 把 Key 只探 2 把，其余 17 把不再回落 8 个模型。</p></div>
+</div>
+
+<h3>10.3 accounts.txt 实例上游总表</h3>
+<div class="matrix-wrap"><table class="matrix"><colgroup><col style="width:19%"><col style="width:8%"><col style="width:14%"><col style="width:18%"><col style="width:20%"><col style="width:21%"></colgroup>
+<thead><tr><th>上游 / 段</th><th>账号</th><th>A / A′</th><th>B 实测</th><th>处理</th><th>最终显示</th></tr></thead><tbody>
+<tr><td class="host">freegg.app<br>codex</td><td>19</td><td class="muted2">无</td><td class="ok">1：gpt-6.1-sol</td><td>站点级证据传播</td><td class="ok">全部 19 个只写 gpt-6.1-sol</td></tr>
+<tr><td class="host">ai.chatflowsai.com<br>codex / claude</td><td>7+7</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 2；claude 当前无效</td><td>codex 用 B；claude 用 H，否则 placeholder</td><td class="warn">codex：gpt-6-astra / gpt-6.1-sol；claude：待恢复</td></tr>
+<tr><td class="host">api.xingchiapi.com<br>codex / claude</td><td>5+5</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 1；503 鉴权过载</td><td>用 H/B；不回落全量</td><td class="warn">gpt-6-astra；claude 用历史</td></tr>
+<tr><td class="host">api666.zzzcoding.org<br>codex</td><td>5</td><td class="red">停站</td><td class="red">不探活（SSL）</td><td>H 此前 4 个；两代/低档过滤；临时停用</td><td class="red">不显示 16 个全量；恢复后重核</td></tr>
+<tr><td class="host">apikey.casa<br>codex / claude / gemini</td><td>1+1+1</td><td class="muted2">无（Sub2API）</td><td class="ok">带 Codex 头可 200</td><td>B；保留 user-agent/originator/version/accept</td><td class="ok">真实支持模型；astra 可调用</td></tr>
+<tr><td class="host">gogo.aiqingxiang.xyz<br>codex / claude / gemini</td><td>5+5+5</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 2；claude 9/10；gemini 目录 11 但 /v1beta 503</td><td>codex/claude 用 B；gemini 标不可用</td><td class="warn">不写全量 8/11；gemini 等账号恢复</td></tr>
+<tr><td class="host">k40.shengqainbang.cn<br>codex / claude</td><td>3+6</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 4；claude 6；429/403</td><td>用 H/B；限流不删模型</td><td class="warn">两代过滤后的真实模型</td></tr>
+<tr><td class="host">keyruo.com<br>codex / claude</td><td>1+1</td><td class="muted2">无</td><td class="ok/warn">codex 1；claude 429</td><td>codex 用 B；claude placeholder/等恢复</td><td class="warn">codex：gpt-6.1-sol；claude：不写全量</td></tr>
+<tr><td class="host">openminds.one<br>codex</td><td>5</td><td class="muted2">无（Sub2API）</td><td class="ok">2</td><td>B；两代过滤</td><td class="ok">gpt-6-astra / gpt-6.1-sol</td></tr>
+<tr><td class="host">sub.omniai.cc<br>codex</td><td>3</td><td class="muted2">无（Sub2API）</td><td class="ok">2</td><td>B；两代过滤</td><td class="ok">gpt-6-astra / gpt-6.1-sol</td></tr>
+<tr><td class="host">runanytime.hxi.me<br>LinuxDo 特例</td><td>—</td><td class="purple">A′ 运营清单</td><td class="ok">B 可用</td><td>A′ ∪ B；仅此站允许 LinuxDo 运营清单</td><td class="ok">运营清单经两代/低档过滤</td></tr>
+</tbody></table></div>
+
+<h3>10.4 按上游类型的最终保留规则</h3>
+<div class="matrix-wrap"><table class="matrix"><colgroup><col style="width:16%"><col style="width:26%"><col style="width:30%"><col style="width:28%"></colgroup>
+<thead><tr><th>类型</th><th>系列/家族</th><th>保留</th><th>排除/例外</th></tr></thead><tbody>
+<tr><td><b>Codex</b><br>codex-api-key<br>openai-compatibility</td><td>astra / sol / terra / luna / vega / 新后缀</td><td>每系列最新两代；同代变体全保留；generic 与最新系列同主代；-agt/-any 真名+别名</td><td>mini/flash/fast/nano/lite/low；不按文本/非文本排除</td></tr>
+<tr><td><b>Claude</b><br>claude-api-key</td><td>opus / sonnet / haiku / mythos / fable</td><td>每家族最新两代；同代变体保留</td><td>全局旧代下限；haiku 不是低档；low 等低档词排除</td></tr>
+<tr><td><b>Gemini</b><br>gemini-api-key</td><td>argon / carbon / hydrogen / neon / pro</td><td>每系列最新两代；同代变体保留</td><td>flash/lite 属低档；不按文本/非文本排除</td></tr>
+<tr><td><b>OpenAI 兼容</b><br>openai-compatibility</td><td>按模型家族拆：OpenAI / Claude / Gemini</td><td>一站一条目，多 Key 在 api-key-entries；按各自家族两代</td><td>站点类型白名单；low 低档词排除；不写全量</td></tr>
+</tbody></table></div>
+
+<h3>10.5 四个演算实例</h3>
+<div class="split">
+<div class="mini-card blue"><h4>Codex：A、B 冲突</h4><div class="example">A = gpt-6.2-astra, gpt-6.1-sol
+B = gpt-6.2-astra, gpt-6-astra
+
+并集 = gpt-6.2-astra, gpt-6.1-sol, gpt-6-astra
+astra 取 6.2/6；sol 取 6.1
+最终 = gpt-6.2-astra, gpt-6-astra, gpt-6.1-sol</div></div>
+<div class="mini-card green"><h4>Claude：按家族两代</h4><div class="example">A = opus5.5, opus5, opus4.5,
+    sonnet5.5, haiku5.5
+B = sonnet5.5, sonnet5, haiku5.5, haiku4.5
+
+最终:
+opus    5.5, 5
+sonnet  5.5, 5
+haiku   5.5, 4.5
+opus4.5 删除（第三段）</div></div>
+<div class="mini-card amber"><h4>Gemini：flash 低档排除</h4><div class="example">A = argon4, carbon4,
+    pro3.1, pro3, flash3
+B = argon4, carbon4, pro3.1
+
+最终:
+argon4, carbon4
+pro3.1, pro3
+flash3 删除（低档）
+不因 image/embedding 排除</div></div>
+<div class="mini-card red"><h4>临时停站：api666</h4><div class="example">状态 = 停站，B 不探活
+H = gpt-6.2-sol, gpt-6-astra,
+    gpt-5.3-codex-spark, codex-auto-review
+
+过滤 = 两代 + 低档词
+结果 = section 临时停用
+不写 16 个全量模型
+恢复后重新探活</div></div>
+</div>
+
+<h3>10.6 最终显示链路</h3>
+<div class="flow"><span class="step">A / A′ / B / H</span><span class="arrow">→</span><span class="step">并集</span><span class="arrow">→</span><span class="step">类型过滤</span><span class="arrow">→</span><span class="step">系列两代</span><span class="arrow">→</span><span class="step">低档排除</span><span class="arrow">→</span><span class="step">404 负证据</span><span class="arrow">→</span><span class="step">权限组隔离</span><span class="arrow">→</span><span class="step">config.yaml models</span><span class="arrow">→</span><span class="step">Sub2API model_mapping</span><span class="arrow">→</span><span class="step">前端显示</span></div>
+<div class="danger"><b>禁止：</b>没有证据时写全量目录；用 custom_models 做全量兜底；因为 403/429 删网站模型；因为 404 删整个账号；把 /gemini、/codex、/claude 当成 URL 后缀。</div>
+<div class="note"><b>站名说明：</b>gogo.aiqingxiang.xyz、keyruo.com 是主机；<code>/gemini</code>、<code>/codex</code>、<code>/claude</code> 只是本文段名简写。实际 base-url 见配置：gogo codex <code>https://gogo.aiqingxiang.xyz/v1</code>，gogo claude/gemini <code>https://gogo.aiqingxiang.xyz</code>，keyruo codex <code>https://keyruo.com/v1</code>，keyruo claude <code>https://keyruo.com</code>。</div>
 </section>
 </main></div></div>
 <script>
