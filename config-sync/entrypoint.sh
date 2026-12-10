@@ -73,10 +73,10 @@ import json, os, sys
 path = sys.argv[1]
 targets = []
 if os.environ.get("SUB2API_ADMIN_KEY", "").strip():
-    targets.append({"name": "chiangma", "base_url_env": "SUB2API_BASE_URL",
+    targets.append({"name": "TARGET-A", "base_url_env": "SUB2API_BASE_URL",
                     "admin_key_env": "SUB2API_ADMIN_KEY"})
 if os.environ.get("SUB2API_SIFFCITY_ADMIN_KEY", "").strip():
-    targets.append({"name": "siffcity",
+    targets.append({"name": "TARGET-B",
                     "base_url_env": "SUB2API_SIFFCITY_BASE_URL",
                     "admin_key_env": "SUB2API_SIFFCITY_ADMIN_KEY"})
 if targets:

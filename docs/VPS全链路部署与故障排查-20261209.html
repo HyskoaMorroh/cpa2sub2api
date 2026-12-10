@@ -50,34 +50,34 @@ pre{background:#0f172a;color:#e6edf7;border-radius:10px;padding:12px 14px;font:1
 <div class="warn"><b>优先级：</b>本 Key 自己成功 &gt; 同站其他 Key 成功 &gt; A/A′ &gt; H/M &gt; placeholder。探活失败只降优先级。</div>
 </section>
 <section class="card" id="s3"><h2>3. 特殊情况</h2><div class="grid">
-<div class="mini purplebox"><h4>LinuxDo 人工辅助</h4><p>runanytime.hxi.me、api.facai.cloudns.org 可用人工截图 A′。由 <code>allow_operator_listing</code>、<code>login_method: linuxdo</code>、<code>OPERATOR_LISTING_DIR</code> 控制，不硬编码主机名。</p></div>
-<div class="mini bluebox"><h4>Sub2API 站网站不展示</h4><p>ai.chatflowsai、api.xingchiapi、api666、apikey、gogo、k40、openminds、sub.omniai 的网站页没有模型表。A 缺失 ≠ 无模型：用 B/H/M。</p></div>
-<div class="mini redbox"><h4>临时停站</h4><p>api666 SSL 不可达：不探活，用此前 4 个证据；两代/低档过滤后临时停用；不写 16 个全量模型。</p></div>
+<div class="mini purplebox"><h4>LinuxDo 人工辅助</h4><p>UPSTREAM-11、UPSTREAM-12 可用人工截图 A′。由 <code>allow_operator_listing</code>、<code>login_method: linuxdo</code>、<code>OPERATOR_LISTING_DIR</code> 控制，不硬编码主机名。</p></div>
+<div class="mini bluebox"><h4>Sub2API 站网站不展示</h4><p>ai.UPSTREAM-06、api.UPSTREAM-07、UPSTREAM-01、UPSTREAM-05、UPSTREAM-03、UPSTREAM-08、UPSTREAM-09、UPSTREAM-10 的网站页没有模型表。A 缺失 ≠ 无模型：用 B/H/M。</p></div>
+<div class="mini redbox"><h4>临时停站</h4><p>UPSTREAM-01 SSL 不可达：不探活，用此前 4 个证据；两代/低档过滤后临时停用；不写 16 个全量模型。</p></div>
 <div class="mini amberbox"><h4>截图清单</h4><p>非 LinuxDo 站的截图只作对照，不进入 A；只有配置允许的 LinuxDo 站可用 A′。</p></div>
 <div class="mini greenbox"><h4>401/403/429/503</h4><p>临时失败：保留 A/H/M，不删模型；403 Cloudflare 1010 是身份头/边缘拦截，不是模型不存在。</p></div>
 <div class="mini bluebox"><h4>404</h4><p>只对该 Key-模型做 24h TTL；不删上游、不删 Key、不删整站。</p></div>
 </div></section>
 <section class="card" id="s4"><h2>4. accounts.txt 实例</h2>
 <table><colgroup><col style="width:23%"><col style="width:8%"><col style="width:26%"><col style="width:43%"></colgroup><thead><tr><th>站点/段</th><th>账号</th><th>证据/状态</th><th>处理与显示</th></tr></thead><tbody>
-<tr><td>freegg.app/codex</td><td>19</td><td>B=1 gpt-6.1-sol</td><td>全段共用；19 个只写 gpt-6.1-sol</td></tr>
-<tr><td>ai.chatflowsai.com/codex</td><td>7</td><td>B=2</td><td>用 B；低优先级</td></tr>
-<tr><td>ai.chatflowsai.com/claude</td><td>7</td><td>当前无效</td><td>H/M 或 placeholder</td></tr>
-<tr><td>api.xingchiapi.com/codex</td><td>5</td><td>B=1，503</td><td>H/B；低优先级，不回落全量</td></tr>
-<tr><td>api.xingchiapi.com/claude</td><td>5</td><td>B 失败</td><td>H/M 或 placeholder</td></tr>
-<tr><td>api666.zzzcoding.org/codex</td><td>5</td><td>停站，H=4</td><td>历史过滤 + 临时停用；不写 16 个</td></tr>
-<tr><td>apikey.casa/codex</td><td>1</td><td>带头 200</td><td>用 B；astra 可调用</td></tr>
-<tr><td>apikey.casa/claude/gemini</td><td>1+1</td><td>用 B</td><td>真实模型；低档/flash 规则</td></tr>
-<tr><td>gogo.aiqingxiang.xyz/codex</td><td>5</td><td>B=2</td><td>用 B；两代</td></tr>
-<tr><td>gogo.aiqingxiang.xyz/claude</td><td>5</td><td>B=9/10</td><td>用 B；家族两代</td></tr>
-<tr><td>gogo.aiqingxiang.xyz/gemini</td><td>5</td><td>目录有，/v1beta 503</td><td>保留目录、低优先级，等 Gemini 账号</td></tr>
-<tr><td>k40.../codex</td><td>3</td><td>B=4，429</td><td>H/B；低优先级</td></tr>
-<tr><td>k40.../claude</td><td>6</td><td>B=6，403/429</td><td>H/B；低优先级</td></tr>
-<tr><td>keyruo.com/codex</td><td>1</td><td>B=1</td><td>用 B；gpt-6.1-sol</td></tr>
-<tr><td>keyruo.com/claude</td><td>1</td><td>429</td><td>H/M 或 placeholder</td></tr>
-<tr><td>openminds.one/codex</td><td>5</td><td>B=2</td><td>用 B</td></tr>
-<tr><td>sub.omniai.cc/codex</td><td>3</td><td>B=2</td><td>用 B</td></tr>
-<tr><td>runanytime.hxi.me</td><td>—</td><td>A′ LinuxDo</td><td>运营清单 + B</td></tr>
-<tr><td>api.facai.cloudns.org</td><td>—</td><td>A′ LinuxDo</td><td>运营截图 + B</td></tr>
+<tr><td>UPSTREAM-02/codex</td><td>19</td><td>B=1 gpt-6.1-sol</td><td>全段共用；19 个只写 gpt-6.1-sol</td></tr>
+<tr><td>UPSTREAM-06/codex</td><td>7</td><td>B=2</td><td>用 B；低优先级</td></tr>
+<tr><td>UPSTREAM-06/claude</td><td>7</td><td>当前无效</td><td>H/M 或 placeholder</td></tr>
+<tr><td>UPSTREAM-07/codex</td><td>5</td><td>B=1，503</td><td>H/B；低优先级，不回落全量</td></tr>
+<tr><td>UPSTREAM-07/claude</td><td>5</td><td>B 失败</td><td>H/M 或 placeholder</td></tr>
+<tr><td>UPSTREAM-01/codex</td><td>5</td><td>停站，H=4</td><td>历史过滤 + 临时停用；不写 16 个</td></tr>
+<tr><td>UPSTREAM-05/codex</td><td>1</td><td>带头 200</td><td>用 B；astra 可调用</td></tr>
+<tr><td>UPSTREAM-05/claude/gemini</td><td>1+1</td><td>用 B</td><td>真实模型；低档/flash 规则</td></tr>
+<tr><td>UPSTREAM-03/codex</td><td>5</td><td>B=2</td><td>用 B；两代</td></tr>
+<tr><td>UPSTREAM-03/claude</td><td>5</td><td>B=9/10</td><td>用 B；家族两代</td></tr>
+<tr><td>UPSTREAM-03/gemini</td><td>5</td><td>目录有，/v1beta 503</td><td>保留目录、低优先级，等 Gemini 账号</td></tr>
+<tr><td>UPSTREAM-08.../codex</td><td>3</td><td>B=4，429</td><td>H/B；低优先级</td></tr>
+<tr><td>UPSTREAM-08.../claude</td><td>6</td><td>B=6，403/429</td><td>H/B；低优先级</td></tr>
+<tr><td>UPSTREAM-04/codex</td><td>1</td><td>B=1</td><td>用 B；gpt-6.1-sol</td></tr>
+<tr><td>UPSTREAM-04/claude</td><td>1</td><td>429</td><td>H/M 或 placeholder</td></tr>
+<tr><td>UPSTREAM-09/codex</td><td>5</td><td>B=2</td><td>用 B</td></tr>
+<tr><td>UPSTREAM-10/codex</td><td>3</td><td>B=2</td><td>用 B</td></tr>
+<tr><td>UPSTREAM-11</td><td>—</td><td>A′ LinuxDo</td><td>运营清单 + B</td></tr>
+<tr><td>UPSTREAM-12</td><td>—</td><td>A′ LinuxDo</td><td>运营截图 + B</td></tr>
 </tbody></table>
 <div class="warn"><b>站名不是路径：</b><code>/gemini</code>、<code>/codex</code>、<code>/claude</code> 只是段名简写。实际 base-url 没有这些后缀。</div>
 </section>
@@ -103,7 +103,7 @@ pro3.1, pro3
 flash3.1（只留最高）
 flash3.0 删除
 不因 image/embedding 删除</pre></div>
-<div class="mini redbox"><h4>api666 临时停站</h4><pre>B 不探活
+<div class="mini redbox"><h4>UPSTREAM-01 临时停站</h4><pre>B 不探活
 H = 4 个此前模型
 两代/低档过滤
 section 临时停用
@@ -115,12 +115,12 @@ login_method: linuxdo
 
 OPERATOR_LISTING_DIR=...
 OPERATOR_LISTING_SITES=
-  runanytime.hxi.me,
-  api.facai.cloudns.org</pre></div>
+  UPSTREAM-11,
+  UPSTREAM-12</pre></div>
 <div class="mini purplebox"><h4>目录</h4><pre>operator-listings/
-  runanytime.hxi.me/
+  UPSTREAM-11/
     codex-api-key/screenshot.png
-  api.facai.cloudns.org/
+  UPSTREAM-12/
     claude-api-key/screenshot.png</pre></div>
 </div>
 <div class="grid" style="margin-top:12px">
@@ -169,7 +169,7 @@ M 文件补充后恢复</pre></div>
 </div></section>
 <section class="card" id="s9"><h2>9. 最终链路与验收</h2><div class="flow"><span class="step">A/A′/B/H/M</span><span class="arrow">→</span><span class="step">并集</span><span class="arrow">→</span><span class="step">类型过滤</span><span class="arrow">→</span><span class="step">系列两代</span><span class="arrow">→</span><span class="step">低档/flash</span><span class="arrow">→</span><span class="step">404 TTL</span><span class="arrow">→</span><span class="step">config models</span><span class="arrow">→</span><span class="step">Sub2API mapping</span><span class="arrow">→</span><span class="step">前端</span></div>
 <div class="danger"><b>禁止：</b>无证据写全量；custom_models 全量兜底；401/403/429/503 删模型；404 删上游/Key；把段名当 URL；同站清单跨类型使用。</div>
-<div class="ok"><b>验收：</b>freegg 只 gpt-6.1-sol；api666 不出现 16 个；gogo gemini 不写全量 11 个；keyruo claude 不用全量；apikey 带 Codex 头可 200。</div>
+<div class="ok"><b>验收：</b>UPSTREAM-02 只 gpt-6.1-sol；UPSTREAM-01 不出现 16 个；UPSTREAM-03 gemini 不写全量 11 个；UPSTREAM-04 claude 不用全量；UPSTREAM-05 带 Codex 头可 200。</div>
 <p class="small">生成后仍需人工检查，不能因为没有报错就直接上传 VPS。</p>
 </section>
 </main></div></div></body></html>
