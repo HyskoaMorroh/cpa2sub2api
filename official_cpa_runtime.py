@@ -434,8 +434,9 @@ def _headers(headers, *, request=False, preserve_auth=False, preserve_scope=Fals
 def _path(path):
     decoded = unquote(path)
     if (any(part in {".", ".."} for part in decoded.split("/")) or "\\" in decoded
-            or not any(decoded == root or decoded.startswith(root + "/") for root in
-                       ("/v1/models", "/v1/responses", "/v1/messages", "/v1/chat/completions", "/v1beta/models"))):
+            or not (any(decoded == root or decoded.startswith(root + "/") for root in
+                        ("/v1/models", "/v1/responses", "/v1/messages", "/v1/chat/completions", "/v1beta/models"))
+                    or decoded.endswith("/models"))):
         raise OfficialRuntimeError("official_runtime_path_invalid")
     return path
 
@@ -826,11 +827,13 @@ class OfficialRuntime:
                                       or route_id not in self.consumer_routes):
                 return web.json_response({"error": "source_route_binding_missing"}, status=403)
             path = _path(path)
-            # Sub2API Gemini model sync asks for `/v1beta/models` with
-            # `x-goog-api-key` (the route token), not the OpenAI path. Return
-            # the same synthetic catalog for both so the sync button does not
-            # fall through to the consumer with an empty model body.
-            if path in {"/v1/models", "/v1beta/models"} and route is not None:
+            # Every authenticated model-list endpoint returns the same
+            # synthetic catalog. This is deliberately suffix-based, not a
+            # hard-coded /v1/models + /v1beta/models pair: Sub2API has already
+            # moved Gemini to /v1beta/models and may add another versioned
+            # list path later. A future model-list path must not fall through
+            # to the consumer as if it were a generation request.
+            if request.method == "GET" and path.endswith("/models") and route is not None:
                 return web.json_response({"object": "list", "data": [
                     {"id": model, "object": "model", "owned_by": "cpa"} for model in route["models"]]})
             body = await request.read()

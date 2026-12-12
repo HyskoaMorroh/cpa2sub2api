@@ -15,7 +15,7 @@ import urllib.request
 REPOS = {
     "cpa": "router-for-me/CLIProxyAPI",
     "sub2api": "Wei-Shaw/sub2api",
-    "cpamp": "seakee/CPA-Manager-Plus",
+    "cpamp": "cpamp-hq/cpamp",
 }
 
 

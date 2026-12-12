@@ -85,6 +85,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scripts/resolve_upstreams.py
 
+      - name: 检查 Sub2API 模型列表契约
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUB2API_COMMIT: ${{ steps.resolve.outputs.sub2api_commit }}
+        run: python scripts/check_upstream_contract.py
+
   # ── 先测再构建。测试失败就不该产出镜像 ────────────────────────────
   test:
     # Keep Python 3.9 on a runner with official tool-cache builds.
@@ -221,7 +227,7 @@ jobs:
       # Source repositories are repository variables, not hardcoded in the image.
       SUB2API_REPO: ${{ vars.SUB2API_REPO }}
       CPA_REPO: ${{ vars.CPA_REPO }}
-      CPAMP_REPO: seakee/CPA-Manager-Plus
+      CPAMP_REPO: cpamp-hq/cpamp
     steps:
       - name: Mask private event emails
         shell: bash
@@ -413,7 +419,7 @@ jobs:
           assert summary["mode"] == "direct" and summary["accounts"] == 1, summary
           assert summary["contract"]["online"] is True, summary
           heads = summary["contract"]["current_heads"]
-          assert set(heads) == {"seakee/CPA-Manager-Plus", "router-for-me/CLIProxyAPI", "Wei-Shaw/sub2api"}, heads
+          assert set(heads) == {"cpamp-hq/cpamp", "router-for-me/CLIProxyAPI", "Wei-Shaw/sub2api"}, heads
           assert all(len(sha) == 40 and set(sha) <= set("0123456789abcdef") for sha in heads.values()), heads
           assert summary["contract"]["cached_sources"] == summary["contract"]["reused_recent"] == 0
           assert summary["contract"]["sub2api"] and summary["contract"]["cpa"], summary
