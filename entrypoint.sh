@@ -16,59 +16,88 @@ start_mihomo() {
     MIHOMO_DIR=/tmp/mihomo
     mkdir -p "$MIHOMO_DIR/providers"
     python - "$MIHOMO_DIR/config.yaml" <<'PY'
-import os, pathlib, sys, urllib.parse, urllib.request, yaml
+import os, pathlib, re, sys, urllib.parse, urllib.request, yaml
 out = pathlib.Path(sys.argv[1])
 raw_urls = os.environ.get("MIHOMO_SUBSCRIPTION_URLS") or os.environ.get("MIHOMO_SUBSCRIPTION_URL") or ""
 subs = [u.strip() for u in raw_urls.replace("\n", ",").split(",") if u.strip()]
-direct = [u.strip() for u in (os.environ.get("MIHOMO_PROXY_URLS") or "").replace("\n", ",").split(",") if u.strip()]
+direct_urls = [u.strip() for u in (os.environ.get("MIHOMO_PROXY_URLS") or "").replace("\n", ",").split(",") if u.strip()]
 health = os.environ.get("MIHOMO_HEALTH_CHECK_URL", "https://www.gstatic.com/generate_204").strip()
-for url in subs + direct:
-    parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme not in {"http", "https", "socks5", "socks5h"} or not parsed.hostname:
-        raise SystemExit("invalid MIHOMO_SUBSCRIPTION_URLS/MIHOMO_PROXY_URLS entry: " + url)
-if len(subs) == 1 and not direct:
-    # Preserve a single complete Clash/Mihomo subscription, including its rules.
-    raw = urllib.request.urlopen(subs[0], timeout=30).read()
+
+def read_subscription(url):
+    raw = urllib.request.urlopen(url, timeout=30).read()
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         import base64
         text = base64.b64decode(raw).decode("utf-8")
     parsed = yaml.safe_load(text)
-    if not isinstance(parsed, dict) or not any(k in parsed for k in ("proxies", "proxy-providers", "proxy-groups")):
-        raise SystemExit("single MIHOMO_SUBSCRIPTION_URL is not a Clash/Mihomo YAML subscription")
-    out.write_text(text, encoding="utf-8")
+    if not isinstance(parsed, dict):
+        raise SystemExit("subscription is not a Clash/Mihomo YAML document: " + url)
+    return parsed
+
+for url in subs + direct_urls:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in {"http", "https", "socks5", "socks5h"} or not parsed.hostname:
+        raise SystemExit("invalid proxy URL: " + url)
+
+# Single subscription: preserve its own groups/rules.
+if len(subs) == 1 and not direct_urls:
+    parsed = read_subscription(subs[0])
+    if not any(k in parsed for k in ("proxies", "proxy-providers", "proxy-groups")):
+        raise SystemExit("single subscription has no Clash proxies")
+    out.write_text(yaml.safe_dump(parsed, sort_keys=False, allow_unicode=True), encoding="utf-8")
     raise SystemExit(0)
-providers, proxies, names = {}, [], []
-for index, url in enumerate(subs, 1):
-    name = "subscription-%d" % index
-    names.append(name)
-    providers[name] = {
-        "type": "http", "url": url, "interval": 3600,
-        "path": "./providers/%s.yaml" % name,
-        "health-check": {"enable": True, "url": health, "interval": 300},
-    }
-for index, url in enumerate(direct, 1):
+
+proxies, names = [], []
+for url in subs:
+    parsed = read_subscription(url)
+    for item in parsed.get("proxies") or []:
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+        name = str(item["name"])
+        if name in names:
+            continue
+        names.append(name)
+        proxies.append(item)
+for index, url in enumerate(direct_urls, 1):
     parsed = urllib.parse.urlsplit(url)
     name = "endpoint-%d" % index
-    names.append(name)
+    if name in names:
+        continue
     entry = {"name": name, "type": "socks5" if parsed.scheme.startswith("socks5") else "http",
              "server": parsed.hostname, "port": parsed.port or (443 if parsed.scheme == "https" else 80)}
     if parsed.username:
         entry["username"] = urllib.parse.unquote(parsed.username)
     if parsed.password:
         entry["password"] = urllib.parse.unquote(parsed.password)
+    names.append(name)
     proxies.append(entry)
-config = {
-    "mixed-port": 7890, "allow-lan": True, "bind-address": "*", "mode": "rule", "log-level": "info",
-    "proxy-providers": providers,
-    "proxy-groups": [{
-        "name": "AUTO", "type": "url-test", "use": list(providers), "proxies": [p["name"] for p in proxies],
-        "url": health, "interval": 300, "tolerance": 50,
-    }],
-    "proxies": proxies,
-    "rules": ["MATCH,AUTO"],
-}
+if not names:
+    raise SystemExit("no usable proxies found in subscriptions")
+
+def select(pattern):
+    return [name for name in names if re.search(pattern, name, re.I)]
+
+tw = select(r"(台湾|台灣|taiwan|\btw\b|(?:^|[-_])tw(?:[-_]|$))")
+hk = select(r"(香港|hong\s*kong|\bhk\b|(?:^|[-_])hk(?:[-_]|$))")
+cn = set(select(r"(中国|中國|china|mainland|回国|回國|\bcn\b|(?:^|[-_])cn(?:[-_]|$))"))
+overseas = [name for name in names if name not in set(tw + hk + list(cn))]
+
+groups = []
+def add_group(name, members):
+    if not members:
+        return
+    groups.append({"name": name, "type": "url-test", "proxies": members,
+                   "url": health, "interval": 300, "tolerance": 50, "lazy": False})
+add_group("TAIWAN", tw)
+add_group("HONGKONG", hk)
+add_group("OVERSEAS", overseas)
+add_group("AUTO", names)
+priority = [g["name"] for g in groups if g["name"] != "AUTO"]
+groups.append({"name": "PRIORITY", "type": "fallback",
+               "proxies": priority + ["AUTO"], "url": health, "interval": 300, "lazy": False})
+config = {"mixed-port": 7890, "allow-lan": True, "bind-address": "*", "mode": "rule", "log-level": "info",
+          "proxies": proxies, "proxy-groups": groups, "rules": ["MATCH,PRIORITY"]}
 out.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
 PY
     mihomo -d "$MIHOMO_DIR" -f "$MIHOMO_DIR/config.yaml" >/tmp/mihomo.log 2>&1 &
