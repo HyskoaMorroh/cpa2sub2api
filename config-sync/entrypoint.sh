@@ -10,7 +10,7 @@ set -u
 # hide repository moves and make builds non-deterministic.
 export SUB2API_REPO="${SUB2API_REPO:-Wei-Shaw/sub2api}"
 export CPA_REPO="${CPA_REPO:-router-for-me/CLIProxyAPI}"
-export CPAMP_REPO="seakee/CPA-Manager-Plus"
+export CPAMP_REPO="cpamp-hq/cpamp"
 
 CONFIG=${CONFIG_PATH:-/app/config.yaml}
 STATE_DIR=${CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR:-/app/state}

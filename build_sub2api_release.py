@@ -324,7 +324,7 @@ def _redact(value, _inside_headers: bool = False):
 # ---------------------------------------------------------------------------
 SUB2API_REPO = os.environ.get("SUB2API_REPO", "") or "Wei-Shaw/sub2api"
 CPA_REPO = os.environ.get("CPA_REPO", "") or "router-for-me/CLIProxyAPI"
-CPAMP_REPO = os.environ.get("CPAMP_REPO", "") or "seakee/CPA-Manager-Plus"
+CPAMP_REPO = os.environ.get("CPAMP_REPO", "") or "cpamp-hq/cpamp"
 PRIORITY_FORMS = {
     "frontend/src/components/account/CreateAccountModal.vue": "form.priority",
     "frontend/src/components/account/EditAccountModal.vue": "form.priority",
