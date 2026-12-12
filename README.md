@@ -318,3 +318,29 @@ MIHOMO_SUBSCRIPTION_URL=https://你的机场订阅地址
 - 清空 `MIHOMO_SUBSCRIPTION_URL` 即恢复直连
 
 VPS 不需要安装 Clash，也不需要新增配置文件；只需更新 runtime 镜像并填 `.env`。
+
+### 多个 Clash 地址与延迟自动选择
+
+`MIHOMO_SUBSCRIPTION_URLS` 支持逗号或换行分隔的多个订阅：
+
+```env
+MIHOMO_SUBSCRIPTION_URLS=https://sub1.example/sub,https://sub2.example/sub
+```
+
+镜像会生成：
+
+```text
+proxy-providers: 每个订阅一个
+proxy-groups.AUTO: url-test
+  url: https://www.gstatic.com/generate_204
+  interval: 300
+  tolerance: 50
+```
+
+Mihomo 每 300 秒测延迟，自动使用当前最低延迟的有效节点；订阅失效时自动换到其它 provider。
+
+如果手里是多个直接代理端点：
+
+```env
+MIHOMO_PROXY_URLS=http://user:pass@1.2.3.4:7890,socks5://5.6.7.8:1080
+```

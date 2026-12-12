@@ -12,30 +12,64 @@ set -eu
 APP_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
 start_mihomo() {
-    [ -n "${MIHOMO_SUBSCRIPTION_URL:-}" ] || return 0
+    [ -n "${MIHOMO_SUBSCRIPTION_URLS:-${MIHOMO_SUBSCRIPTION_URL:-}}" ] || [ -n "${MIHOMO_PROXY_URLS:-}" ] || return 0
     MIHOMO_DIR=/tmp/mihomo
     mkdir -p "$MIHOMO_DIR/providers"
-    python - "$MIHOMO_SUBSCRIPTION_URL" "$MIHOMO_DIR/config.yaml" <<'PY'
-import base64, pathlib, sys, urllib.request, yaml
-url, out = sys.argv[1], pathlib.Path(sys.argv[2])
-raw = urllib.request.urlopen(url, timeout=30).read()
-try:
-    text = raw.decode("utf-8")
-except UnicodeDecodeError:
-    text = ""
-try:
-    parsed = yaml.safe_load(text)
-except Exception:
-    parsed = None
-if not isinstance(parsed, dict):
+    python - "$MIHOMO_DIR/config.yaml" <<'PY'
+import os, pathlib, sys, urllib.parse, urllib.request, yaml
+out = pathlib.Path(sys.argv[1])
+raw_urls = os.environ.get("MIHOMO_SUBSCRIPTION_URLS") or os.environ.get("MIHOMO_SUBSCRIPTION_URL") or ""
+subs = [u.strip() for u in raw_urls.replace("\n", ",").split(",") if u.strip()]
+direct = [u.strip() for u in (os.environ.get("MIHOMO_PROXY_URLS") or "").replace("\n", ",").split(",") if u.strip()]
+health = os.environ.get("MIHOMO_HEALTH_CHECK_URL", "https://www.gstatic.com/generate_204").strip()
+for url in subs + direct:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in {"http", "https", "socks5", "socks5h"} or not parsed.hostname:
+        raise SystemExit("invalid MIHOMO_SUBSCRIPTION_URLS/MIHOMO_PROXY_URLS entry: " + url)
+if len(subs) == 1 and not direct:
+    # Preserve a single complete Clash/Mihomo subscription, including its rules.
+    raw = urllib.request.urlopen(subs[0], timeout=30).read()
     try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        import base64
         text = base64.b64decode(raw).decode("utf-8")
-        parsed = yaml.safe_load(text)
-    except Exception:
-        parsed = None
-if not isinstance(parsed, dict) or not any(k in parsed for k in ("proxies", "proxy-providers", "proxy-groups")):
-    raise SystemExit("MIHOMO_SUBSCRIPTION_URL did not return a Clash/Mihomo YAML subscription")
-out.write_text(text, encoding="utf-8")
+    parsed = yaml.safe_load(text)
+    if not isinstance(parsed, dict) or not any(k in parsed for k in ("proxies", "proxy-providers", "proxy-groups")):
+        raise SystemExit("single MIHOMO_SUBSCRIPTION_URL is not a Clash/Mihomo YAML subscription")
+    out.write_text(text, encoding="utf-8")
+    raise SystemExit(0)
+providers, proxies, names = {}, [], []
+for index, url in enumerate(subs, 1):
+    name = "subscription-%d" % index
+    names.append(name)
+    providers[name] = {
+        "type": "http", "url": url, "interval": 3600,
+        "path": "./providers/%s.yaml" % name,
+        "health-check": {"enable": True, "url": health, "interval": 300},
+    }
+for index, url in enumerate(direct, 1):
+    parsed = urllib.parse.urlsplit(url)
+    name = "endpoint-%d" % index
+    names.append(name)
+    entry = {"name": name, "type": "socks5" if parsed.scheme.startswith("socks5") else "http",
+             "server": parsed.hostname, "port": parsed.port or (443 if parsed.scheme == "https" else 80)}
+    if parsed.username:
+        entry["username"] = urllib.parse.unquote(parsed.username)
+    if parsed.password:
+        entry["password"] = urllib.parse.unquote(parsed.password)
+    proxies.append(entry)
+config = {
+    "mixed-port": 7890, "allow-lan": True, "bind-address": "*", "mode": "rule", "log-level": "info",
+    "proxy-providers": providers,
+    "proxy-groups": [{
+        "name": "AUTO", "type": "url-test", "use": list(providers), "proxies": [p["name"] for p in proxies],
+        "url": health, "interval": 300, "tolerance": 50,
+    }],
+    "proxies": proxies,
+    "rules": ["MATCH,AUTO"],
+}
+out.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
 PY
     mihomo -d "$MIHOMO_DIR" -f "$MIHOMO_DIR/config.yaml" >/tmp/mihomo.log 2>&1 &
     python - <<'PY'
