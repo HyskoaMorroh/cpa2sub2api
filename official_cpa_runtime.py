@@ -467,6 +467,8 @@ class OfficialRuntime:
         self.consumer_workdir = Path(consumer_workdir).resolve() if consumer_workdir else None
         self.consumer = None
         self.consumer_proof = None
+        self.binary_commit = None
+        self.expected_commit = None
         self.consumer_generation = None
         self.consumer_pin = None
         self.consumer_routes = {}
@@ -637,6 +639,8 @@ class OfficialRuntime:
             if version is None:
                 raise OfficialRuntimeError("official_cpa_binary_version_unverified")
             expected = bundle["cpa_sources"].get("router-for-me/CLIProxyAPI", "")
+            self.binary_commit = version[2]
+            self.expected_commit = expected
             if re.fullmatch(r"[0-9a-f]{40}", expected) and (not re.fullmatch(r"[0-9a-f]{7,40}", version[2]) or not expected.startswith(version[2])):
                 raise OfficialRuntimeError("official_cpa_binary_commit_mismatch")
             if re.fullmatch(r"v\d+\.\d+\.\d+", expected) and version[1].lstrip("v") != expected.lstrip("v"):
@@ -749,7 +753,9 @@ class OfficialRuntime:
             except (OfficialRuntimeError, OSError, ValueError):
                 return web.json_response({"status": "unavailable",
                                           "error": str(exc) or type(exc).__name__,
-                                          "rebuild_error": self.last_rebuild_error}, status=503)
+                                          "rebuild_error": self.last_rebuild_error,
+                                          "binary_commit": self.binary_commit,
+                                          "expected_commit": self.expected_commit}, status=503)
             return web.json_response({"status": "degraded",
                                       "stale": True,
                                       "error": str(exc) or type(exc).__name__,

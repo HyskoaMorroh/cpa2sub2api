@@ -292,3 +292,11 @@ docker compose pull official-cpa-runtime cpa2sub2api-config-sync
 docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime cpa2sub2api-config-sync
 ```
 
+## runtime 版本自动对齐
+
+config-sync 每轮读取 `official-cpa-runtime /health`：
+
+- runtime 正常：按最新 CPA/CPAMP contract 生成。
+- runtime 返回 `official_cpa_binary_commit_mismatch`：自动把 release 固定到 runtime 二进制的实际 commit，继续同步账号，状态日志写 `pin release contract`。
+- 换上新 runtime 镜像后，health 恢复 ready，config-sync 自动清除 pin，重新跟随最新源码。
+- 可用 `CPA_SOURCE_REF` / `CPAMP_SOURCE_REF` 手工固定，配合 `CPA2SUB2API_ALLOW_SOURCE_PIN=1`；正常部署不需要设置。

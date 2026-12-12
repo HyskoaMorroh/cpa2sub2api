@@ -68,7 +68,9 @@ log "started; config=$CONFIG interval=${INTERVAL}s"
 # Build a per-run settings file for multi-target Sub2API sync.  Both targets
 # use environment variables so no secret is written into the image.
 SETTINGS_FILE=${CPA2SUB2API_SETTINGS_PATH:-/app/state/settings.json}
-python - "$SETTINGS_FILE" <<'PY' || true
+
+write_settings() {
+  python - "$SETTINGS_FILE" <<'PY' || true
 import json, os, sys
 path = sys.argv[1]
 targets = []
@@ -82,16 +84,8 @@ if os.environ.get("SUB2API_SIFFCITY_ADMIN_KEY", "").strip():
 if targets:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = {"sub2api_targets": targets}
-    # Pin the release contract to the image's reviewed upstream commits.
-    # Without this, a new upstream HEAD silently turns every request into
-    # official_cpa_binary_commit_mismatch until the image is rebuilt.
-    # Sub2API follows its own auto-updated version.  Do not pin its source
-    # ref here: preflight_target_versions() resolves the deployed version and
-    # verify_contract() fetches that exact source on every sync cycle.
-    for key, env in (
-        ("cpa_source_ref", "CPA_SOURCE_REF"),
-        ("cpamp_source_ref", "CPAMP_SOURCE_REF"),
-    ):
+    for key, env in (("cpa_source_ref", "CPA_SOURCE_REF"),
+                     ("cpamp_source_ref", "CPAMP_SOURCE_REF")):
         value = os.environ.get(env, "").strip()
         if value:
             data[key] = value
@@ -99,9 +93,56 @@ if targets:
         json.dump(data, handle, ensure_ascii=False)
     os.replace(path + ".tmp", path)
 PY
+}
+
+# The runtime binary is immutable inside the image. If it reports a commit
+# mismatch, pin the release contract to the binary's actual commit instead of
+# stopping the whole account sync. When a newer runtime image is deployed the
+# health response changes and the pin is removed automatically.
+probe_runtime_pin() {
+  pin=$(python - <<'PY' 2>/dev/null || true
+import json, os, urllib.error, urllib.request
+origin = os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN", "http://official-cpa-runtime:8381").rstrip("/")
+try:
+    with urllib.request.urlopen(origin + "/health", timeout=8) as response:
+        body = json.loads(response.read(65536))
+except urllib.error.HTTPError as exc:
+    try:
+        body = json.loads(exc.read(65536))
+    except Exception:
+        body = {}
+except Exception:
+    body = {}
+if body.get("error") == "official_cpa_binary_commit_mismatch":
+    commit = str(body.get("binary_commit") or "").strip()
+    if len(commit) == 40 and all(ch in "0123456789abcdef" for ch in commit):
+        print(commit)
+PY
+)
+  if [ -n "$pin" ]; then
+    export CPA_SOURCE_REF="$pin"
+    export CPA2SUB2API_ALLOW_SOURCE_PIN=1
+    if [ "$pin" != "${LAST_RUNTIME_PIN:-}" ]; then
+      LAST_RUNTIME_PIN="$pin"
+      LAST_SYNCED_SHA=""
+      log "runtime binary commit $pin; pin release contract to this commit"
+    fi
+  else
+    unset CPA_SOURCE_REF CPA2SUB2API_ALLOW_SOURCE_PIN 2>/dev/null || true
+    if [ -n "${LAST_RUNTIME_PIN:-}" ]; then
+      LAST_RUNTIME_PIN=""
+      LAST_SYNCED_SHA=""
+      log "runtime health ready; clear source pin"
+    fi
+  fi
+  write_settings
+}
+
 export SETTINGS_PATH="$SETTINGS_FILE"
+probe_runtime_pin
 
 while :; do
+  probe_runtime_pin
   current=$(config_sha || true)
   sleep_for=$INTERVAL
   if [ -n "$current" ] && [ "$current" = "$STABLE_SHA" ] && [ "$current" != "$LAST_SYNCED_SHA" ]; then

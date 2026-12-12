@@ -17,6 +17,7 @@ RUN grep -q -- '--all-targets' /app/config-sync.sh \
 RUN grep -q 'seakee/CPA-Manager-Plus' /app/build_sub2api_release.py \
     && grep -q 'user-agent.*originator' /app/official_cpa_runtime.py
 # Overlay the current sync/runtime code without rebuilding the Go layer.
+COPY tool.py /app/tool.py
 COPY build_sub2api_release.py /app/build_sub2api_release.py
 COPY official_cpa_runtime.py /app/official_cpa_runtime.py
 COPY image_normalize.py /app/image_normalize.py

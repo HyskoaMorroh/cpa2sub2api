@@ -4217,8 +4217,14 @@ def latest_official_source_settings(settings):
                     raise ValueError("必须使用官方 GitHub 动态来源：" + kind)
         adapter["repo"] = spec["repo"]
         adapter["ref"] = spec["ref"]
+        explicit_ref = str(result.get(kind + "_source_ref") or "").strip()
+        if explicit_ref and os.environ.get("CPA2SUB2API_ALLOW_SOURCE_PIN", "").strip().lower() in {"1", "true", "yes"}:
+            if not re.fullmatch(r"[0-9a-f]{40}", explicit_ref):
+                raise ValueError("固定源码 ref 必须是 40 位小写 commit：" + kind)
+            adapter["ref"] = explicit_ref
         sources[kind] = adapter
-        result.pop(kind + "_source_ref", None)
+        if not (explicit_ref and os.environ.get("CPA2SUB2API_ALLOW_SOURCE_PIN", "").strip().lower() in {"1", "true", "yes"}):
+            result.pop(kind + "_source_ref", None)
         result.pop(kind + "_source_repo", None)
     result["dynamic_contract_sources"] = sources
     return result
