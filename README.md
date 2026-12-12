@@ -300,3 +300,21 @@ config-sync 每轮读取 `official-cpa-runtime /health`：
 - runtime 返回 `official_cpa_binary_commit_mismatch`：自动把 release 固定到 runtime 二进制的实际 commit，继续同步账号，状态日志写 `pin release contract`。
 - 换上新 runtime 镜像后，health 恢复 ready，config-sync 自动清除 pin，重新跟随最新源码。
 - 可用 `CPA_SOURCE_REF` / `CPAMP_SOURCE_REF` 手工固定，配合 `CPA2SUB2API_ALLOW_SOURCE_PIN=1`；正常部署不需要设置。
+
+## 镜像内置代理（可选）
+
+`swhesong/cpa2sub2api:latest` 镜像内置 Mihomo。部署时只需在 `.env` 填：
+
+```env
+MIHOMO_SUBSCRIPTION_URL=https://你的机场订阅地址
+```
+
+或由 compose 传入。runtime 容器启动时会：
+
+- 下载 Clash/Mihomo YAML 订阅到容器 `/tmp`（不写 VPS 文件）
+- 启动容器内 `mihomo`，监听 `127.0.0.1:7890`
+- 在 CPA consumer 的执行副本中注入 `requests.proxy-url`
+- 源 `config.yaml` 保持不含 proxy，因此账号同步不会因 proxy 字段停止
+- 清空 `MIHOMO_SUBSCRIPTION_URL` 即恢复直连
+
+VPS 不需要安装 Clash，也不需要新增配置文件；只需更新 runtime 镜像并填 `.env`。

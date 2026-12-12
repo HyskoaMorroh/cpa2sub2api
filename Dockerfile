@@ -5,11 +5,14 @@
 ARG PYTHON_IMAGE
 ARG OFFICIAL_CPA_IMAGE
 ARG OFFICIAL_CPA_GO_IMAGE
+ARG MIHOMO_IMAGE=metacubex/mihomo:latest
 # Resolved by CI from the latest upstream release; never hardcode a stale tag.
 ARG CPA_SOURCE_COMMIT
 ARG CPA_SOURCE_VERSION
 
 FROM ${OFFICIAL_CPA_IMAGE} AS official-cpa
+
+FROM ${MIHOMO_IMAGE} AS mihomo
 
 FROM ${PYTHON_IMAGE} AS cpa-pin-source
 ARG CPA_SOURCE_COMMIT
@@ -65,6 +68,7 @@ COPY --chown=app:app tool.py admin_io.py model_selection.py model_probe.py prici
      reviewed_dynamic_contracts.json entrypoint.sh ./
 COPY --chown=app:app official_cpa_runtime.py ./
 COPY --from=cpa-pinned --chown=app:app /CLIProxyAPI/CLIProxyAPI /CLIProxyAPI/CLIProxyAPI
+COPY --from=mihomo /mihomo /usr/local/bin/mihomo
 COPY --chown=app:app third_party/CLIProxyAPI.LICENSE third_party/CLIProxyAPI.NOTICE.txt ./third_party/
 COPY --chown=app:app docs/dynamic-source-contracts.md docs/official-cpa.compose.example.yml ./docs/
 COPY --chown=app:app .env.example ./

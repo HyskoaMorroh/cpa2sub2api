@@ -11,6 +11,48 @@ set -eu
 
 APP_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
+start_mihomo() {
+    [ -n "${MIHOMO_SUBSCRIPTION_URL:-}" ] || return 0
+    MIHOMO_DIR=/tmp/mihomo
+    mkdir -p "$MIHOMO_DIR/providers"
+    python - "$MIHOMO_SUBSCRIPTION_URL" "$MIHOMO_DIR/config.yaml" <<'PY'
+import base64, pathlib, sys, urllib.request, yaml
+url, out = sys.argv[1], pathlib.Path(sys.argv[2])
+raw = urllib.request.urlopen(url, timeout=30).read()
+try:
+    text = raw.decode("utf-8")
+except UnicodeDecodeError:
+    text = ""
+try:
+    parsed = yaml.safe_load(text)
+except Exception:
+    parsed = None
+if not isinstance(parsed, dict):
+    try:
+        text = base64.b64decode(raw).decode("utf-8")
+        parsed = yaml.safe_load(text)
+    except Exception:
+        parsed = None
+if not isinstance(parsed, dict) or not any(k in parsed for k in ("proxies", "proxy-providers", "proxy-groups")):
+    raise SystemExit("MIHOMO_SUBSCRIPTION_URL did not return a Clash/Mihomo YAML subscription")
+out.write_text(text, encoding="utf-8")
+PY
+    mihomo -d "$MIHOMO_DIR" -f "$MIHOMO_DIR/config.yaml" >/tmp/mihomo.log 2>&1 &
+    python - <<'PY'
+import socket, time
+deadline = time.time() + 25
+while time.time() < deadline:
+    try:
+        with socket.create_connection(("127.0.0.1", 7890), timeout=1):
+            raise SystemExit(0)
+    except OSError:
+        time.sleep(0.3)
+raise SystemExit("mihomo did not listen on 127.0.0.1:7890")
+PY
+    export CPA2SUB2API_OFFICIAL_PROXY_URL="${CPA2SUB2API_OFFICIAL_PROXY_URL:-http://127.0.0.1:7890}"
+}
+
+
 # No arguments: the earlier default entry `generate`, kept for compatibility.
 # The current entry is `release` and has to be named explicitly.
 if [ "$#" -eq 0 ]; then
@@ -18,7 +60,10 @@ if [ "$#" -eq 0 ]; then
 fi
 
 case "$1" in
-    official-runtime)    shift; exec python "$APP_DIR/official_cpa_runtime.py" "$@" ;;
+    official-runtime)
+        shift
+        start_mihomo
+        exec python "$APP_DIR/official_cpa_runtime.py" "$@" ;;
     # Recommended flow: generate the Sub2API import file from config.yaml and,
     # when asked, preview or run the sync. Field names are checked against the
     # CPA and Sub2API official repositories (a file checked within the last five

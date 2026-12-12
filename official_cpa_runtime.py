@@ -674,6 +674,13 @@ class OfficialRuntime:
             server.update(host=origin.hostname, port=origin.port)
             if isinstance(server.get("tls"), dict):
                 server["tls"]["enable"] = False
+            proxy_url = os.environ.get("CPA2SUB2API_OFFICIAL_PROXY_URL", "").strip()
+            if proxy_url:
+                requests_config = execution_document.get("requests")
+                if not isinstance(requests_config, dict):
+                    requests_config = {}
+                    execution_document["requests"] = requests_config
+                requests_config["proxy-url"] = proxy_url
             source_bytes = yaml.safe_dump(execution_document, sort_keys=False, allow_unicode=True).encode("utf-8")
             _atomic_write(source_path, source_bytes)
             if yaml.safe_load(source_path.read_bytes()) != execution_document:
