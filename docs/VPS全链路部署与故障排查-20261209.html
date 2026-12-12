@@ -172,4 +172,28 @@ M 文件补充后恢复</pre></div>
 <div class="ok"><b>验收：</b>UPSTREAM-02 只 gpt-6.1-sol；UPSTREAM-01 不出现 16 个；UPSTREAM-03 gemini 不写全量 11 个；UPSTREAM-04 claude 不用全量；UPSTREAM-05 带 Codex 头可 200。</div>
 <p class="small">生成后仍需人工检查，不能因为没有报错就直接上传 VPS。</p>
 </section>
+
+<section class="card" id="command-cheatsheet">
+<h2>11. 命令速查（配置更新）</h2>
+<p class="small">只改 config.yaml 不需要 pull/recreate；上传后 config-sync 会自动同步。</p>
+<h3>11.1 本地生成</h3>
+<pre><code>cd <cpa-injector>
+
+python cpa_account_injector.py --config config.yaml --accounts accounts.txt --sites custom_models.yaml --target official --out out/config.official.yaml --probe-all --refresh-site-inventory --browser-inventory --no-live-model-audit -y</code></pre>
+<p>也可以双击 <code>启动图形界面.cmd</code>，在「生成」页执行。</p>
+<h3>11.2 上传 VPS</h3>
+<pre><code>scp <cpa-injector>\out\config.official.yaml root@&lt;VPS&gt;:/opt/deploy/config.yaml</code></pre>
+<h3>11.3 自动同步</h3>
+<pre><code>cd /opt/deploy
+docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pre>
+<p>看到 <code>release ready</code> 即完成；不需要手工 activate。</p>
+<h3>11.4 更新镜像</h3>
+<pre><code>cd /opt/deploy
+docker compose pull official-cpa-runtime cpa2sub2api-config-sync
+docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime cpa2sub2api-config-sync</code></pre>
+<h3>11.5 验收</h3>
+<pre><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'cat /app/state/config-sync-status.json'
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'find /app/out/targets -name sync-report.json -print'</code></pre>
+<p class="small">完整说明：<code>配置更新命令.md</code> / <code>配置同步命令.md</code>。</p>
+</section>
 </main></div></div></body></html>
