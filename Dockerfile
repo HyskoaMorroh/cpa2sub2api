@@ -69,7 +69,7 @@ COPY --chown=app:app third_party/CLIProxyAPI.LICENSE third_party/CLIProxyAPI.NOT
 COPY --chown=app:app docs/dynamic-source-contracts.md docs/official-cpa.compose.example.yml ./docs/
 COPY --chown=app:app .env.example ./
 COPY --chown=app:app relay/__init__.py relay/config.py ./relay/
-COPY --chown=app:app README.md DOCKER_DEPLOY.md tutorial.html LICENSE ./
+COPY --chown=app:app README.md DOCKER_DEPLOY.md LICENSE ./
 RUN chmod 0755 /app/entrypoint.sh
 
 ENV SETTINGS_PATH=/app/state/settings.json \
