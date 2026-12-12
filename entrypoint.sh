@@ -42,7 +42,11 @@ for url in subs + direct_urls:
 
 proxies, names = [], []
 for url in subs:
-    parsed = read_subscription(url)
+    try:
+        parsed = read_subscription(url)
+    except Exception as exc:
+        print("skip unreadable subscription %s: %s" % (url, exc), file=sys.stderr)
+        continue
     for item in parsed.get("proxies") or []:
         if not isinstance(item, dict) or not item.get("name"):
             continue
