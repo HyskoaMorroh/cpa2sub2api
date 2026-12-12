@@ -48,6 +48,11 @@ pre code, .command-box pre code { color: #123b6d !important; background: transpa
 .scenario-card.purple{border-left:5px solid #6941c6;background:#faf7ff}
 .scenario-card.red{border-left:5px solid #b42318;background:#fff7f6}
 @media(max-width:900px){.scenario-grid{grid-template-columns:1fr}}
+
+/* Make scenario cards readable on one column */
+.scenario-grid{grid-template-columns:1fr !important}
+.scenario-card pre{white-space:pre-wrap !important;overflow-wrap:anywhere !important;word-break:break-word !important}
+.scenario-card table{table-layout:auto}
 </style></head><body><div class="wrap"><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive。</div>
 <div class="hero"><h1>模型处理全矩阵</h1><p>2026-12-10 现行唯一规则：A 网站清单、A′ LinuxDo、B 在线检测、H 历史证据、M 人工证据；并集、两代、低档/flash、404 TTL、无证据 placeholder。</p><div class="badges"><span class="badge">A / A′ / B / H / M</span><span class="badge">按 host + section 对应类型</span><span class="badge">不删除上游/Key</span><span class="badge">探活失败只降优先级</span></div></div>
 <div class="layout"><nav class="toc"><b>目录</b>
