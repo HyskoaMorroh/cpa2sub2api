@@ -51,6 +51,8 @@ for url in subs:
         if not isinstance(item, dict) or not item.get("name"):
             continue
         name = str(item["name"])
+        if re.search(r"(剩余流量|距離下次|距离下次|套餐到期|到期时间|重置时间|官网)", name):
+            continue
         if name in names:
             continue
         names.append(name)
