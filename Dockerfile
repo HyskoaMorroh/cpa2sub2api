@@ -66,7 +66,7 @@ COPY --chown=app:app tool.py admin_io.py model_selection.py model_probe.py prici
      native_supported_export.py native_supported_calibration.py \
      native_supported_sync.py supported_apply.py scheduled_plans.py build_sub2api_release.py compare_native_exports.py priority_policy.py \
      reviewed_dynamic_contracts.json entrypoint.sh ./
-COPY --chown=app:app official_cpa_runtime.py ./
+COPY --chown=app:app official_cpa_runtime.py mihomo_health.py ./
 COPY --from=cpa-pinned --chown=app:app /CLIProxyAPI/CLIProxyAPI /CLIProxyAPI/CLIProxyAPI
 COPY --from=mihomo /mihomo /usr/local/bin/mihomo
 COPY --chown=app:app third_party/CLIProxyAPI.LICENSE third_party/CLIProxyAPI.NOTICE.txt ./third_party/

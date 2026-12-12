@@ -15,9 +15,9 @@ start_mihomo() {
     [ -n "${MIHOMO_SUBSCRIPTION_URLS:-${MIHOMO_SUBSCRIPTION_URL:-}}" ] || [ -n "${MIHOMO_PROXY_URLS:-}" ] || return 0
     MIHOMO_DIR=/tmp/mihomo
     mkdir -p "$MIHOMO_DIR/providers"
-    python - "$MIHOMO_DIR/config.yaml" <<'PY'
-import os, pathlib, re, sys, urllib.parse, urllib.request, yaml
-out = pathlib.Path(sys.argv[1])
+    python - "$MIHOMO_DIR/config.yaml" "$MIHOMO_DIR/priority.json" <<'PY'
+import json, os, pathlib, re, sys, urllib.parse, urllib.request, yaml
+config_path, priority_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 raw_urls = os.environ.get("MIHOMO_SUBSCRIPTION_URLS") or os.environ.get("MIHOMO_SUBSCRIPTION_URL") or ""
 subs = [u.strip() for u in raw_urls.replace("\n", ",").split(",") if u.strip()]
 direct_urls = [u.strip() for u in (os.environ.get("MIHOMO_PROXY_URLS") or "").replace("\n", ",").split(",") if u.strip()]
@@ -39,14 +39,6 @@ for url in subs + direct_urls:
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in {"http", "https", "socks5", "socks5h"} or not parsed.hostname:
         raise SystemExit("invalid proxy URL: " + url)
-
-# Single subscription: preserve its own groups/rules.
-if len(subs) == 1 and not direct_urls:
-    parsed = read_subscription(subs[0])
-    if not any(k in parsed for k in ("proxies", "proxy-providers", "proxy-groups")):
-        raise SystemExit("single subscription has no Clash proxies")
-    out.write_text(yaml.safe_dump(parsed, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    raise SystemExit(0)
 
 proxies, names = [], []
 for url in subs:
@@ -82,23 +74,23 @@ tw = select(r"(台湾|台灣|taiwan|\btw\b|(?:^|[-_])tw(?:[-_]|$))")
 hk = select(r"(香港|hong\s*kong|\bhk\b|(?:^|[-_])hk(?:[-_]|$))")
 cn = set(select(r"(中国|中國|china|mainland|回国|回國|\bcn\b|(?:^|[-_])cn(?:[-_]|$))"))
 overseas = [name for name in names if name not in set(tw + hk + list(cn))]
-
-groups = []
-def add_group(name, members):
-    if not members:
-        return
-    groups.append({"name": name, "type": "url-test", "proxies": members,
-                   "url": health, "interval": 300, "tolerance": 50, "lazy": False})
-add_group("TAIWAN", tw)
-add_group("HONGKONG", hk)
-add_group("OVERSEAS", overseas)
-add_group("AUTO", names)
-priority = [g["name"] for g in groups if g["name"] != "AUTO"]
-groups.append({"name": "PRIORITY", "type": "fallback",
-               "proxies": priority + ["AUTO"], "url": health, "interval": 300, "lazy": False})
-config = {"mixed-port": 7890, "allow-lan": True, "bind-address": "*", "mode": "rule", "log-level": "info",
-          "proxies": proxies, "proxy-groups": groups, "rules": ["MATCH,PRIORITY"]}
-out.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
+# Required order: Taiwan -> other overseas (excluding mainland) -> Hong Kong.
+groups = [
+    {"name": "TAIWAN", "nodes": tw},
+    {"name": "OVERSEAS", "nodes": overseas},
+    {"name": "HONGKONG", "nodes": hk},
+]
+groups = [g for g in groups if g["nodes"]]
+if not groups:
+    groups = [{"name": "AUTO", "nodes": names}]
+config = {
+    "mixed-port": 7890, "allow-lan": True, "bind-address": "*", "mode": "rule", "log-level": "info",
+    "external-controller": "127.0.0.1:9090", "proxies": proxies,
+    "proxy-groups": [{"name": "PRIORITY", "type": "select", "proxies": names}],
+    "rules": ["MATCH,PRIORITY"],
+}
+config_path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
+priority_path.write_text(json.dumps({"groups": groups, "all": names}, ensure_ascii=False), encoding="utf-8")
 PY
     mihomo -d "$MIHOMO_DIR" -f "$MIHOMO_DIR/config.yaml" >/tmp/mihomo.log 2>&1 &
     python - <<'PY'
@@ -112,6 +104,11 @@ while time.time() < deadline:
         time.sleep(0.3)
 raise SystemExit("mihomo did not listen on 127.0.0.1:7890")
 PY
+    python -u /app/mihomo_health.py --controller http://127.0.0.1:9090 \
+        --priority-file "$MIHOMO_DIR/priority.json" \
+        --test-url "$MIHOMO_HEALTH_CHECK_URL" \
+        --threshold "${MIHOMO_LATENCY_THRESHOLD:-800}" \
+        --interval "${MIHOMO_SWITCH_INTERVAL:-60}" >>/tmp/mihomo-health.log 2>&1 &
     export CPA2SUB2API_OFFICIAL_PROXY_URL="${CPA2SUB2API_OFFICIAL_PROXY_URL:-http://127.0.0.1:7890}"
 }
 
