@@ -24,7 +24,8 @@ direct_urls = [u.strip() for u in (os.environ.get("MIHOMO_PROXY_URLS") or "").re
 health = os.environ.get("MIHOMO_HEALTH_CHECK_URL", "https://www.gstatic.com/generate_204").strip()
 
 def read_subscription(url):
-    raw = urllib.request.urlopen(url, timeout=30).read()
+    request = urllib.request.Request(url, headers={"User-Agent": "clash.meta"})
+    raw = urllib.request.urlopen(request, timeout=30).read()
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
