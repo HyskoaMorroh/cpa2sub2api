@@ -18,6 +18,7 @@ RUN grep -q 'cpamp-hq/cpamp' /app/build_sub2api_release.py \
     && grep -q 'user-agent.*originator' /app/official_cpa_runtime.py
 # Overlay the current sync/runtime code without rebuilding the Go layer.
 COPY tool.py /app/tool.py
+COPY dynamic_source_contract.py /app/dynamic_source_contract.py
 COPY build_sub2api_release.py /app/build_sub2api_release.py
 COPY official_cpa_runtime.py /app/official_cpa_runtime.py
 COPY image_normalize.py /app/image_normalize.py
