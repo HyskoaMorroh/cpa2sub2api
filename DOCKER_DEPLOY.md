@@ -275,3 +275,20 @@ custom_models 全量兜底
 ## 人工截图优先级
 
 人工截图 A′ 只作为最后兜底：在线检测 B 或网站清单 A/历史 H 存在时不读取截图；以后在线检测到新模型时截图自动失效，不会旧图污染新配置。
+
+## 配置更新命令（通用）
+
+```powershell
+cd <cpa-injector>
+python cpa_account_injector.py --config config.yaml --accounts accounts.txt --sites custom_models.yaml --target official --out out/config.official.yaml --probe-all --refresh-site-inventory --browser-inventory --no-live-model-audit -y
+scp out/config.official.yaml root@<VPS>:/opt/deploy/config.yaml
+```
+
+只改 config.yaml 不需要 pull/recreate；更新镜像时才执行：
+
+```bash
+cd /opt/deploy
+docker compose pull official-cpa-runtime cpa2sub2api-config-sync
+docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime cpa2sub2api-config-sync
+```
+
