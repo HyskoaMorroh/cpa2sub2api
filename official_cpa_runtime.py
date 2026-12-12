@@ -826,7 +826,11 @@ class OfficialRuntime:
                                       or route_id not in self.consumer_routes):
                 return web.json_response({"error": "source_route_binding_missing"}, status=403)
             path = _path(path)
-            if path == "/v1/models" and route is not None:
+            # Sub2API Gemini model sync asks for `/v1beta/models` with
+            # `x-goog-api-key` (the route token), not the OpenAI path. Return
+            # the same synthetic catalog for both so the sync button does not
+            # fall through to the consumer with an empty model body.
+            if path in {"/v1/models", "/v1beta/models"} and route is not None:
                 return web.json_response({"object": "list", "data": [
                     {"id": model, "object": "model", "owned_by": "cpa"} for model in route["models"]]})
             body = await request.read()
@@ -1026,3 +1030,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
