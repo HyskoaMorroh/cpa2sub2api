@@ -59,6 +59,9 @@ pre code, .command-box pre code { color: #123b6d !important; background: transpa
 <a href="#s1">1. 五类证据</a><a href="#s2">2. 总矩阵</a><a href="#s3">3. 特殊情况</a><a href="#s4">4. accounts 实例</a><a href="#s5">5. 类型规则</a><a href="#s6">6. 演算实例</a><a href="#s7">7. LinuxDo</a><a href="#s8">8. 清理/恢复/TTL</a><a href="#s9">9. 最终链路与验收</a><div class="toc-group" data-chapter="12"><div class="toc-row"><a href="#runtime-alignment">12. runtime 自动对齐</a></div></div>
 </nav>
 
+
+
+<main>
 <section class="card" id="scenario">
 <h2>0. 先选场景：你到底改了什么？</h2>
 <div class="ok"><b>不要从第 1 章顺序执行。</b> 先看这张图，只执行与你的变化对应的那一行。</div>
@@ -125,8 +128,6 @@ docker compose --profile official-cpa logs --tail=200 cpa2sub2api-config-sync</c
 
 <div class="danger"><b>最常见错误：</b>只改了 <code>config.yaml</code>，却执行了 <code>docker compose pull</code> 和 <code>--force-recreate</code>。这不是更新配置，是更新镜像。</div>
 </section>
-
-<main>
 <section class="card" id="s1"><h2>1. 五类证据</h2><div class="legend"><span class="pill blue">A 网站清单</span><span class="pill purple">A′ LinuxDo</span><span class="pill green">B 在线检测</span><span class="pill amber">H 历史</span><span class="pill red">M 人工文件</span></div>
 <table><colgroup><col style="width:14%"><col style="width:30%"><col style="width:56%"></colgroup><thead><tr><th>标记</th><th>含义</th><th>来源/用途</th></tr></thead><tbody>
 <tr><td><b>A</b></td><td>网站公开/登录模型清单</td><td>网站模型页、登录后页面；站点级证据</td></tr>
