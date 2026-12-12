@@ -57,6 +57,7 @@ pre code, .command-box pre code { color: #123b6d !important; background: transpa
 <div class="hero"><h1>模型处理全矩阵</h1><p>2026-12-10 现行唯一规则：A 网站清单、A′ LinuxDo、B 在线检测、H 历史证据、M 人工证据；并集、两代、低档/flash、404 TTL、无证据 placeholder。</p><div class="badges"><span class="badge">A / A′ / B / H / M</span><span class="badge">按 host + section 对应类型</span><span class="badge">不删除上游/Key</span><span class="badge">探活失败只降优先级</span></div></div>
 <div class="layout"><nav class="toc"><b>目录</b>
 <a href="#s1">1. 五类证据</a><a href="#s2">2. 总矩阵</a><a href="#s3">3. 特殊情况</a><a href="#s4">4. accounts 实例</a><a href="#s5">5. 类型规则</a><a href="#s6">6. 演算实例</a><a href="#s7">7. LinuxDo</a><a href="#s8">8. 清理/恢复/TTL</a><a href="#s9">9. 最终链路与验收</a><div class="toc-group" data-chapter="12"><div class="toc-row"><a href="#runtime-alignment">12. runtime 自动对齐</a></div></div>
+<div class="toc-group" data-chapter="13"><div class="toc-row"><a href="#image-proxy">13. 镜像内置代理</a></div></div>
 </nav>
 
 
@@ -358,5 +359,42 @@ docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pr
 <li>不要绕过 <code>official_cpa_binary_commit_mismatch</code> 校验；旧二进制跑新配置会产生字段不兼容。</li>
 <li>自动 pin 只保证账号同步不中断；要真正使用最新 CPA，仍需更新 runtime 镜像。</li>
 </ul>
+</section>
+
+<section class="card" id="image-proxy">
+<h2>13. 镜像内置 Mihomo 代理（VPS 不需要装 Clash）</h2>
+<div class="ok"><b>代理内置在 runtime 镜像里，VPS 只改 <code>.env</code> 并更新镜像，不需要新建 mihomo 文件。</b></div>
+<h3>13.1 设置订阅地址</h3>
+<p>在 VPS 的 <code>/opt/deploy/.env</code> 填：</p>
+<pre><code>MIHOMO_SUBSCRIPTION_URL=https://你的机场订阅地址</code></pre>
+<p>订阅必须是 Clash/Mihomo YAML；留空表示直连。</p>
+<h3>13.2 更新 runtime 镜像</h3>
+<pre><code>cd /opt/deploy
+
+docker compose pull official-cpa-runtime
+
+docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime</code></pre>
+<p>镜像启动时会：</p>
+<ol>
+<li>下载订阅到容器 <code>/tmp</code>，不写 VPS 文件。</li>
+<li>在容器内启动 <code>mihomo</code>，监听 <code>127.0.0.1:7890</code>。</li>
+<li>在 CPA consumer 的执行副本中注入 <code>requests.proxy-url</code>。</li>
+<li>源 <code>config.yaml</code> 仍不含 proxy，账号同步不会因此停止。</li>
+</ol>
+<h3>13.3 验证</h3>
+<pre><code>docker exec -it deploy-official-cpa-runtime-1 sh -c '
+  command -v mihomo
+  mihomo -v
+'
+
+docker exec -it deploy-official-cpa-runtime-1 python -c '
+import json, urllib.request
+print(json.load(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=10)))
+'</code></pre>
+<p>health 必须是 <code>ready</code>；然后看 config-sync 日志出现 <code>release ready</code>。</p>
+<h3>13.4 关闭代理</h3>
+<pre><code># .env
+MIHOMO_SUBSCRIPTION_URL=</code></pre>
+<p>重新创建 runtime 后恢复直连；不需要删除任何代理文件。</p>
 </section>
 </main></div></div></body></html>
