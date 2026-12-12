@@ -350,10 +350,13 @@ MIHOMO_PROXY_URLS=http://user:pass@1.2.3.4:7890,socks5://5.6.7.8:1080
 生成的内置 Mihomo 配置按以下顺序选择：
 
 ```text
-1. 台湾节点（TAIWAN）
-2. 其他海外节点（OVERSEAS，排除中国大陆、台湾、香港）
-3. 香港节点（HONGKONG）
-4. 全部节点兜底
+1. 美国节点（UNITED_STATES）
+2. 台湾节点（TAIWAN）
+3. 新加坡节点（SINGAPORE）
+4. 英国节点（UNITED_KINGDOM）
+5. 其他海外节点（OVERSEAS，排除大陆、美国、台湾、新加坡、英国、香港）
+6. 香港节点（HONGKONG）
+7. 全部节点兜底
 ```
 
 容器内 `mihomo_health.py` 每 60 秒测每个节点延迟：

@@ -70,13 +70,20 @@ if not names:
 def select(pattern):
     return [name for name in names if re.search(pattern, name, re.I)]
 
+us = select(r"(美国|美國|united\s*states|america|\bus\b|\busa\b|(?:^|[-_])us(?:[-_]|$))")
 tw = select(r"(台湾|台灣|taiwan|\btw\b|(?:^|[-_])tw(?:[-_]|$))")
+sg = select(r"(新加坡|singapore|\bsg\b|(?:^|[-_])sg(?:[-_]|$))")
+uk = select(r"(英国|英國|united\s*kingdom|britain|england|\buk\b|(?:^|[-_])uk(?:[-_]|$))")
 hk = select(r"(香港|hong\s*kong|\bhk\b|(?:^|[-_])hk(?:[-_]|$))")
 cn = set(select(r"(中国|中國|china|mainland|回国|回國|\bcn\b|(?:^|[-_])cn(?:[-_]|$))"))
-overseas = [name for name in names if name not in set(tw + hk + list(cn))]
-# Required order: Taiwan -> other overseas (excluding mainland) -> Hong Kong.
+priority_names = set(us + tw + sg + uk + hk + list(cn))
+overseas = [name for name in names if name not in priority_names]
+# Required order: US -> Taiwan -> Singapore -> UK -> other overseas -> Hong Kong.
 groups = [
+    {"name": "UNITED_STATES", "nodes": us},
     {"name": "TAIWAN", "nodes": tw},
+    {"name": "SINGAPORE", "nodes": sg},
+    {"name": "UNITED_KINGDOM", "nodes": uk},
     {"name": "OVERSEAS", "nodes": overseas},
     {"name": "HONGKONG", "nodes": hk},
 ]

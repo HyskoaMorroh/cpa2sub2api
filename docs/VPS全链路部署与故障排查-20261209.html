@@ -404,13 +404,19 @@ MIHOMO_SUBSCRIPTION_URLS=https://sub1.example/sub,https://sub2.example/sub
 # 或者多个直接代理端点
 MIHOMO_PROXY_URLS=http://user:pass@1.2.3.4:7890,socks5://5.6.7.8:1080</code></pre>
 <p>生成的节点组顺序：</p>
-<pre><code>TAIWAN（台湾，组内 url-test 取最低延迟）
-  ↓ 无健康节点时
+<pre><code>UNITED_STATES（美国）
+  ↓ 全部节点 >800ms
+TAIWAN（台湾）
+  ↓ 全部节点 >800ms
+SINGAPORE（新加坡）
+  ↓ 全部节点 >800ms
+UNITED_KINGDOM（英国）
+  ↓ 全部节点 >800ms
+OVERSEAS（其他海外，排除大陆、美国、台湾、新加坡、英国、香港）
+  ↓ 全部节点 >800ms
 HONGKONG（香港）
-  ↓
-OVERSEAS（其他海外，排除中国大陆）
-  ↓
-AUTO（全部节点，最低延迟兜底）</code></pre>
-<p>外层是 <code>fallback</code>，内层每 300 秒测延迟；节点名必须含地区标记（如 TW/台湾、HK/香港）才会进入对应优先组。</p>
+  ↓ 全部节点 >800ms
+全部节点兜底（最低延迟）</code></pre>
+<p>容器内 <code>mihomo_health.py</code> 每 60 秒测延迟；当前类型全部超过 <code>800ms</code> 才切换下一个类型。节点名必须含地区标记（如 TW/台湾、HK/香港）才会进入对应优先组。</p>
 </section>
 </main></div></div></body></html>
