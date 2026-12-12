@@ -418,5 +418,27 @@ HONGKONG（香港）
   ↓ 全部节点 >800ms
 全部节点兜底（最低延迟）</code></pre>
 <p>容器内 <code>mihomo_health.py</code> 每 60 秒测延迟；当前类型全部超过 <code>800ms</code> 才切换下一个类型。节点名必须含地区标记（如 TW/台湾、HK/香港）才会进入对应优先组。</p>
+
+<h3>13.6 稳定性重构：防抖与降级</h3>
+<p>当前不再按单次延迟追最低节点，而是采用：</p>
+<pre><code>硬上限：800ms
+期望值：400ms（只观测，不因它单独切换）
+最短保持：600 秒
+改善阈值：30%
+连续确认：2 轮
+当前节点失败/超限：连续 2 轮才换
+每小时最多：6 次切换
+测速：12 并发，3 个样本取中位数</code></pre>
+<p>同类型内：当前节点健康且在 800ms 内时，不因 1–5ms 波动切换；只有新节点连续 2 轮快 30% 以上，且已保持 600 秒，才切换。当前节点连续 2 轮失败或超过 800ms，才在同类型内换最低延迟；同类型全部不可用才进入下一类型。</p>
+<pre><code>MIHOMO_LATENCY_THRESHOLD=800
+MIHOMO_LATENCY_TARGET=400
+MIHOMO_MIN_HOLD_SECONDS=600
+MIHOMO_SWITCH_IMPROVEMENT=0.30
+MIHOMO_SWITCH_CONFIRM=2
+MIHOMO_FAIL_CONFIRM=2
+MIHOMO_MAX_SWITCHES_PER_HOUR=6
+MIHOMO_PROBE_WORKERS=12
+MIHOMO_SCORE_SAMPLES=3</code></pre>
+<p>仍未实现按账号/按域名固定出口；当前仍是全局出口，下一阶段才做账号粘性。</p>
 </section>
 </main></div></div></body></html>
