@@ -386,3 +386,28 @@ MIHOMO_PROXY_URLS=http://user:pass@1.2.3.4:7890,socks5://5.6.7.8:1080
 ```
 
 容器内 `mihomo_health.py` 每 60 秒通过 Mihomo API 测一次延迟，并通过 `PUT /proxies/PRIORITY` 设置当前出口；不会只在启动时选一次。
+
+### 防抖与稳定性重构
+
+默认参数：
+
+```env
+MIHOMO_LATENCY_THRESHOLD=800   # 超过即视为不可用
+MIHOMO_LATENCY_TARGET=400      # 期望值，仅用于观测
+MIHOMO_MIN_HOLD_SECONDS=600    # 选中后至少保持 10 分钟
+MIHOMO_SWITCH_IMPROVEMENT=0.30 # 新节点至少快 30% 才考虑
+MIHOMO_SWITCH_CONFIRM=2        # 连续 2 轮确认
+MIHOMO_FAIL_CONFIRM=2          # 当前节点连续 2 轮失败/超限才换
+MIHOMO_MAX_SWITCHES_PER_HOUR=6
+MIHOMO_PROBE_WORKERS=12        # 并行测速
+MIHOMO_SCORE_SAMPLES=3         # 中位数样本
+```
+
+行为：
+
+- 并行探测所有节点，取中位数延迟。
+- 当前节点在 800ms 内时，不因为 1–5ms 波动切换。
+- 只有新节点连续 2 轮快 30% 以上，且已保持 10 分钟，才切换。
+- 当前节点连续 2 轮失败或 >800ms，立即在同类型内换最低延迟。
+- 同类型全部 >800ms 连续 2 轮，才进入下一类型。
+- 每小时最多 6 次切换，避免 IP 抖动。

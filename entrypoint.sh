@@ -100,6 +100,7 @@ if not groups:
 config = {
     "mixed-port": 7890, "allow-lan": True, "bind-address": "*", "mode": "rule", "log-level": "info",
     "external-controller": "127.0.0.1:9090", "proxies": proxies,
+    "profile": {"store-selected": True}, "unified-delay": True, "tcp-concurrent": True,
     "proxy-groups": [{"name": "PRIORITY", "type": "select", "proxies": names}],
     "rules": ["MATCH,PRIORITY"],
 }
@@ -122,6 +123,14 @@ PY
         --priority-file "$MIHOMO_DIR/priority.json" \
         --test-url "$MIHOMO_HEALTH_CHECK_URL" \
         --threshold "${MIHOMO_LATENCY_THRESHOLD:-800}" \
+        --target "${MIHOMO_LATENCY_TARGET:-400}" \
+        --min-hold "${MIHOMO_MIN_HOLD_SECONDS:-600}" \
+        --improvement "${MIHOMO_SWITCH_IMPROVEMENT:-0.30}" \
+        --confirm "${MIHOMO_SWITCH_CONFIRM:-2}" \
+        --fail-confirm "${MIHOMO_FAIL_CONFIRM:-2}" \
+        --max-switches "${MIHOMO_MAX_SWITCHES_PER_HOUR:-6}" \
+        --workers "${MIHOMO_PROBE_WORKERS:-12}" \
+        --history "${MIHOMO_SCORE_SAMPLES:-3}" \
         --interval "${MIHOMO_SWITCH_INTERVAL:-60}" >>/tmp/mihomo-health.log 2>&1 &
     export CPA2SUB2API_OFFICIAL_PROXY_URL="${CPA2SUB2API_OFFICIAL_PROXY_URL:-http://127.0.0.1:7890}"
 }
