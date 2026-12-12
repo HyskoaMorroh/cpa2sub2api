@@ -396,5 +396,21 @@ print(json.load(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=1
 <pre><code># .env
 MIHOMO_SUBSCRIPTION_URL=</code></pre>
 <p>重新创建 runtime 后恢复直连；不需要删除任何代理文件。</p>
+
+<h3>13.5 多个 Clash 地址与地区优先级</h3>
+<pre><code># .env：多个订阅用逗号分隔
+MIHOMO_SUBSCRIPTION_URLS=https://sub1.example/sub,https://sub2.example/sub
+
+# 或者多个直接代理端点
+MIHOMO_PROXY_URLS=http://user:pass@1.2.3.4:7890,socks5://5.6.7.8:1080</code></pre>
+<p>生成的节点组顺序：</p>
+<pre><code>TAIWAN（台湾，组内 url-test 取最低延迟）
+  ↓ 无健康节点时
+HONGKONG（香港）
+  ↓
+OVERSEAS（其他海外，排除中国大陆）
+  ↓
+AUTO（全部节点，最低延迟兜底）</code></pre>
+<p>外层是 <code>fallback</code>，内层每 300 秒测延迟；节点名必须含地区标记（如 TW/台湾、HK/香港）才会进入对应优先组。</p>
 </section>
 </main></div></div></body></html>
