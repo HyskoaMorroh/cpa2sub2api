@@ -36,11 +36,91 @@ pre code, .command-box pre code { color: #123b6d !important; background: transpa
   box-shadow: 0 1px 3px #175cd314 !important;
 }
 .copy:hover, .copy-command:hover { background: #eaf1ff !important; }
+
+/* Scenario-first guide */
+.scenario-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0}
+.scenario-card{border:1px solid #d7e3f5;border-radius:14px;padding:16px 18px;background:#fbfdff;box-shadow:0 2px 8px #175cd30d}
+.scenario-card h3{margin:0 0 8px;font-size:17px}
+.scenario-card p{margin:6px 0 10px;color:#42526b}
+.scenario-card pre{margin:8px 0}
+.scenario-card.green{border-left:5px solid #067647;background:#f5fcf8}
+.scenario-card.orange{border-left:5px solid #b54708;background:#fffaf3}
+.scenario-card.purple{border-left:5px solid #6941c6;background:#faf7ff}
+.scenario-card.red{border-left:5px solid #b42318;background:#fff7f6}
+@media(max-width:900px){.scenario-grid{grid-template-columns:1fr}}
 </style></head><body><div class="wrap"><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive。</div>
 <div class="hero"><h1>模型处理全矩阵</h1><p>2026-12-10 现行唯一规则：A 网站清单、A′ LinuxDo、B 在线检测、H 历史证据、M 人工证据；并集、两代、低档/flash、404 TTL、无证据 placeholder。</p><div class="badges"><span class="badge">A / A′ / B / H / M</span><span class="badge">按 host + section 对应类型</span><span class="badge">不删除上游/Key</span><span class="badge">探活失败只降优先级</span></div></div>
 <div class="layout"><nav class="toc"><b>目录</b>
 <a href="#s1">1. 五类证据</a><a href="#s2">2. 总矩阵</a><a href="#s3">3. 特殊情况</a><a href="#s4">4. accounts 实例</a><a href="#s5">5. 类型规则</a><a href="#s6">6. 演算实例</a><a href="#s7">7. LinuxDo</a><a href="#s8">8. 清理/恢复/TTL</a><a href="#s9">9. 最终链路与验收</a><div class="toc-group" data-chapter="12"><div class="toc-row"><a href="#runtime-alignment">12. runtime 自动对齐</a></div></div>
 </nav>
+
+<section class="card" id="scenario">
+<h2>0. 先选场景：你到底改了什么？</h2>
+<div class="ok"><b>不要从第 1 章顺序执行。</b> 先看这张图，只执行与你的变化对应的那一行。</div>
+<p><img src="images/scenario-decision-tree.png" alt="场景决策图：只改配置、改镜像、上游自动更新、回滚" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></p>
+<div class="scenario-grid">
+<div class="scenario-card green"><h3>A. 只改 config.yaml / accounts.txt / 模型</h3>
+<p>只更新账号、站点、模型、密钥。</p>
+<pre><code># Windows
+cd <cpa-injector>
+python cpa_account_injector.py --config config.yaml --accounts accounts.txt --sites custom_models.yaml --target official --out out/config.official.yaml --probe-all --refresh-site-inventory --browser-inventory --no-live-model-audit -y
+
+scp out\config.official.yaml root@&lt;VPS&gt;:/opt/deploy/config.yaml
+
+# VPS：只等待，不 pull，不 recreate
+docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pre>
+<p class="small"><b>作用：</b>替换账号配置；config-sync 检测到文件变化后自动生成并同步。看到 <code>release ready</code> 即完成。</p></div>
+
+<div class="scenario-card orange"><h3>B. 改镜像 / 代码 / compose / 环境变量</h3>
+<p>只有这些变化才需要重建容器。</p>
+<pre><code>cd /opt/deploy
+
+docker compose pull \
+  official-cpa-runtime \
+  cpa2sub2api-config-sync
+
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime \
+  cpa2sub2api-config-sync</code></pre>
+<p class="small"><b>作用：</b>把 runtime 二进制和同步器一起升级。只改 config.yaml 时不要执行。</p></div>
+
+<div class="scenario-card purple"><h3>C. 上游 CPA / Sub2API 自动更新</h3>
+<p>不需要手改 commit，也不需要手改 model contract。</p>
+<pre><code># 先看 health 和二进制版本
+docker exec -it official-cpa-runtime \
+  /CLIProxyAPI/CLIProxyAPI -h | head -1
+
+docker exec -it official-cpa-runtime python -c '
+import json, urllib.request
+print(json.load(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=10)))
+'</code></pre>
+<p class="small"><b>作用：</b>config-sync 自动跟随版本；commit 不一致时自动 pin 到 runtime 二进制，避免账号同步中断。新镜像健康后自动解除 pin。</p></div>
+
+<div class="scenario-card red"><h3>D. sync_failed / 502 / 503 / 回滚</h3>
+<p>先查 health 和 status，不要反复 pull。</p>
+<pre><code>docker compose --profile official-cpa ps
+
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+
+docker compose --profile official-cpa logs --tail=200 cpa2sub2api-config-sync</code></pre>
+<p class="small"><b>作用：</b>先区分 runtime 不健康、目标版本不一致、config 解析失败，再决定是否回滚。</p></div>
+</div>
+
+<h3>0.1 命令速查：在哪执行、做什么、不要做什么</h3>
+<table><thead><tr><th>场景</th><th>执行位置</th><th>只执行</th><th>作用</th><th>不要执行</th></tr></thead><tbody>
+<tr><td>只改 config.yaml</td><td>Windows + VPS</td><td><code>scp</code> 上传；VPS 看 logs</td><td>自动同步账号</td><td><code>pull</code> / <code>recreate</code></td></tr>
+<tr><td>只改 accounts.txt</td><td>Windows + VPS</td><td>先重新生成 config，再上传</td><td>新增/删除/改密钥</td><td>直接改 VPS config 不重新生成</td></tr>
+<tr><td>只改模型规则</td><td>Windows + VPS</td><td>重新生成 config 后上传</td><td>更新模型映射</td><td>重启 runtime</td></tr>
+<tr><td>改镜像/代码</td><td>VPS</td><td><code>pull</code> + 成对 <code>force-recreate</code></td><td>升级二进制和同步器</td><td>只 recreate 其中一个</td></tr>
+<tr><td>改 compose/.env</td><td>VPS</td><td><code>docker compose config --quiet</code>，再 <code>up -d</code></td><td>应用环境变量/端口</td><td>跳过语法检查</td></tr>
+<tr><td>上游自动更新</td><td>无需手工</td><td>等 config-sync；必要时更新镜像</td><td>自动对齐版本</td><td>手改 contract / commit</td></tr>
+<tr><td>回滚配置</td><td>VPS</td><td>恢复 <code>config.yaml.bak-*</code>，重启 config-sync</td><td>回到上一版账号</td><td>删除当前备份</td></tr>
+</tbody></table>
+
+<div class="danger"><b>最常见错误：</b>只改了 <code>config.yaml</code>，却执行了 <code>docker compose pull</code> 和 <code>--force-recreate</code>。这不是更新配置，是更新镜像。</div>
+</section>
+
 <main>
 <section class="card" id="s1"><h2>1. 五类证据</h2><div class="legend"><span class="pill blue">A 网站清单</span><span class="pill purple">A′ LinuxDo</span><span class="pill green">B 在线检测</span><span class="pill amber">H 历史</span><span class="pill red">M 人工文件</span></div>
 <table><colgroup><col style="width:14%"><col style="width:30%"><col style="width:56%"></colgroup><thead><tr><th>标记</th><th>含义</th><th>来源/用途</th></tr></thead><tbody>
