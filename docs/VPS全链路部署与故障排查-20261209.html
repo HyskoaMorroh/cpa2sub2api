@@ -39,7 +39,8 @@ pre code, .command-box pre code { color: #123b6d !important; background: transpa
 </style></head><body><div class="wrap"><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive。</div>
 <div class="hero"><h1>模型处理全矩阵</h1><p>2026-12-10 现行唯一规则：A 网站清单、A′ LinuxDo、B 在线检测、H 历史证据、M 人工证据；并集、两代、低档/flash、404 TTL、无证据 placeholder。</p><div class="badges"><span class="badge">A / A′ / B / H / M</span><span class="badge">按 host + section 对应类型</span><span class="badge">不删除上游/Key</span><span class="badge">探活失败只降优先级</span></div></div>
 <div class="layout"><nav class="toc"><b>目录</b>
-<a href="#s1">1. 五类证据</a><a href="#s2">2. 总矩阵</a><a href="#s3">3. 特殊情况</a><a href="#s4">4. accounts 实例</a><a href="#s5">5. 类型规则</a><a href="#s6">6. 演算实例</a><a href="#s7">7. LinuxDo</a><a href="#s8">8. 清理/恢复/TTL</a><a href="#s9">9. 最终链路与验收</a></nav>
+<a href="#s1">1. 五类证据</a><a href="#s2">2. 总矩阵</a><a href="#s3">3. 特殊情况</a><a href="#s4">4. accounts 实例</a><a href="#s5">5. 类型规则</a><a href="#s6">6. 演算实例</a><a href="#s7">7. LinuxDo</a><a href="#s8">8. 清理/恢复/TTL</a><a href="#s9">9. 最终链路与验收</a><div class="toc-group" data-chapter="12"><div class="toc-row"><a href="#runtime-alignment">12. runtime 自动对齐</a></div></div>
+</nav>
 <main>
 <section class="card" id="s1"><h2>1. 五类证据</h2><div class="legend"><span class="pill blue">A 网站清单</span><span class="pill purple">A′ LinuxDo</span><span class="pill green">B 在线检测</span><span class="pill amber">H 历史</span><span class="pill red">M 人工文件</span></div>
 <table><colgroup><col style="width:14%"><col style="width:30%"><col style="width:56%"></colgroup><thead><tr><th>标记</th><th>含义</th><th>来源/用途</th></tr></thead><tbody>
@@ -213,5 +214,63 @@ docker compose --profile official-cpa up -d --force-recreate official-cpa-runtim
 <pre><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'cat /app/state/config-sync-status.json'
 docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'find /app/out/targets -name sync-report.json -print'</code></pre>
 <p class="small">完整说明：<code>配置更新命令.md</code> / <code>配置同步命令.md</code>。</p>
+</section>
+
+<section class="card" id="runtime-alignment">
+<h2>12. runtime 版本自动对齐与恢复</h2>
+<div class="danger"><b>典型症状：</b><code>config-sync-status.json</code> 显示 <code>sync_failed</code>，日志停在 <code>Sub2API sync failed</code>，runtime <code>/health</code> 返回 HTTP 503。</div>
+<h3>12.1 真实错误</h3>
+<pre><code>{"status": "unavailable", "error": "official_cpa_binary_commit_mismatch"}</code></pre>
+<p>含义：config-sync 解析到最新 CPA commit，但 runtime 镜像里的 CLIProxyAPI 是旧 commit，runtime 主动拒绝启动 consumer。</p>
+<table><thead><tr><th>项目</th><th>示例值</th></tr></thead><tbody>
+<tr><td>配置要求 commit</td><td><code>60c4f9a7395c20c140d244740a766158137efbae</code></td></tr>
+<tr><td>runtime 二进制 commit</td><td><code>4dfba2f57e4cdb8202cce1efd33c94a75fd9cdf8</code></td></tr>
+</tbody></table>
+<h3>12.2 自动对齐机制</h3>
+<ol>
+<li>config-sync 每轮读取 runtime <code>/health</code>。</li>
+<li>runtime 正常：按最新 CPA/CPAMP contract 生成。</li>
+<li>runtime 返回 <code>official_cpa_binary_commit_mismatch</code>：从 health 读取 <code>binary_commit</code>，自动把本次 release 固定到该 commit，继续同步账号，不中断。</li>
+<li>换上新 runtime 镜像后，<code>/health</code> 恢复 <code>ready</code>，config-sync 自动清除 pin，重新跟随最新源码。</li>
+</ol>
+<p>手工固定只在回退时使用：</p>
+<pre><code>CPA_SOURCE_REF=&lt;40 位 commit&gt;
+CPAMP_SOURCE_REF=&lt;40 位 commit&gt;
+CPA2SUB2API_ALLOW_SOURCE_PIN=1</code></pre>
+<h3>12.3 更新 runtime + config-sync（成对）</h3>
+<pre><code>cd /opt/deploy
+
+docker compose pull \
+  official-cpa-runtime \
+  cpa2sub2api-config-sync
+
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime \
+  cpa2sub2api-config-sync</code></pre>
+<div class="note"><b>只改 config.yaml 时不要执行本节 pull/recreate。</b></div>
+<h3>12.4 验证</h3>
+<pre><code># 1) 二进制 commit
+docker exec -it official-cpa-runtime \
+  /CLIProxyAPI/CLIProxyAPI -h | head -1
+
+# 2) runtime health
+docker exec -it official-cpa-runtime python -c '
+import json, urllib.request
+print(json.load(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=10)))
+'
+
+# 3) 同步状态
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+
+# 4) 同步日志
+docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pre>
+<p>期望：<code>status=ready</code>、<code>health.status=ready</code>、日志出现 <code>release ready</code>。</p>
+<h3>12.5 边界</h3>
+<ul>
+<li>runtime health 503 时不要在 Windows 本地执行 <code>docker compose</code>。</li>
+<li>不要绕过 <code>official_cpa_binary_commit_mismatch</code> 校验；旧二进制跑新配置会产生字段不兼容。</li>
+<li>自动 pin 只保证账号同步不中断；要真正使用最新 CPA，仍需更新 runtime 镜像。</li>
+</ul>
 </section>
 </main></div></div></body></html>

@@ -292,3 +292,54 @@ docker compose pull official-cpa-runtime cpa2sub2api-config-sync
 docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime cpa2sub2api-config-sync
 ```
 
+## runtime 版本自动对齐
+
+症状：
+
+```json
+{"status":"unavailable","error":"official_cpa_binary_commit_mismatch"}
+```
+
+原因：config-sync 跟随最新 CPA contract，runtime 镜像里的 CLIProxyAPI 还是旧 commit。runtime 会拒绝启动 consumer，`/health` 返回 503。
+
+自动恢复：
+
+```text
+config-sync 读取 /health 的 binary_commit
+→ 自动把 release 固定到该 commit
+→ 继续同步账号
+→ 换上新 runtime 镜像后 health ready
+→ 自动清除 pin，重新跟随最新源码
+```
+
+更新 runtime 和 config-sync（必须成对）：
+
+```bash
+cd /opt/deploy
+
+docker compose pull \
+  official-cpa-runtime \
+  cpa2sub2api-config-sync
+
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime \
+  cpa2sub2api-config-sync
+```
+
+验证：
+
+```bash
+docker exec -it official-cpa-runtime \
+  /CLIProxyAPI/CLIProxyAPI -h | head -1
+
+docker exec -it official-cpa-runtime python -c '
+import json, urllib.request
+print(json.load(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=10)))
+'
+
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+```
+
+只改 config.yaml 时不要执行 pull/recreate。
+
