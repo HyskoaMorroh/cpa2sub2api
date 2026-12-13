@@ -251,7 +251,7 @@ DEFAULT_SOURCES = {
         "docs/settings.md": "https://code.claude.com/docs/en/settings.md",
         "docs/model-config.md": "https://code.claude.com/docs/en/model-config.md",
         "docs/llm-gateway.md": "https://code.claude.com/docs/en/llm-gateway.md"}},
-    "cpamp": {"repo": "cpamp-hq/cpamp", "ref": "v1.14.12", "files": [
+    "cpamp": {"repo": "cpamp-hq/cpamp", "ref": "latest", "files": [
         "apps/web/src/services/api/configFile.ts", "apps/web/src/services/api/providers.ts",
         "apps/web/src/entities/config/sections.ts", "apps/web/src/hooks/useVisualConfig.ts"], "metadata_files": []},
 }
@@ -648,6 +648,18 @@ def _smart_git_revision(source, fetch):
 
 def resolve_revision(source, fetch=public_source_http):
     """Resolve the requested branch/tag to one commit before reading any file."""
+    if source.get("ref") == "latest":
+        # "latest" means the current published release when one exists.  Keep
+        # HEAD as the fallback for repositories that do not publish releases.
+        try:
+            release = _json(_get(
+                fetch, "https://api.github.com/repos/" + source["repo"] + "/releases/latest"))
+            tag = str(release.get("tag_name") or "").strip()
+            if not tag or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,160}", tag):
+                raise ContractError("latest release tag is invalid")
+            source = dict(source, ref=tag)
+        except ContractError:
+            source = dict(source, ref="HEAD")
     try:
         text = _get(fetch, "https://api.github.com/repos/" + source["repo"] + "/commits/" + urllib.parse.quote(source["ref"], safe=""))
     except ContractError as error:
