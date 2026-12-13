@@ -152,6 +152,61 @@ CPAMP 保存 / 上传 config.yaml
 详细：[自动更新与双格式](docs/配置更新与同步命令.md)、[图文教程第 20 章](docs/VPS全链路部署与故障排查-20261209.html#dynamic-auto-update)。
 
 
+
+## 0.3 runtime commit 不一致怎么恢复
+
+![runtime commit 不一致错误链](docs/images/runtime-commit-mismatch.png)
+
+如果 config-sync 日志只写：
+
+```text
+Sub2API sync failed
+```
+
+先不要改 TARGET-A / TARGET-B，先看 runtime：
+
+```bash
+curl -sS http://127.0.0.1:8381/health | python -m json.tool
+```
+
+看到：
+
+```json
+{
+  "status": "unavailable",
+  "error": "official_cpa_binary_commit_mismatch",
+  "binary_commit": "旧 commit",
+  "expected_commit": "新 commit"
+}
+```
+
+说明 runtime 镜像和 config-sync 源码版本不一致。
+
+恢复必须成对：
+
+```bash
+cd /opt/deploy
+
+docker compose pull \
+  official-cpa-runtime \
+  cpa2sub2api-config-sync
+
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime \
+  cpa2sub2api-config-sync
+```
+
+恢复后：
+
+```text
+health: ready
+config-sync: release ready
+status.sha == sha256sum config.yaml
+```
+
+详细排查：[图文教程第 21 章](docs/VPS全链路部署与故障排查-20261209.html#runtime-commit-mismatch)。
+
+
 ## 1. 五类证据
 
 | 标记 | 含义 | 来源 |
