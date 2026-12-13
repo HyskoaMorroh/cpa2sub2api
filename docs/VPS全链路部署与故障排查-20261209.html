@@ -1219,6 +1219,135 @@ sha256sum /opt/deploy/config.yaml</code></pre>
 </table>
 </section>
 
+
+<section class="card" id="image-compression">
+<h2>22. 图片超限：压缩原理与真实边界</h2>
+<p>当前实现不是“收到图片就先压缩”，而是“先原图转发，上游拒绝后再压缩重试”。这解释了为什么日志里会先出现一次 400，但客户端最终仍可能成功。</p>
+
+<figure><img src="images/image-compression-flow.png" alt="图片超限处理：无限制直接通过、错误含字节数时压缩重试、错误无字节数时停止" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 22-1：只有上游错误里能解析出明确的字节限制，runtime 才会压缩并重试一次。</figcaption></figure>
+
+<h3>22.1 核心流程</h3>
+<pre><code>客户端请求
+→ runtime 原样转发图片
+→ 上游成功：直接返回
+→ 上游 400/413：
+   读取错误 body
+   解析 &lt;number&gt; bytes
+   解码 JSON 内联图片
+   超过限制才压缩
+   重新请求一次
+   成功：返回客户端
+   失败：返回第二次错误</code></pre>
+<div class="warn">压缩不是全量预处理。没有超限、没有错误、错误里没有明确字节数时，图片不会压缩。</div>
+
+<h3>22.2 三种上游情况</h3>
+<table>
+<thead><tr><th>上游情况</th><th>第一次请求</th><th>runtime 动作</th><th>最终结果</th></tr></thead>
+<tbody>
+<tr><td>没有图片限制</td><td>原图</td><td>不处理</td><td>原图成功</td></tr>
+<tr><td>有限制，错误含明确 bytes</td><td>原图</td><td>解析限制 → 压缩 → 重试一次</td><td>通常成功</td></tr>
+<tr><td>有限制，错误没有字节数</td><td>原图</td><td>无法解析，停止</td><td>返回上游错误</td></tr>
+<tr><td>图片是远程 URL</td><td>URL 原样</td><td>不下载、不压缩</td><td>上游自行处理或拒绝</td></tr>
+<tr><td>压缩后仍超限</td><td>原图 → 压缩图</td><td>只重试一次</td><td>返回第二次错误</td></tr>
+</tbody>
+</table>
+
+<h3>22.3 限制值从哪来</h3>
+<p>不是写死，也不是维护一张模型限制表，而是从上游错误里读取：</p>
+<pre><code>model "gpt-6.3-astra" rejects images
+larger than 1048576 bytes (got 1102335 bytes)</code></pre>
+<p>runtime 用正则提取：</p>
+<pre><code>1048576</code></pre>
+<p>然后按这个值压缩。所以：</p>
+<pre><code>限制 1 MiB → 压到 1 MiB 以下
+限制 512 KiB → 压到 512 KiB 以下
+限制 2 MiB，原图 1.1 MiB → 本来就不报错，不压缩</code></pre>
+
+<h3>22.4 压缩算法</h3>
+<pre><code>1. 只处理 JSON 里的 data:image/...;base64,...
+2. base64 解码，得到真实字节数
+3. 不超过限制：原样保留
+4. 超过限制：
+   - 有透明通道 → PNG
+   - 无透明通道 → JPEG
+5. 缩放比例：
+   1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25
+6. JPEG 质量：
+   88, 80, 72, 64, 56, 48
+7. 找到第一个 &lt;= 限制的结果
+8. 重新序列化请求，重试一次</code></pre>
+<p>支持三种常见结构：</p>
+<table>
+<thead><tr><th>协议</th><th>字段</th></tr></thead>
+<tbody>
+<tr><td>OpenAI Responses / Chat</td><td><code>image_url</code> 的 data URL</td></tr>
+<tr><td>Anthropic</td><td><code>source.type=base64</code></td></tr>
+<tr><td>Gemini</td><td><code>inline_data</code> / <code>inlineData</code></td></tr>
+</tbody>
+</table>
+
+<h3>22.5 多图与远程图</h3>
+<ul>
+<li>多张图会递归遍历，每张单独判断；只压缩超过限制的图片。</li>
+<li>远程 <code>https://...</code> 图片不下载，避免 SSRF 和重复拉取。</li>
+<li>只处理 JSON 内联图片；multipart 上传不在当前覆盖范围。</li>
+</ul>
+
+<h3>22.6 这次为什么没有触发压缩</h3>
+<p>现象：</p>
+<pre><code>model "gpt-6.3-astra" rejects images
+larger than 1048576 bytes (got 1102335 bytes)</code></pre>
+<p>根因不是压缩算法，而是 runtime 镜像漏了模块：</p>
+<pre><code>official_cpa_runtime.py
+  try:
+      import image_normalize
+  except ImportError:
+      image_normalize = None</code></pre>
+<p>Dockerfile 之前只复制：</p>
+<pre><code>official_cpa_runtime.py mihomo_health.py</code></pre>
+<p>没有复制：</p>
+<pre><code>image_normalize.py</code></pre>
+<p>结果：</p>
+<pre><code>image_normalize = None
+→ 压缩分支整体关闭
+→ 原图直接透传
+→ 上游返回 400</code></pre>
+<p>已修复：</p>
+<pre><code>COPY --chown=app:app official_cpa_runtime.py \
+  image_normalize.py mihomo_health.py ./
+RUN python -c "import image_normalize"</code></pre>
+<p>提交：<code>2994e49 fix: include image normalizer in runtime image</code>。镜像验证：<code>image_normalize_ok 1048576</code>。</p>
+
+<h3>22.7 更新后怎么确认</h3>
+<pre><code>cd /opt/deploy
+
+docker compose pull official-cpa-runtime
+
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime
+
+curl -sS http://127.0.0.1:8381/health | python -m json.tool</code></pre>
+<p>再发一次超限图片，观察 runtime 日志：</p>
+<pre><code>docker compose --profile official-cpa logs --tail=200 \
+  official-cpa-runtime | grep -E 'image limit|downscaled|retrying'</code></pre>
+<p>期望：</p>
+<pre><code>[runtime] upstream image limit 1048576 bytes;
+downscaled 1 inline image(s) and retrying</code></pre>
+<div class="note">Sub2API 可能仍记录第一次 400；只要 runtime 出现 downscaled 且客户端拿到成功响应，就说明重试生效。</div>
+
+<h3>22.8 当前边界与改进方向</h3>
+<table>
+<thead><tr><th>边界</th><th>当前行为</th><th>可选改进</th></tr></thead>
+<tbody>
+<tr><td>错误没有 bytes 数字</td><td>不压缩</td><td>支持 KB / MB / MiB 解析</td></tr>
+<tr><td>同一模型每次先吃一次 400</td><td>每次都先原图</td><td>按模型缓存已知限制，首次预压缩</td></tr>
+<tr><td>压缩后仍超限</td><td>停止，只重试一次</td><td>增加安全余量 / 更多质量档</td></tr>
+<tr><td>远程 URL</td><td>不下载</td><td>保持现状，优先安全</td></tr>
+<tr><td>multipart 上传</td><td>不处理</td><td>单独解析上传体</td></tr>
+</tbody>
+</table>
+</section>
+
 </main></div></div>
 <script>
 (function(){

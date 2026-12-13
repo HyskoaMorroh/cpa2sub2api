@@ -207,6 +207,93 @@ status.sha == sha256sum config.yaml
 详细排查：[图文教程第 21 章](docs/VPS全链路部署与故障排查-20261209.html#runtime-commit-mismatch)。
 
 
+
+## 0.4 图片超限时怎么处理
+
+![图片超限处理流程](docs/images/image-compression-flow.png)
+
+当前不是预先压缩，而是：
+
+```text
+先原图转发
+→ 上游 400/413
+→ 从错误里解析 <number> bytes
+→ 只压缩超限的 JSON 内联图片
+→ 重试一次
+```
+
+如果上游没有限制，或者原图没超限：
+
+```text
+不压缩，直接成功
+```
+
+如果错误里没有明确字节数：
+
+```text
+无法解析限制，不压缩，返回上游错误
+```
+
+### 压缩规则
+
+```text
+透明图 → PNG
+非透明图 → JPEG
+缩放：1.0 → 0.9 → ... → 0.25
+JPEG 质量：88 → 80 → ... → 48
+```
+
+只处理：
+
+```text
+OpenAI image_url data URL
+Anthropic source.type=base64
+Gemini inline_data / inlineData
+```
+
+远程 URL 不下载，multipart 不处理。
+
+### 这次为什么没压缩
+
+runtime 镜像漏了：
+
+```text
+image_normalize.py
+```
+
+导致：
+
+```text
+import image_normalize 失败
+→ image_normalize=None
+→ 压缩逻辑关闭
+```
+
+已修复：
+
+```text
+commit 2994e49
+Dockerfile COPY image_normalize.py
+```
+
+### 更新后确认
+
+```bash
+cd /opt/deploy
+docker compose pull official-cpa-runtime
+docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime
+```
+
+日志期望：
+
+```text
+[runtime] upstream image limit 1048576 bytes;
+downscaled 1 inline image(s) and retrying
+```
+
+详细原理：[图文教程第 22 章](docs/VPS全链路部署与故障排查-20261209.html#image-compression)。
+
+
 ## 1. 五类证据
 
 | 标记 | 含义 | 来源 |
