@@ -42,7 +42,6 @@
 !scheduled_plans.py
 !build_sub2api_release.py
 !official_cpa_runtime.py
-!mihomo_health.py
 !compare_native_exports.py
 !cpamp_contract.py
 !reviewed_dynamic_contracts.json
@@ -87,5 +86,13 @@ native-runtime-env.not-applied.txt
 # Config watcher sidecar
 !config-sync/
 !config-sync/entrypoint.sh
+
+!updater/
+updater/**
+!updater/Dockerfile
+
+!scripts/
+scripts/**
+!scripts/auto_update_official_cpa.sh
 
 !image_normalize.py
