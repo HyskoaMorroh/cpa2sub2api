@@ -43,6 +43,7 @@
 !build_sub2api_release.py
 !official_cpa_runtime.py
 !mihomo_health.py
+!config_audit.py
 !compare_native_exports.py
 !cpamp_contract.py
 !reviewed_dynamic_contracts.json

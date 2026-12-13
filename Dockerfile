@@ -67,6 +67,7 @@ COPY --chown=app:app tool.py admin_io.py model_selection.py model_probe.py prici
      native_supported_sync.py supported_apply.py scheduled_plans.py build_sub2api_release.py compare_native_exports.py priority_policy.py \
      reviewed_dynamic_contracts.json entrypoint.sh ./
 COPY --chown=app:app official_cpa_runtime.py image_normalize.py mihomo_health.py ./
+COPY --chown=app:app config_audit.py ./
 RUN python -c "import image_normalize"
 COPY --from=cpa-pinned --chown=app:app /CLIProxyAPI/CLIProxyAPI /CLIProxyAPI/CLIProxyAPI
 COPY --from=mihomo /mihomo /usr/local/bin/mihomo

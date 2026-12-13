@@ -6,15 +6,16 @@
 # It never replaces the one-shot release service and never rebuilds an image.
 set -u
 
-# Canonical upstream aliases.  Redirects from the old cpamp-hq/cpamp name
-# hide repository moves and make builds non-deterministic.
+# Canonical upstream aliases.  CPA-Manager-Plus was renamed from cpamp-hq/cpamp;
+# use the current repository name so release provenance stays deterministic.
 export SUB2API_REPO="${SUB2API_REPO:-Wei-Shaw/sub2api}"
 export CPA_REPO="${CPA_REPO:-router-for-me/CLIProxyAPI}"
-export CPAMP_REPO="cpamp-hq/cpamp"
+export CPAMP_REPO="${CPAMP_REPO:-seakee/CPA-Manager-Plus}"
 
 CONFIG=${CONFIG_PATH:-/app/config.yaml}
 STATE_DIR=${CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR:-/app/state}
 STATUS=${STATE_DIR}/config-sync-status.json
+AUDIT=${STATE_DIR}/config-audit.json
 INTERVAL=${CONFIG_SYNC_INTERVAL:-10}
 MAX_BACKOFF=${CONFIG_SYNC_MAX_BACKOFF:-300}
 REGISTRY_STATUS=waiting
@@ -30,12 +31,17 @@ write_status() {
   status=$1
   sha=${2:-}
   error=${3:-}
-  python - "$STATUS" "$status" "$sha" "$error" <<'PY' 2>/dev/null || true
+  python - "$STATUS" "$status" "$sha" "$error" "$AUDIT" <<'PY' 2>/dev/null || true
 import json, os, sys, time
-path, status, sha, error = sys.argv[1:5]
+path, status, sha, error, audit_path = sys.argv[1:6]
 data = {"status": status, "sha": sha, "updated": time.time()}
 if error:
     data["last_error"] = error
+try:
+    with open(audit_path, encoding="utf-8") as handle:
+        data["audit"] = json.load(handle).get("summary")
+except (OSError, ValueError, AttributeError):
+    pass
 try:
     with open(path + ".tmp", "w", encoding="utf-8") as handle:
         json.dump(data, handle, ensure_ascii=False)
@@ -60,6 +66,14 @@ yaml_ok() {
 import pathlib, sys, yaml
 yaml.safe_load(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 PY
+}
+
+audit_config() {
+  python /app/config_audit.py \
+    --config "$CONFIG" \
+    --output "$AUDIT" 2>&1 || {
+      log "config audit failed; continuing without inactive-upstream report"
+    }
 }
 
 write_status waiting "" ""
@@ -153,9 +167,11 @@ while :; do
       sleep_for=$BACKOFF
       BACKOFF=$((BACKOFF * 2)); [ "$BACKOFF" -gt "$MAX_BACKOFF" ] && BACKOFF=$MAX_BACKOFF
     else
+      audit_config
       write_status syncing "$current" ""
       log "stable config detected $current"
       sync_ok=0
+      sync_error=""
       if python /app/build_sub2api_release.py --direct \
         --keep-forced-alias-plain \
         --config "$CONFIG" \
@@ -168,11 +184,13 @@ while :; do
         if ! python /app/official_cpa_runtime.py --activate-staged; then
           sync_ok=0
           sync_error="staged runtime activation failed"
+        else
+          sync_ok=1
         fi
         if [ "$sync_ok" = 1 ] && { [ -n "${SUB2API_ADMIN_KEY:-}" ] || [ -n "${SUB2API_SIFFCITY_ADMIN_KEY:-}" ]; }; then
           # Wait for the activated generation to become ready.  Syncing while
           # the runtime is still rebuilding makes require_ready() abort.
-          python - <<'PY' || sync_ok=0
+          python - <<'PY' || { sync_ok=0; sync_error="runtime health not ready"; }
 import json, os, time, urllib.request
 origin = os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN", "http://official-cpa-runtime:8381").rstrip("/")
 deadline = time.time() + 90
@@ -192,7 +210,10 @@ PY
               --all-targets --mirror-upstreams \
               --keep-forced-alias-plain \
               --config "$CONFIG" \
-              --output /app/out/generated-release.json || sync_ok=0
+              --output /app/out/generated-release.json || {
+                sync_ok=0
+                sync_error="Sub2API target sync failed"
+              }
           fi
         fi
         if [ "$sync_ok" = 1 ]; then

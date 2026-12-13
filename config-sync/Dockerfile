@@ -14,14 +14,16 @@ ENV CPA_SOURCE_REF=${CPA_SOURCE_REF} \
 COPY --chmod=0755 config-sync/entrypoint.sh /app/config-sync.sh
 RUN grep -q -- '--all-targets' /app/config-sync.sh \
     && grep -q -- '--keep-forced-alias-plain' /app/config-sync.sh
-RUN grep -q 'cpamp-hq/cpamp' /app/build_sub2api_release.py \
-    && grep -q 'user-agent.*originator' /app/official_cpa_runtime.py
 # Overlay the current sync/runtime code without rebuilding the Go layer.
 COPY tool.py /app/tool.py
 COPY dynamic_source_contract.py /app/dynamic_source_contract.py
 COPY build_sub2api_release.py /app/build_sub2api_release.py
 COPY official_cpa_runtime.py /app/official_cpa_runtime.py
 COPY image_normalize.py /app/image_normalize.py
+COPY config_audit.py /app/config_audit.py
+RUN grep -q 'seakee/CPA-Manager-Plus' /app/build_sub2api_release.py \
+    && grep -q 'user-agent.*originator' /app/official_cpa_runtime.py \
+    && test -f /app/config_audit.py
 USER root
 RUN python -m pip install --no-cache-dir "Pillow>=10,<13"
 USER app
