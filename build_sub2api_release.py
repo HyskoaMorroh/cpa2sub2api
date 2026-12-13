@@ -324,7 +324,8 @@ def _redact(value, _inside_headers: bool = False):
 # ---------------------------------------------------------------------------
 SUB2API_REPO = os.environ.get("SUB2API_REPO", "") or "Wei-Shaw/sub2api"
 CPA_REPO = os.environ.get("CPA_REPO", "") or "router-for-me/CLIProxyAPI"
-CPAMP_REPO = os.environ.get("CPAMP_REPO", "") or "seakee/CPA-Manager-Plus"
+CPAMP_REPO = os.environ.get("CPAMP_REPO", "") or "cpamp-hq/cpamp"
+CPAMP_REF = os.environ.get("CPAMP_REF", "") or "v1.14.12"
 PRIORITY_FORMS = {
     "frontend/src/components/account/CreateAccountModal.vue": "form.priority",
     "frontend/src/components/account/EditAccountModal.vue": "form.priority",
@@ -586,7 +587,8 @@ def _current_revisions(sub2api_ref):
     refs = {}
     try:
         for repo in (CPA_REPO, CPAMP_REPO, SUB2API_REPO):
-            refs[repo] = dynamic.resolve_revision({"repo": repo, "ref": "HEAD"})["commit"]
+            ref = CPAMP_REF if repo == CPAMP_REPO else "HEAD"
+            refs[repo] = dynamic.resolve_revision({"repo": repo, "ref": ref})["commit"]
         target = dynamic.resolve_revision({"repo": SUB2API_REPO, "ref": sub2api_ref})["commit"] if sub2api_ref else refs[SUB2API_REPO]
     except dynamic.ContractError as exc:
         raise ContractError("无法核对 GitHub 提交：" + str(exc)) from None

@@ -251,7 +251,7 @@ DEFAULT_SOURCES = {
         "docs/settings.md": "https://code.claude.com/docs/en/settings.md",
         "docs/model-config.md": "https://code.claude.com/docs/en/model-config.md",
         "docs/llm-gateway.md": "https://code.claude.com/docs/en/llm-gateway.md"}},
-    "cpamp": {"repo": "seakee/CPA-Manager-Plus", "ref": "HEAD", "files": [
+    "cpamp": {"repo": "cpamp-hq/cpamp", "ref": "v1.14.12", "files": [
         "apps/web/src/services/api/configFile.ts", "apps/web/src/services/api/providers.ts",
         "apps/web/src/entities/config/sections.ts", "apps/web/src/hooks/useVisualConfig.ts"], "metadata_files": []},
 }

@@ -21,7 +21,7 @@ COPY build_sub2api_release.py /app/build_sub2api_release.py
 COPY official_cpa_runtime.py /app/official_cpa_runtime.py
 COPY image_normalize.py /app/image_normalize.py
 COPY config_audit.py /app/config_audit.py
-RUN grep -q 'seakee/CPA-Manager-Plus' /app/build_sub2api_release.py \
+RUN grep -q 'cpamp-hq/cpamp' /app/build_sub2api_release.py \
     && grep -q 'user-agent.*originator' /app/official_cpa_runtime.py \
     && test -f /app/config_audit.py
 USER root

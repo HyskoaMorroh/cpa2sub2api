@@ -15,8 +15,9 @@ import urllib.request
 REPOS = {
     "cpa": "router-for-me/CLIProxyAPI",
     "sub2api": "Wei-Shaw/sub2api",
-    "cpamp": "seakee/CPA-Manager-Plus",
+    "cpamp": "cpamp-hq/cpamp",
 }
+RELEASE_REPOS = {"cpamp"}
 
 
 def _json(url: str):
@@ -30,17 +31,21 @@ def _json(url: str):
         return json.loads(response.read().decode("utf-8"))
 
 
-def resolve(repo: str) -> dict:
-    # Always build the current default-branch tip, not a possibly stale release
-    # tag. The release tag is retained only as a human-readable version label.
+def resolve(repo: str, prefer_release: bool = False) -> dict:
+    # CPA and Sub2API follow the default-branch tip.  CPA-Manager-Plus is
+    # consumed from its latest published release, not from post-release main.
     head = str(_json("https://api.github.com/repos/%s/commits?per_page=1" % repo)[0]["sha"])
     version = "latest"
     try:
         release = _json("https://api.github.com/repos/%s/releases/latest" % repo)
         tag = str(release.get("tag_name") or "").strip()
         if tag:
-            ref = _json("https://api.github.com/repos/%s/git/ref/tags/%s" % (repo, tag))
-            if str((ref.get("object") or {}).get("sha") or "") == head:
+            release_commit = str(_json(
+                "https://api.github.com/repos/%s/commits/%s" % (repo, tag)
+            ).get("sha") or "")
+            if prefer_release and release_commit:
+                return {"version": tag, "commit": release_commit, "source": "release"}
+            if release_commit == head:
                 version = tag
     except Exception:
         pass
@@ -48,7 +53,8 @@ def resolve(repo: str) -> dict:
 
 
 def main() -> int:
-    resolved = {name: resolve(repo) for name, repo in REPOS.items()}
+    resolved = {name: resolve(repo, prefer_release=name in RELEASE_REPOS)
+                for name, repo in REPOS.items()}
     print(json.dumps(resolved, indent=2))
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
