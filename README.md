@@ -44,7 +44,7 @@ docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
 
 **只改 config.yaml 时不要 pull，也不要 force-recreate runtime。**
 
-详细命令：[配置文件修改命令速查](docs/配置文件修改命令速查.md)；图文教程：[VPS 全链路部署与故障排查](docs/VPS全链路部署与故障排查-20261209.html)。
+详细命令：[配置更新与同步命令](docs/配置更新与同步命令.md)；图文教程：[VPS 全链路部署与故障排查](docs/VPS全链路部署与故障排查-20261209.html)。
 
 
 ## 0.1 镜像已经修了什么，VPS 只需要做什么
@@ -78,7 +78,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 
 日常只上传 `config.yaml`，看到 config-sync `release ready` 即可；只改配置时不要 pull，也不要重建 runtime。
 
-详细：[最小 VPS 操作](docs/最小VPS操作.md)、[图文教程第 19 章](docs/VPS全链路部署与故障排查-20261209.html#image-vs-vps)。
+详细：[最小 VPS 操作](docs/配置更新与同步命令.md)、[图文教程第 19 章](docs/VPS全链路部署与故障排查-20261209.html#image-vs-vps)。
 
 
 ## 0.2 动态契约与自动更新（当前实现）
@@ -149,7 +149,7 @@ CPAMP 保存 / 上传 config.yaml
 不需要手工执行 config-sync
 ```
 
-详细：[自动更新与双格式](docs/最小VPS操作.md)、[图文教程第 20 章](docs/VPS全链路部署与故障排查-20261209.html#dynamic-auto-update)。
+详细：[自动更新与双格式](docs/配置更新与同步命令.md)、[图文教程第 20 章](docs/VPS全链路部署与故障排查-20261209.html#dynamic-auto-update)。
 
 
 ## 1. 五类证据

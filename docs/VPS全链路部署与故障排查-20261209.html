@@ -371,7 +371,7 @@ docker compose --profile official-cpa up -d --force-recreate official-cpa-runtim
 <h3>11.5 验收</h3>
 <pre><code>docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'cat /app/state/config-sync-status.json'
 docker compose --profile official-cpa exec -T cpa2sub2api-config-sync sh -c 'find /app/out/targets -name sync-report.json -print'</code></pre>
-<p class="small">完整说明：<code>配置更新命令.md</code> / <code>配置同步命令.md</code>。</p>
+<p class="small">完整说明：<a href="配置更新与同步命令.md">配置更新与同步命令.md</a>。</p>
 </section>
 
 <section class="card" id="runtime-alignment">
@@ -907,7 +907,7 @@ print("direct:", get(None))
 print("proxy :", get("http://127.0.0.1:7890"))
 PY</code></pre>
 <p>两个 IP 不同 = 代理生效；如果相同，检查 <code>/tmp/mihomo.log</code> 和代理环境变量。</p>
-<p>更详细的纯命令版见 <a href="配置文件修改命令速查.md">配置文件修改命令速查.md</a>。</p>
+<p>更详细的纯命令版见 <a href="配置更新与同步命令.md">配置更新与同步命令.md</a>。</p>
 </section>
 <section class="card" id="image-vs-vps">
 <h2>19. 哪些进镜像，哪些只在 VPS 配一次</h2>
