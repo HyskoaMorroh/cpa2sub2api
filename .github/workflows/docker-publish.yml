@@ -227,7 +227,7 @@ jobs:
       # Source repositories are repository variables, not hardcoded in the image.
       SUB2API_REPO: ${{ vars.SUB2API_REPO }}
       CPA_REPO: ${{ vars.CPA_REPO }}
-      CPAMP_REPO: cpamp-hq/cpamp
+      CPAMP_REPO: ${{ vars.CPAMP_REPO }}
     steps:
       - name: Mask private event emails
         shell: bash
@@ -624,4 +624,5 @@ jobs:
           labels: ${{ steps.updater_meta.outputs.labels }}
           cache-from: type=gha,scope=cpa2sub2api-updater
           cache-to: type=gha,scope=cpa2sub2api-updater,mode=max
+
 
