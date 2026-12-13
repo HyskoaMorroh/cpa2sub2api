@@ -48,6 +48,34 @@ MAX_SOURCE_ARCHIVE_EXPANDED_BYTES = 192 * 1024 * 1024
 DEFAULT_PLAN_MAX_AGE = 1800
 _BUNDLE = Path(__file__).with_name("reviewed_dynamic_contracts.json")
 _PARSED_SNAPSHOT_CACHE = OrderedDict()
+
+# CLIProxyAPI exported these helpers in newer releases. Keep the unexported
+# spelling for older pinned sources; the parser must not fail merely because
+# the upstream package made the same function public.
+CPA_GROUP_EXPANSION_RE = re.compile(
+    r"func (?:expandV8Groups|ExpandV8Groups)\([^\n]*\)\s*\([^\n]*\)\s*\{"
+)
+
+
+def _source_text(texts, preferred, markers=(), basename=None):
+    """Resolve a source role by content, not only by its historic path.
+
+    Upstream files occasionally move between packages while retaining the
+    same small, semantic function. The exact preferred path is still tried
+    first; a unique basename + marker match is accepted as a compatibility
+    fallback. Ambiguous matches fail closed instead of guessing.
+    """
+    if preferred in texts:
+        return texts[preferred]
+    name = basename or str(preferred).rsplit("/", 1)[-1]
+    candidates = [path for path, text in texts.items()
+                  if path.rsplit("/", 1)[-1] == name
+                  and all(marker in text for marker in markers)]
+    if len(candidates) == 1:
+        return texts[candidates[0]]
+    if not candidates:
+        raise ContractError("CPA source role is unavailable after a path move: " + preferred)
+    raise ContractError("CPA source role is ambiguous after a path move: " + preferred)
 _PARSED_SNAPSHOT_CACHE_LOCK = RLock()
 _PARSED_SNAPSHOT_CACHE_LIMIT = 24
 _REQUEST_BEHAVIOR_CACHE = OrderedDict()
@@ -1272,7 +1300,7 @@ def derive_cpa_layout(texts):
     config = structs.get("Config")
     if not config:
         raise ContractError("CPA Config schema is unavailable")
-    layout = texts["internal/config/config_v8.go"]
+    layout = _source_text(texts, "internal/config/config_v8.go", ("v8KeyFamilies",))
     families = _pairs(layout, "v8KeyFamilies")
     sections = {}
     for section in families:
@@ -1296,7 +1324,7 @@ def derive_cpa_layout(texts):
         expanded[target] = typ
         field_aliases[path] = target
     shared = _map_keys(layout, "sharedKeyFields")
-    group_match = re.search(r"func expandV8Groups\([^\n]*\)\s*\([^\n]*\)\s*\{", _mask_comments(layout))
+    group_match = CPA_GROUP_EXPANSION_RE.search(_mask_comments(layout))
     if not group_match:
         raise ContractError("CPA canonical key-group expansion source is unavailable")
     group_body = _brace_body(layout, group_match.end() - 1)
@@ -1315,12 +1343,22 @@ def derive_cpa(texts):
     config, families = structs["Config"], layout_contract["key_families"]
     canonical, aliases = layout_contract["canonical_paths"], layout_contract["canonical_aliases"]
     field_aliases = layout_contract["canonical_field_aliases"]
-    constants = _literals(texts["internal/runtime/executor/codex_executor_request.go"])
-    helper = texts["internal/runtime/executor/helps/claude_upstream.go"]
+    codex_request_path = next((p for p in texts if p.endswith("/codex_executor_request.go")
+                               or p == "internal/runtime/executor/codex_executor_request.go"), None)
+    claude_helper_path = next((p for p in texts if p.endswith("/helps/claude_upstream.go")
+                               or p == "internal/runtime/executor/helps/claude_upstream.go"), None)
+    if not codex_request_path or not claude_helper_path:
+        raise ContractError("CPA Codex/Claude executor source role is unavailable")
+    constants = _literals(texts[codex_request_path])
+    helper = texts[claude_helper_path]
     authority_schemes = re.findall(r'strings.EqualFold\(u.Scheme,\s*"([^"]+)"\)', _mask_comments(helper))
     authority_hosts = re.findall(r'strings.EqualFold\(u.Hostname\(\),\s*"([^"]+)"\)', _mask_comments(helper))
     authority_ports = re.findall(r'port\s*==\s*"([^"]*)"', _mask_comments(helper))
-    executor = _mask_comments(texts["internal/runtime/executor/claude_executor.go"])
+    claude_executor_path = next((p for p in texts if p.endswith("/claude_executor.go")
+                                 or p == "internal/runtime/executor/claude_executor.go"), None)
+    if not claude_executor_path:
+        raise ContractError("CPA Claude executor source role is unavailable")
+    executor = _mask_comments(texts[claude_executor_path])
     if (len(authority_schemes) != 1 or len(authority_hosts) != 1 or len(authority_ports) != 2
             or "u.User != nil" not in helper or "isAnthropicBase && useAPIKey" not in executor):
         raise ContractError("CPA first-party authentication authority could not be parsed")
@@ -1333,7 +1371,7 @@ def derive_cpa(texts):
         "cpa_auth": {"verified": True, "first_party": {"schemes": authority_schemes,
         "hostnames": authority_hosts, "ports": authority_ports, "reject_userinfo": True},
         "first_party_scheme": first, "third_party_scheme": third},
-        "source_files": ["internal/runtime/executor/claude_executor.go", "internal/runtime/executor/helps/claude_upstream.go"]}
+        "source_files": [claude_executor_path, claude_helper_path]}
     claude_sections = [section for section, item in sections.items() if item["struct"] == "ClaudeKey"]
     if len(claude_sections) != 1:
         raise ContractError("CPA Claude account source section is ambiguous")
@@ -1342,9 +1380,12 @@ def derive_cpa(texts):
     model_prefix, model_response_mapping = derive_model_routing(texts, structs, field_aliases, aliases)
     native_auth = {}
     for label, struct_name, source_file in (
-        ("codex", "CodexKey", "internal/runtime/executor/codex_executor_request.go"),
-        ("openai", "OpenAICompatibility", "internal/runtime/executor/openai_compat_executor.go"),
+        ("codex", "CodexKey", codex_request_path),
+        ("openai", "OpenAICompatibility", next((p for p in texts if p.endswith("/openai_compat_executor.go")
+                                                  or p == "internal/runtime/executor/openai_compat_executor.go"), "")),
     ):
+        if not source_file or source_file not in texts:
+            raise ContractError("CPA native OpenAI executor source role is unavailable: " + label)
         body = _go_function_body(texts[source_file], "PrepareRequest")
         match = re.search(r'req.Header.Set\("([^"]+)",\s*"([^"]+)"\+apiKey\)', body)
         source_sections = [section for section, item in sections.items() if item["struct"] == struct_name]
