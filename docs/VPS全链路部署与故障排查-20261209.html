@@ -53,12 +53,82 @@ pre code, .command-box pre code { color: #123b6d !important; background: transpa
 .scenario-grid{grid-template-columns:1fr !important}
 .scenario-card pre{white-space:pre-wrap !important;overflow-wrap:anywhere !important;word-break:break-word !important}
 .scenario-card table{table-layout:auto}
-</style></head><body><div class="wrap"><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive。</div>
+
+/* ===== 2026-12-13: dynamic documentation navigator ===== */
+.layout{grid-template-columns:300px minmax(0,1fr)}
+.reading-progress{position:fixed;left:0;top:0;height:3px;width:100%;z-index:9999;background:#dbeafe}
+.reading-progress span{display:block;height:100%;width:0;background:linear-gradient(90deg,#175cd3,#38bdf8);transition:width .15s linear}
+.toc.toc-v2{display:flex;flex-direction:column;height:calc(100vh - 36px);max-height:calc(100vh - 36px);padding:0;overflow:hidden;border-radius:16px;background:#fff}
+.toc-v2 .toc-head{padding:16px 15px 11px;border-bottom:1px solid #e5ebf5;background:linear-gradient(180deg,#f8fbff,#fff);flex:0 0 auto}
+.toc-v2 .toc-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.toc-v2 .toc-title-row b{font-size:16px;color:#0e2a5a}
+.toc-v2 .toc-count{font-size:11px;color:#64748b;background:#eef4ff;border:1px solid #d7e3f5;border-radius:99px;padding:2px 8px;white-space:nowrap}
+.toc-v2 .toc-search{position:relative}
+.toc-v2 .toc-search input{width:100%;height:34px;border:1px solid #cfddf2;border-radius:9px;background:#fff;padding:0 30px 0 10px;font:13px/1.4 system-ui,"Microsoft YaHei",sans-serif;color:#172033;outline:none}
+.toc-v2 .toc-search input:focus{border-color:#175cd3;box-shadow:0 0 0 3px #175cd314}
+.toc-v2 .toc-search kbd{position:absolute;right:8px;top:8px;font-size:10px;color:#94a3b8;border:1px solid #dbe3ef;border-radius:4px;padding:0 4px;background:#f8fafc}
+.toc-v2 .toc-progress{height:3px;background:#e8eef8;border-radius:9px;margin:10px 0 7px;overflow:hidden}
+.toc-v2 .toc-progress span{display:block;height:100%;width:0;background:#175cd3;border-radius:9px;transition:width .15s}
+.toc-v2 .toc-current{font-size:11.5px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toc-v2 .toc-current b{color:#175cd3;font-weight:700}
+.toc-v2 .toc-actions{display:flex;gap:6px;margin-top:9px}
+.toc-v2 .toc-actions button{flex:1;border:1px solid #d7e3f5;background:#f8fbff;color:#344563;border-radius:7px;padding:4px 6px;font:12px/1.3 system-ui,"Microsoft YaHei",sans-serif;cursor:pointer}
+.toc-v2 .toc-actions button:hover{background:#eaf1ff;color:#175cd3;border-color:#bcd0ee}
+.toc-v2 .toc-tree{flex:1 1 auto;min-height:0;overflow:auto;padding:10px 8px 14px;scrollbar-width:thin;scrollbar-color:#c7d7f5 transparent}
+.toc-v2 .toc-tree::-webkit-scrollbar{width:7px}.toc-v2 .toc-tree::-webkit-scrollbar-thumb{background:#c7d7f5;border-radius:9px}
+.toc-v2 .toc-group{margin:1px 0 4px}
+.toc-v2 .toc-group-head{display:flex;align-items:flex-start;gap:2px;border-radius:8px}
+.toc-v2 .toc-group-head:hover{background:#f5f9ff}
+.toc-v2 .toc-caret{flex:0 0 22px;width:22px;height:30px;border:0;background:transparent;color:#94a3b8;cursor:pointer;font-size:11px;line-height:30px;text-align:center;padding:0;border-radius:6px}
+.toc-v2 .toc-caret:hover{color:#175cd3;background:#eaf1ff}
+.toc-v2 .toc-group-link{flex:1;min-width:0;text-decoration:none;color:#26364f;font-size:13px;line-height:1.45;padding:6px 6px 6px 2px;border-radius:7px;display:block;overflow-wrap:anywhere}
+.toc-v2 .toc-group-link:hover{color:#175cd3}
+.toc-v2 .toc-group.active > .toc-group-head{background:#eaf1ff}
+.toc-v2 .toc-group.active > .toc-group-head .toc-group-link{color:#175cd3;font-weight:700}
+.toc-v2 .toc-group-count{flex:0 0 auto;font-size:10px;color:#94a3b8;padding:9px 4px 0 0}
+.toc-v2 .toc-children{padding:1px 0 4px 25px;display:block}
+.toc-v2 .toc-child{display:block;text-decoration:none;color:#5b6b84;font-size:12.5px;line-height:1.45;padding:4px 7px;border-left:2px solid transparent;border-radius:0 6px 6px 0;overflow-wrap:anywhere}
+.toc-v2 .toc-child:hover{color:#175cd3;background:#f5f9ff}
+.toc-v2 .toc-child.active{color:#175cd3;font-weight:700;background:#eaf1ff;border-left-color:#175cd3}
+.toc-v2 .hidden{display:none!important}
+.toc-v2 .toc-empty{padding:24px 14px;color:#94a3b8;font-size:12px;text-align:center;line-height:1.7}
+.toc-v2 .toc-foot{flex:0 0 auto;padding:9px 14px 12px;border-top:1px solid #eef2f8;font-size:10.5px;color:#94a3b8;display:flex;justify-content:space-between;gap:8px}
+.toc-v2 .toc-foot a{color:#64748b;text-decoration:none}.toc-v2 .toc-foot a:hover{color:#175cd3}
+.toc-v2 .toc-group.collapsed .toc-children{display:none}
+.toc-v2 .toc-group.collapsed .toc-caret{transform:rotate(-90deg)}
+.toc-toggle{display:none}
+.toc-overlay{display:none}
+@media(max-width:1100px){
+ .layout{grid-template-columns:minmax(0,1fr)}
+ .toc.toc-v2{position:fixed;left:0;top:0;z-index:1002;width:min(88vw,340px);height:100vh;max-height:100vh;border-radius:0 16px 16px 0;transform:translateX(-105%);transition:transform .22s ease;box-shadow:8px 0 30px #0f172a2b}
+ body.toc-open .toc.toc-v2{transform:translateX(0)}
+ .toc-toggle{display:flex;align-items:center;gap:6px;position:fixed;left:14px;bottom:16px;z-index:1003;border:1px solid #c7d7f5;background:#fff;color:#175cd3;border-radius:999px;padding:9px 14px;font:13px/1 system-ui,"Microsoft YaHei",sans-serif;box-shadow:0 6px 20px #175cd32b;cursor:pointer}
+ .toc-overlay{display:block;position:fixed;inset:0;background:#0f172a52;z-index:1001;opacity:0;pointer-events:none;transition:opacity .2s}
+ body.toc-open .toc-overlay{opacity:1;pointer-events:auto}
+ body.toc-open{overflow:hidden}
+}
+@media print{.toc-toggle,.toc-overlay,.reading-progress{display:none!important}.toc.toc-v2{display:none!important}.layout{display:block}}
+
+</style></head><body>
+
+<div class="reading-progress" aria-hidden="true"><span id="reading-progress-bar"></span></div>
+<div class="wrap" id="top"><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive。</div>
 <div class="hero"><h1>模型处理全矩阵</h1><p>2026-12-10 现行唯一规则：A 网站清单、A′ LinuxDo、B 在线检测、H 历史证据、M 人工证据；并集、两代、低档/flash、404 TTL、无证据 placeholder。</p><div class="badges"><span class="badge">A / A′ / B / H / M</span><span class="badge">按 host + section 对应类型</span><span class="badge">不删除上游/Key</span><span class="badge">探活失败只降优先级</span></div></div>
-<div class="layout"><nav class="toc"><b>目录</b>
-<a href="#s1">1. 五类证据</a><a href="#s2">2. 总矩阵</a><a href="#s3">3. 特殊情况</a><a href="#s4">4. accounts 实例</a><a href="#s5">5. 类型规则</a><a href="#s6">6. 演算实例</a><a href="#s7">7. LinuxDo</a><a href="#s8">8. 清理/恢复/TTL</a><a href="#s9">9. 最终链路与验收</a><div class="toc-group" data-chapter="12"><div class="toc-row"><a href="#runtime-alignment">12. runtime 自动对齐</a></div></div>
-<div class="toc-group" data-chapter="13"><div class="toc-row"><a href="#image-proxy">13. 镜像内置代理</a></div></div>
-</nav>
+<div class="layout">
+<aside class="toc toc-v2" id="doc-toc" aria-label="文档目录">
+  <div class="toc-head">
+    <div class="toc-title-row"><b>目录</b><span class="toc-count" id="toc-count">加载中</span></div>
+    <div class="toc-search"><input id="toc-search" type="search" placeholder="搜索章节、命令、关键词…" autocomplete="off" aria-label="搜索目录"><kbd>/</kbd></div>
+    <div class="toc-progress" aria-hidden="true"><span id="toc-progress-fill"></span></div>
+    <div class="toc-current">正在阅读：<b id="toc-current">—</b></div>
+    <div class="toc-actions"><button type="button" id="toc-expand">展开全部</button><button type="button" id="toc-collapse">收起全部</button></div>
+  </div>
+  <div class="toc-tree" id="toc-tree"><div class="toc-empty">正在生成目录…</div></div>
+  <div class="toc-foot"><span>点击标题跳转</span><a href="#top">回到顶部 ↑</a></div>
+</aside>
+<button class="toc-toggle" id="toc-toggle" type="button" aria-controls="doc-toc" aria-expanded="false">☰ 目录</button>
+<div class="toc-overlay" id="toc-overlay" aria-hidden="true"></div>
+
 
 
 
@@ -116,6 +186,7 @@ docker compose --profile official-cpa logs --tail=200 cpa2sub2api-config-sync</c
 <p class="small"><b>作用：</b>先区分 runtime 不健康、目标版本不一致、config 解析失败，再决定是否回滚。</p></div>
 </div>
 
+<div class="note"><strong>改完配置文件不知道执行什么？</strong>直接看 <a href="#config-change-matrix">第 18 章：按文件类型查表</a>。只改 config.yaml 时不要 pull，也不要重建 runtime。</div>
 <h3>0.1 命令速查：在哪执行、做什么、不要做什么</h3>
 <table><thead><tr><th>场景</th><th>执行位置</th><th>只执行</th><th>作用</th><th>不要执行</th></tr></thead><tbody>
 <tr><td>只改 config.yaml</td><td>Windows + VPS</td><td><code>scp</code> 上传；VPS 看 logs</td><td>自动同步账号</td><td><code>pull</code> / <code>recreate</code></td></tr>
@@ -441,4 +512,703 @@ MIHOMO_PROBE_WORKERS=12
 MIHOMO_SCORE_SAMPLES=3</code></pre>
 <p>仍未实现按账号/按域名固定出口；当前仍是全局出口，下一阶段才做账号粘性。</p>
 </section>
-</main></div></div></body></html>
+<section class="card" id="incident-20261213">
+<h2>14. 2026-12-13 复盘：Gemini 模型同步 502、CPAMP 404、Antigravity Model unavailable</h2>
+<p>这一节把当天从“代理验证”到“模型同步失败”再到“实际生成失败”的完整链路串起来。先看图，再看命令。</p>
+<h3 id="incident-summary">14.1 一分钟结论</h3>
+<table>
+<thead><tr><th>现象</th><th>真正位置</th><th>结论</th></tr></thead>
+<tbody>
+<tr><td>Sub2API 点“同步上游模型”报 Cloudflare/502</td><td>official-cpa-runtime 的 <code>/v1beta/models</code> 分支</td><td>不是 Key、不是 Cloudflare；runtime 旧逻辑只精确处理 <code>/v1/models</code>，Gemini 请求落到 consumer，返回空/400，Sub2API 包装成 502</td></tr>
+<tr><td>Sub2API 到 runtime 出现 <code>no such host</code> / <code>connection refused</code></td><td>runtime 重建窗口</td><td>容器删除后新容器尚未监听 8381；等 healthy 或重启 sub2api 清 DNS 缓存</td></tr>
+<tr><td>CPAMP 的 Pick Models 报 <code>404 Invalid URL (GET /v1beta/models)</code></td><td>CPAMP 直连 UPSTREAM-A</td><td>CPAMP 不经过 runtime；UPSTREAM-A 没有 Gemini 原生 <code>/v1beta/models</code></td></tr>
+<tr><td>Antigravity CLI 选 Gemini 4 Carbon 后 <code>Model unavailable</code></td><td>UPSTREAM-A 的模型清单</td><td>CPAMP 本地配置了 <code>MODEL-A</code>，但该 Key 的 UPSTREAM-A <code>/v1/models</code> 只返回 <code>MODEL-C</code>；上游没有该模型</td></tr>
+</tbody>
+</table>
+
+<h3 id="incident-fix">14.2 Sub2API 502 的根因与修复</h3>
+<p>旧 runtime 只处理精确路径：</p>
+<pre><code>if path == "/v1/models" and route is not None:
+    return {"object": "list", "data": [...]}</code></pre>
+<p>Sub2API v0.2.29 的 Gemini 模型同步请求是：</p>
+<pre><code>GET /r/&lt;route&gt;/v1beta/models
+x-goog-api-key: &lt;route token&gt;</code></pre>
+<p>路径通过白名单后，没有命中模型列表分支，继续被当作生成请求解析空 body，<code>model = None</code>，最终 400/502。修复为通用的模型列表后缀：</p>
+<pre><code># official_cpa_runtime.py
+if request.method == "GET" and path.endswith("/models") and route is not None:
+    return web.json_response({
+        "object": "list",
+        "data": [
+            {"id": model, "object": "model", "owned_by": "cpa"}
+            for model in route["models"]
+        ],
+    })</code></pre>
+<p>这样不仅覆盖 <code>/v1/models</code>、<code>/v1beta/models</code>，也覆盖未来可能出现的 <code>/v1beta1/models</code>、<code>/v2/models</code>。注意：这里返回的是当前 route 的模型清单，不是上游实时模型发现。</p>
+
+<h3 id="incident-deploy">14.3 VPS 实际执行命令（本次不需要改配置文件）</h3>
+<pre><code>cd /opt/deploy
+
+# 1. 只更新 runtime 镜像
+docker compose pull official-cpa-runtime
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime
+
+# 2. 确认新逻辑在镜像里
+docker exec -i deploy-official-cpa-runtime-1 \
+  sh -c 'grep -n "path.endswith(\"/models\")" /app/official_cpa_runtime.py'
+
+# 3. 确认 runtime ready
+docker exec -i deploy-official-cpa-runtime-1 python - &lt;&lt;'PY'
+import json, urllib.request
+print(json.load(urllib.request.urlopen(
+    "http://127.0.0.1:8381/health", timeout=10)))
+PY</code></pre>
+<p>本次没有修改：<code>.env</code>、<code>config.yaml</code>、<code>docker-compose.yml</code>、<code>nginx.conf</code>。只换 runtime 镜像。</p>
+
+<h3 id="incident-network">14.4 重建窗口的 DNS / connection refused</h3>
+<p>重建 runtime 时 Sub2API 日志会出现：</p>
+<pre><code>lookup official-cpa-runtime on 127.0.0.11:53: no such host
+dial tcp 172.25.0.7:8381: connect: connection refused</code></pre>
+<p>这是旧容器已停、新容器还没监听的空窗期。等 <code>Up (healthy)</code> 后，先验证：</p>
+<pre><code>cd /opt/deploy
+
+docker compose ps
+docker inspect -f '{{json .NetworkSettings.Networks}}' \
+  sub2api deploy-official-cpa-runtime-1
+
+docker compose exec -T sub2api sh -c '
+  getent hosts official-cpa-runtime
+  wget -S -O- --timeout=5 \
+    http://official-cpa-runtime:8381/health 2>&1 | head -20
+'</code></pre>
+<p>本次实测：Sub2API 在 <code>deploy_sub2api-network</code>（172.25.0.4），runtime 同网络（172.25.0.7），health 返回 <code>200 OK</code>、<code>status: ready</code>。如果 DNS 仍持续失败，重启一次 Sub2API 清缓存：</p>
+<pre><code>docker compose restart sub2api</code></pre>
+
+<h3 id="incident-success">14.5 成功同步的日志长什么样</h3>
+<pre><code>POST /api/v1/admin/accounts/ACCOUNT-ID/models/sync-upstream
+status_code: 200
+latency_ms: 2368</code></pre>
+<p>同时还出现一条非致命警告：</p>
+<pre><code>upstream model capability metadata enrichment failed
+account_id: ACCOUNT-ID
+platform: gemini
+error: no model metadata provider matches account base URL</code></pre>
+<p>含义：模型 ID 已经同步成功，只是 Sub2API 找不到匹配 runtime 内网 Base URL 的模型能力元数据提供方。它不影响模型列表和实际调用；如果不需要能力元数据，可忽略。要消除它，需要给 Sub2API 配置对应的元数据来源，或让账号写入 <code>model_metadata_source</code>。</p>
+
+<h3 id="incident-commands">14.6 排查命令速查</h3>
+<pre><code># 看同步是否发生、是否 502
+docker compose logs --tail=200 sub2api | grep -E \
+  'sync_upstream_models|sync-upstream|502|account_id'
+
+# 看 runtime 是否收到
+docker logs deploy-official-cpa-runtime-1 --tail=100
+
+# 看容器名与网络（容器名是 sub2api，不是 deploy-sub2api-1）
+docker compose ps
+docker inspect -f '{{json .NetworkSettings.Networks}}' \
+  sub2api deploy-official-cpa-runtime-1
+
+# 看代理是否真的出网
+docker exec -i deploy-official-cpa-runtime-1 python - &lt;&lt;'PY'
+import urllib.request
+
+def get(proxy):
+    handlers = [urllib.request.ProxyHandler(
+        {} if not proxy else {"http": proxy, "https": proxy})]
+    opener = urllib.request.build_opener(*handlers)
+    return opener.open("https://api.ipify.org", timeout=20).read().decode()
+
+print("direct:", get(None))
+print("proxy :", get("http://127.0.0.1:7890"))
+PY</code></pre>
+<p>两个 IP 不同就证明代理生效；mihomo 日志里出现真实上游域名（如 <code>gogo.aiqingxiang.xyz:443</code>、<code>apikey.casa:443</code>）并带 <code>PRIORITY[美国...]</code>，才证明业务流量走代理。</p>
+</section>
+
+<section class="card" id="cpamp-discovery">
+<h2>15. CPAMP 的 Pick Models 404 与 Antigravity 的 Model unavailable</h2>
+<h3>15.1 为什么 CPAMP 还报 404</h3>
+<p>CPAMP 的“Fetch via /v1beta/models”是前端直接调 Provider 的 Base URL，不经过 official-cpa-runtime：</p>
+<pre><code>CPAMP 前端
+  → https://UPSTREAM-A/v1beta/models
+  → 404 Invalid URL (GET /v1beta/models)</code></pre>
+<p>UPSTREAM-A 是 OpenAI 兼容中转，不是 Gemini 原生站。它当前这个 Key 的模型列表是：</p>
+<pre><code>GET https://UPSTREAM-A/v1/models
+Authorization: Bearer &lt;该 Key&gt;
+
+200:
+{"data":[{"id":"MODEL-C","object":"model","owned_by":"custom"}]}</code></pre>
+<p>没有 <code>MODEL-A</code>、<code>MODEL-B</code>。CPAMP 界面的“Models=2”只是本地配置数量，不是上游实测结果。</p>
+
+<h3>15.2 为什么 Antigravity CLI 显示 Model unavailable</h3>
+<pre><code>Antigravity CLI
+  → 选择 Gemini 4 Carbon (MODEL-A)
+  → CPAMP
+  → UPSTREAM-A
+  → 上游没有 MODEL-A
+  → Model unavailable (attempt 1/9)</code></pre>
+<p>这不是代理、CPA、CPAMP 的“整体不通”，而是模型名在上游不存在。若上游只有 <code>MODEL-C</code>，就必须选择它，或换成真正支持 Gemini 4 Carbon/Neon 的上游。</p>
+
+<h3>15.3 正确做法</h3>
+<table>
+<thead><tr><th>目标</th><th>做法</th></tr></thead>
+<tbody>
+<tr><td>继续用 UPSTREAM-A 这个 Key</td><td>只配置它真实支持的模型，例如 <code>MODEL-C</code>；不要配置成 Gemini 4 Carbon/Neon</td></tr>
+<tr><td>必须用 Gemini 4 Carbon/Neon</td><td>换真正支持这两个模型和 Gemini 原生接口的 Provider；不要用只有 OpenAI 兼容接口的中转</td></tr>
+<tr><td>只是想让 CPAMP 弹窗不报错</td><td>不要点“Fetch via /v1beta/models”，在 Custom Models 手动维护并 Save；或给 CPAMP 增加 404 后回退 <code>/v1/models</code> 的代码</td></tr>
+</tbody>
+</table>
+<p class="warn">安全：不要把完整 API Key 发到聊天、截图或工单。若已经暴露，立即在 Provider 后台删除/重置。本文不记录任何真实 Key。</p>
+</section>
+
+<section class="card" id="future-contract">
+<h2>16. 以后如何跟最新 CPA / Sub2API 保持同步</h2>
+<h3>16.1 版本同步不等于协议同步</h3>
+<p>cpa2sub2api 是适配层，不是 CPA 或 Sub2API 本身。构建时解析最新上游 commit，只能保证“来源版本”；适配层的路径、认证头、响应格式仍然要单独维护。本次就是 Sub2API 增加了 Gemini 的 <code>/v1beta/models</code>，而 runtime 只实现了 <code>/v1/models</code>。</p>
+
+<h3>16.2 本次加的三层保护</h3>
+<ol>
+<li><strong>通用模型列表路径</strong>：任何认证后的 <code>GET .../models</code> 都返回当前 route 模型列表，不再维护固定路径对。</li>
+<li><strong>CI 契约检查</strong>：<code>scripts/check_upstream_contract.py</code> 拉取最新 Sub2API 的 <code>upstream_models.go</code>，检查模型列表路径和认证头；发现未知路径/新认证头直接失败，不再把坏镜像静默发到 latest。</li>
+<li><strong>每日跟随上游</strong>：工作流已有 <code>cron: 0 3 * * *</code>，每天解析最新 CLIProxyAPI、Sub2API、CPAMP HEAD，先契约检查再构建。</li>
+</ol>
+<pre><code># CI 关键步骤
+python scripts/resolve_upstreams.py
+python scripts/check_upstream_contract.py   # 新增
+python -m unittest ...                      # 现有测试
+docker build/push ...                       # 只有前面通过才发布</code></pre>
+
+<h3>16.3 仍然不能自动解决的部分</h3>
+<ul>
+<li>新增“生成接口”（例如新的 <code>/v2/responses</code>）需要 runtime 增加对应路径和协议处理。</li>
+<li>上游模型列表响应格式变化，需要更新解析逻辑。</li>
+<li>不同上游实现差异（同一平台有人支持 <code>/v1beta/models</code>，有人只支持 <code>/v1/models</code>）不是版本同步能消除的，必须按上游配置或做路径回退。</li>
+</ul>
+<p>因此目标是：<strong>同类模型列表路径变化自动兼容；其他协议变化在 CI 明确失败，而不是上线后由用户点按钮才发现。</strong></p>
+</section>
+
+<section class="card" id="quick-20261213">
+<h2>17. 2026-12-13 命令与验收清单</h2>
+<h3>17.1 只更新 runtime（无配置变化）</h3>
+<pre><code>cd /opt/deploy
+docker compose pull official-cpa-runtime
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime
+
+docker exec -i deploy-official-cpa-runtime-1 \
+  sh -c 'grep -n "path.endswith(\"/models\")" /app/official_cpa_runtime.py'</code></pre>
+
+<h3>17.2 验收</h3>
+<pre><code># runtime ready
+docker exec -i deploy-official-cpa-runtime-1 python - &lt;&lt;'PY'
+import json, urllib.request
+print(json.load(urllib.request.urlopen(
+    "http://127.0.0.1:8381/health", timeout=10)))
+PY
+
+# 内网 DNS + health
+docker compose exec -T sub2api sh -c '
+  getent hosts official-cpa-runtime
+  wget -S -O- --timeout=5 \
+    http://official-cpa-runtime:8381/health 2>&1 | head -20
+'
+
+# Sub2API 同步结果
+docker compose logs --tail=200 sub2api | grep -E \
+  'sync_upstream_models|sync-upstream|ACCOUNT-ID|502'</code></pre>
+
+<h3>17.3 成功标准</h3>
+<table>
+<thead><tr><th>检查</th><th>成功</th></tr></thead>
+<tbody>
+<tr><td>runtime</td><td><code>status: ready</code></td></tr>
+<tr><td>Sub2API → runtime</td><td><code>HTTP/1.1 200 OK</code></td></tr>
+<tr><td>Gemini 同步接口</td><td><code>POST .../models/sync-upstream</code> 返回 200</td></tr>
+<tr><td>错误日志</td><td>没有 <code>sync_upstream_models_failed</code> / 502</td></tr>
+<tr><td>CPAMP Pick Models</td><td>UPSTREAM-A 仍会 404；这是预期，不要用它判断 runtime</td></tr>
+<tr><td>Antigravity 生成</td><td>只有上游真的支持 <code>MODEL-A</code> 才可用；否则换模型或换上游</td></tr>
+</tbody>
+</table>
+
+<h3>17.4 不要做的事</h3>
+<ul>
+<li>不要把 <code>.env</code> 整个 <code>source</code> 进 shell；值里有空格/特殊字符会报 <code>command not found</code>。只读取需要的变量：
+<pre><code>ADMIN_KEY=$(grep -m1 '^SUB2API_ADMIN_KEY=' /opt/deploy/.env | cut -d= -f2-)</code></pre>
+</li>
+<li>不要在 Sub2API 账号里绑定一个指向公网/Cloudflare 的代理；当前 Mihomo 在 runtime 容器内，只监听 <code>127.0.0.1:7890</code>。</li>
+<li>不要把源 <code>config.yaml</code> 加 <code>proxy-url</code>；代理由 runtime 注入执行副本。</li>
+<li>不要用 <code>docker exec -it ... python - &lt;&lt;'PY'</code>；heredoc 要用 <code>-i</code>，不要 <code>-t</code>。</li>
+</ul>
+</section>
+<section class="card" id="config-change-matrix">
+<h2>18. 修改配置文件后执行什么：按文件类型查表</h2>
+<p>先判断改的是哪一类文件，只执行对应行。最常见的错误是“只改了 config.yaml，却顺手 pull 并重建 runtime”，把一次配置更新扩大成一次镜像变更。</p>
+<figure><img src="images/config-change-matrix.png" alt="按文件类型区分：只改 config.yaml、改 .env、改 compose、改 nginx、改代码、改 CPAMP 页面分别执行什么" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 18-1：修改位置 → 影响 → 执行命令。只改 config.yaml 时不要 pull，也不要重建 runtime。</figcaption></figure>
+
+<h3>18.1 一张表看懂</h3>
+<table>
+<thead><tr><th>修改内容</th><th>必须执行</th><th>不要执行</th><th>完成标志</th></tr></thead>
+<tbody>
+<tr><td>只改 <code>config.yaml</code>：账号 / 站点 / 模型</td><td>上传，等 config-sync 自动同步</td><td><strong>不要 pull，不要重建 runtime</strong></td><td>日志 <code>release ready</code></td></tr>
+<tr><td>只改 <code>.env</code> 的代理 / runtime 参数</td><td>重建 <code>official-cpa-runtime</code></td><td>不要重建全部服务</td><td>runtime <code>status: ready</code></td></tr>
+<tr><td>只改 <code>.env</code> 的 Sub2API 参数</td><td>重建 <code>cpa2sub2api-config-sync</code></td><td>不要重建 runtime</td><td>config-sync <code>ready</code></td></tr>
+<tr><td>改 <code>docker-compose.yml</code></td><td><code>config --quiet</code> 后 <code>up -d</code></td><td>不要全量 <code>down</code></td><td><code>docker compose ps</code> 正常</td></tr>
+<tr><td>改 <code>nginx.conf</code></td><td><code>nginx -t</code> 后 <code>nginx -s reload</code></td><td>不要重启整个 Docker</td><td><code>nginx -t</code> 通过</td></tr>
+<tr><td>改代码 / 更新镜像</td><td><code>pull</code> 后重建 runtime；必要时 config-sync</td><td>不要只上传源码就以为生效</td><td>runtime health <code>ready</code></td></tr>
+<tr><td>CPAMP 页面改 Provider / 模型</td><td>页面 Save</td><td>不执行 VPS 命令</td><td>页面保存成功</td></tr>
+</tbody>
+</table>
+
+<h3 id="config-only">18.2 只改 config.yaml：最短流程</h3>
+<div class="warn"><strong>只改 config.yaml 时不要 pull，也不要 force-recreate。</strong>config-sync 每 10 秒自动检测并同步。</div>
+<p>Windows 本地直接改过 <code>config.yaml</code>：</p>
+<pre><code>cd <本地项目目录>
+scp config.yaml root@&lt;VPS&gt;:/opt/deploy/config.yaml</code></pre>
+<p>如果改的是 <code>accounts.txt</code> 或 <code>custom_models.yaml</code>，先重新生成再上传：</p>
+<pre><code>cd <本地项目目录>
+python cpa_account_injector.py `
+  --config config.yaml `
+  --accounts accounts.txt `
+  --sites custom_models.yaml `
+  --target official `
+  --out out/config.official.yaml `
+  --probe-all `
+  --refresh-site-inventory `
+  --browser-inventory `
+  --browser-login --pre-rules-evidence `
+  -y
+
+scp out\config.official.yaml root@&lt;VPS&gt;:/opt/deploy/config.yaml</code></pre>
+<p>VPS 备份并等待：</p>
+<pre><code>cd /opt/deploy
+cp config.yaml config.yaml.bak-$(date +%Y%m%d-%H%M%S)
+docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pre>
+<p>看到以下内容即完成：</p>
+<pre><code>stable config detected
+release ready</code></pre>
+<p>检查状态：</p>
+<pre><code>docker compose exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'</code></pre>
+<p>期望 <code>status: ready</code>。</p>
+
+<h3 id="env-change">18.3 只改 .env：按影响范围重建</h3>
+<p><code>.env</code> 不会被运行中的容器自动重新读取，必须重建使用它的服务。</p>
+<h4>代理 / runtime 参数</h4>
+<pre><code>cd /opt/deploy
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime</code></pre>
+<p>例如改了 <code>MIHOMO_SUBSCRIPTION_URLS</code>、<code>MIHOMO_LATENCY_THRESHOLD</code>、<code>MIHOMO_MIN_HOLD_SECONDS</code>。</p>
+<h4>Sub2API 参数</h4>
+<pre><code>cd /opt/deploy
+docker compose --profile official-cpa up -d --force-recreate \
+  cpa2sub2api-config-sync</code></pre>
+<p>例如改了 <code>SUB2API_ADMIN_KEY</code>、<code>SUB2API_BASE_URL</code>、<code>SUB2API_SIFFCITY_*</code>。</p>
+<h4>两类都改</h4>
+<pre><code>docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime cpa2sub2api-config-sync</code></pre>
+
+<h3 id="compose-nginx">18.4 改 docker-compose.yml 或 nginx.conf</h3>
+<h4>docker-compose.yml</h4>
+<pre><code>cd /opt/deploy
+docker compose config --quiet
+docker compose --profile official-cpa up -d</code></pre>
+<p>只重建受影响的 service，不要全量 <code>down</code>。</p>
+<h4>nginx.conf</h4>
+<pre><code>cd /opt/deploy
+docker compose exec -T nginx nginx -t
+docker compose exec -T nginx nginx -s reload</code></pre>
+<p>如果 nginx 是宿主机服务：</p>
+<pre><code>nginx -t &amp;&amp; systemctl reload nginx</code></pre>
+
+<h3 id="image-change">18.5 改代码 / 更新镜像</h3>
+<pre><code>cd /opt/deploy
+docker compose pull official-cpa-runtime
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime</code></pre>
+<p>涉及 config-sync 代码时成对更新：</p>
+<pre><code>docker compose pull official-cpa-runtime cpa2sub2api-config-sync
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime cpa2sub2api-config-sync</code></pre>
+
+<h3 id="cpamp-vs-config">18.6 CPAMP 页面修改 ≠ /opt/deploy/config.yaml</h3>
+<table>
+<thead><tr><th>修改位置</th><th>影响</th><th>要执行的命令</th></tr></thead>
+<tbody>
+<tr><td>CPAMP 页面的 Providers / API Keys / Models</td><td>只影响 CPAMP 自己</td><td>页面 Save；不需要 docker compose / config-sync</td></tr>
+<tr><td><code>/opt/deploy/config.yaml</code></td><td>cpa2sub2api → official runtime → Sub2API</td><td>上传后等 config-sync <code>release ready</code></td></tr>
+</tbody>
+</table>
+<p>比如在 CPAMP 页面改了某上游的模型，直接 Save；不要误以为要重启 VPS 服务，也不要把它和 <code>config.yaml</code> 的同步混在一起。</p>
+
+<h3>18.7 不要做的事</h3>
+<ul>
+<li>只改 <code>config.yaml</code> 却执行 <code>pull</code> + <code>force-recreate</code>。</li>
+<li>直接 <code>source /opt/deploy/.env</code>；值里有空格/特殊字符会报 <code>command not found</code>。只读取需要的变量：
+<pre><code>ADMIN_KEY=$(grep -m1 '^SUB2API_ADMIN_KEY=' /opt/deploy/.env | cut -d= -f2-)</code></pre>
+</li>
+<li>不执行 <code>nginx -t</code> 就 reload。</li>
+<li>改 compose 后直接全量 <code>down</code>。</li>
+<li>把完整 API Key 写进文档、截图或聊天。</li>
+</ul>
+<h3 id="verify-after-change">18.8 改完后的验证：按修改类型逐项检查</h3>
+<p>不要只看“命令执行成功”，要检查对应的日志、状态和端口。下表与前面的修改类型一一对应。</p>
+<table>
+<thead><tr><th>改了什么</th><th>验证命令</th><th>通过标准</th></tr></thead>
+<tbody>
+<tr><td>只改 <code>config.yaml</code></td><td><code>docker compose --profile official-cpa logs --tail=100 cpa2sub2api-config-sync</code><br><code>docker compose exec -T cpa2sub2api-config-sync sh -c 'cat /app/state/config-sync-status.json'</code></td><td>日志出现 <code>release ready</code>；状态 <code>status: ready</code></td></tr>
+<tr><td>改 <code>.env</code> 代理/runtime 参数</td><td><code>docker compose ps official-cpa-runtime</code><br><code>docker exec -i deploy-official-cpa-runtime-1 python - &lt;&lt;'PY' ... /health ... PY</code></td><td>容器 <code>Up (healthy)</code>；health <code>status: ready</code></td></tr>
+<tr><td>改 <code>.env</code> Sub2API 参数</td><td><code>docker compose logs --tail=100 cpa2sub2api-config-sync</code><br><code>docker compose exec -T cpa2sub2api-config-sync sh -c 'cat /app/state/config-sync-status.json'</code></td><td>config-sync 启动正常，<code>release ready</code></td></tr>
+<tr><td>改 <code>docker-compose.yml</code></td><td><code>docker compose config --quiet</code><br><code>docker compose ps</code></td><td>无语法错误；目标容器 <code>Up</code>/<code>healthy</code></td></tr>
+<tr><td>改 <code>nginx.conf</code></td><td><code>docker compose exec -T nginx nginx -t</code><br><code>curl -I https://&lt;你的域名&gt;/...</code></td><td><code>nginx -t</code> 通过；入口返回预期状态码</td></tr>
+<tr><td>改代码/镜像</td><td><code>docker compose ps official-cpa-runtime</code><br><code>docker exec -i ... /health</code><br><code>docker exec -i ... grep -n "path.endswith(\"/models\")" /app/official_cpa_runtime.py</code></td><td>health <code>ready</code>；新代码存在</td></tr>
+<tr><td>CPAMP 页面改 Provider/模型</td><td>页面刷新/重新打开 Provider</td><td>修改已保存；不需要 VPS 命令</td></tr>
+</tbody>
+</table>
+
+<h4>通用总检查</h4>
+<pre><code>cd /opt/deploy
+
+docker compose ps
+
+docker exec -i deploy-official-cpa-runtime-1 python - &lt;&lt;'PY'
+import json, urllib.request
+print(json.load(urllib.request.urlopen(
+    "http://127.0.0.1:8381/health", timeout=10)))
+PY
+
+docker compose exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'</code></pre>
+<p>期望同时看到：</p>
+<pre><code>sub2api: Up (healthy)
+official-cpa-runtime: Up (healthy)
+runtime health: "status": "ready"
+config-sync: "status": "ready"</code></pre>
+
+<h4>只改 config.yaml 时的最小验证</h4>
+<pre><code>docker compose --profile official-cpa logs --tail=100 cpa2sub2api-config-sync | \
+  grep -E 'stable config detected|release ready|last_error'
+
+docker compose exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'</code></pre>
+<p>如果只看到 <code>release ready</code> 但 Sub2API 账号没变化，再看同步日志：</p>
+<pre><code>docker compose --profile official-cpa logs --tail=200 cpa2sub2api-config-sync | \
+  grep -E 'TARGET|unchanged|updated|created|complete|release ready'</code></pre>
+
+<h4>代理相关修改的验证</h4>
+<pre><code>docker exec -i deploy-official-cpa-runtime-1 python - &lt;&lt;'PY'
+import urllib.request
+
+def get(proxy):
+    handlers = [urllib.request.ProxyHandler(
+        {} if not proxy else {"http": proxy, "https": proxy})]
+    return urllib.request.build_opener(*handlers).open(
+        "https://api.ipify.org", timeout=20).read().decode()
+
+print("direct:", get(None))
+print("proxy :", get("http://127.0.0.1:7890"))
+PY</code></pre>
+<p>两个 IP 不同 = 代理生效；如果相同，检查 <code>/tmp/mihomo.log</code> 和代理环境变量。</p>
+<p>更详细的纯命令版见 <a href="配置文件修改命令速查.md">配置文件修改命令速查.md</a>。</p>
+</section>
+<section class="card" id="image-vs-vps">
+<h2>19. 哪些进镜像，哪些只在 VPS 配一次</h2>
+<p>这一节专门解决“为什么已经修了，VPS 还要敲很多命令”。先分清镜像和部署配置的边界，能少执行很多命令。</p>
+<figure><img src="images/image-vs-vps.png" alt="左侧是已经进入镜像的修复，右侧是必须在 VPS 配置一次的端口、nginx、.env 和 config.yaml" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 19-1：代码修复进镜像；端口映射和 nginx 属于 VPS 部署配置，不能烤进镜像。</figcaption></figure>
+<figure><img src="images/minimal-vps-steps.png" alt="VPS 最少操作四步：拉镜像、确认 8381、确认 nginx /r/、启动并验收" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 19-2：一次性部署四步；之后的日常更新只上传 config.yaml。</figcaption></figure>
+
+<h3>19.1 已经包含在最新镜像里的内容</h3>
+<table>
+<thead><tr><th>镜像</th><th>已经包含</th><th>不需要在 VPS 做什么</th></tr></thead>
+<tbody>
+<tr><td><code>swhesong/cpa2sub2api:latest</code></td><td>通用 <code>GET .../models</code> 模型列表、Gemini <code>/v1beta/models</code> 兼容、CPA 版本对齐、Mihomo 多订阅、代理注入、代理防抖与优先级</td><td>不需要手工改 Python 代码或代理脚本</td></tr>
+<tr><td><code>swhesong/cpa2sub2api-config-sync:latest</code></td><td>config-sync 动态 CPAMP 契约、runtime 导出、账号生成</td><td>不需要手工改同步脚本</td></tr>
+</tbody>
+</table>
+<p>这两个镜像当前都已验证包含 <code>path.endswith("/models")</code> 和 <code>/v1beta/models</code> 逻辑。</p>
+
+<h3>19.2 不能进镜像、只需要在 VPS 配一次的内容</h3>
+<table>
+<thead><tr><th>位置</th><th>作用</th><th>为什么不能进镜像</th></tr></thead>
+<tbody>
+<tr><td><code>/opt/deploy/docker-compose.yml</code></td><td>把 runtime 的 8381 发布到宿主机回环</td><td>端口映射属于 Compose 部署编排，不是容器镜像内容</td></tr>
+<tr><td><code>/etc/nginx/nginx.conf</code></td><td><code>/r/</code> 反代到 127.0.0.1:8381</td><td>nginx 是宿主机服务，不属于 runtime 镜像</td></tr>
+<tr><td><code>.env</code></td><td>镜像名、订阅地址、代理参数、Sub2API 目标</td><td>属于部署环境变量</td></tr>
+<tr><td><code>config.yaml</code></td><td>账号、站点、模型</td><td>属于业务配置，由 config-sync 动态读取</td></tr>
+</tbody>
+</table>
+
+<h3>19.3 现在 VPS 还需要执行什么</h3>
+<div class="ok"><strong>如果前面的 8381、nginx、health、公网 200 都已经验证过，现在不需要再执行任何修复命令。</strong></div>
+<p>当前状态应该是：</p>
+<pre><code>docker compose port official-cpa-runtime 8381
+127.0.0.1:8381
+
+curl http://127.0.0.1:8381/health
+200
+
+curl -H "Authorization: Bearer $TOKEN" "$BASE/v1/models"
+200</code></pre>
+
+<h3>19.4 一次性部署四步（只在新机器或重装时做）</h3>
+<pre><code># 1. 拉两个镜像
+cd /opt/deploy
+docker compose pull official-cpa-runtime cpa2sub2api-config-sync
+
+# 2. 确认 docker-compose.yml 的 official-cpa-runtime 有：
+#    ports:
+#      - "127.0.0.1:8381:8381"
+
+# 3. 确认 nginx 的 /r/ 指向：
+#    proxy_pass http://127.0.0.1:8381;
+#    不要写 allow/deny，也不要覆盖 real_ip_header
+
+# 4. 启动并验收
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime cpa2sub2api-config-sync
+
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  http://127.0.0.1:8381/health
+# 期望 200</code></pre>
+
+<h3>19.5 日常只做这一件事</h3>
+<pre><code># 本地生成/修改 config.yaml 后上传
+scp config.yaml root@<VPS>:/opt/deploy/config.yaml
+
+# VPS 等 config-sync 自动同步
+cd /opt/deploy
+docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
+# 看到 release ready 即可</code></pre>
+<div class="warn">只改 <code>config.yaml</code> 时不要 <code>pull</code>，不要 <code>force-recreate runtime</code>。只有镜像更新才执行 <code>docker compose pull</code>。</div>
+
+<h3>19.6 最小命令清单</h3>
+<table>
+<thead><tr><th>场景</th><th>命令</th><th>频率</th></tr></thead>
+<tbody>
+<tr><td>只改账号/站点/模型</td><td>上传 <code>config.yaml</code>，等 <code>release ready</code></td><td>日常</td></tr>
+<tr><td>更新镜像</td><td><code>docker compose pull official-cpa-runtime cpa2sub2api-config-sync</code>，再 <code>up -d</code></td><td>有新镜像时</td></tr>
+<tr><td>新机器首次部署</td><td>确认 8381 + nginx <code>/r/</code> + 启动 + health 200</td><td>一次</td></tr>
+<tr><td>nginx 变更</td><td><code>nginx -t</code> 后 <code>nginx -s reload</code></td><td>仅 nginx 变更时</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="card" id="dynamic-auto-update">
+<h2>20. 动态契约与自动更新：V8 / legacy 双兼容</h2>
+<p>本节记录最新一轮修复后的真实边界：主链路跟随最新公开源码，但不会把“上游改了”当成“目标一定能表达”。能证明的字段才写入；不能证明时停止发布并保留旧 release。</p>
+
+<figure><img src="images/dynamic-contract-v8.png" alt="动态契约解析：最新 GitHub 源码、语义解析器、legacy 与 V8 双布局、fail-closed" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 20-1：动态引用不是无脑放行；函数名、源码路径和两种配置布局都要能识别，语义不明确时保留旧 release。</figcaption></figure>
+
+<h3>20.1 动态引用实现了什么</h3>
+<table>
+<thead><tr><th>上游</th><th>运行方式</th><th>兼容处理</th></tr></thead>
+<tbody>
+<tr><td>CLIProxyAPI</td><td>每次构建读取最新公开源码</td><td><code>expandV8Groups</code> / <code>ExpandV8Groups</code>；<code>groupLegacyKeys</code> / <code>GroupLegacyKeys</code>；源码文件移动时按 basename + 内容标记回退</td></tr>
+<tr><td>Sub2API</td><td>读取最新源码契约</td><td>账号字段、路由、组、模型元数据按实际源码核验</td></tr>
+<tr><td>CPAMP</td><td>读取最新源码契约</td><td>不固定单一版本；字段变化必须能证明</td></tr>
+<tr><td>Codex / Claude Code</td><td>源码契约随构建更新</td><td>客户端头、模型目录和协议字段动态核对</td></tr>
+</tbody>
+</table>
+<div class="warn"><strong>边界：</strong>“动态引用”不等于“上游任意改结构也自动成功”。字段语义无法证明时，config-sync 会停止并保留旧 release，而不是猜着写。</div>
+
+<h3>20.2 普通配置与 V8 配置都兼容</h3>
+<div class="grid2">
+<div class="note"><strong>legacy 平铺布局</strong><pre><code>codex-api-key:
+  - api-key: "***"
+    base-url: "https://upstream.example/v1"
+    priority: 20
+    models:
+      - name: "gpt-example"</code></pre></div>
+<div class="note"><strong>V8 分组布局</strong><pre><code>config-version: 8
+api-keys:
+  codex:
+    - name: "codex-1"
+      base-url: "https://upstream.example/v1"
+      keys:
+        - api-key: "***"
+          models:
+            - name: "gpt-example"</code></pre></div>
+</div>
+<p>两种布局会生成同一份账号计划。V8 输入进入 cpa-injector 时先归一化为 legacy 处理；输出布局由 <code>--output-format auto</code> 按输入保持。无法无损转换时直接停止，不写半份配置。</p>
+
+<h3>20.3 为什么只靠 Watchtower 不够</h3>
+<p>Watchtower 能拉 latest，但它不知道 config-sync 的 release 预检，也不保证 runtime 与 config-sync 的更新顺序。原配置还把这两个容器放进了排除名单：</p>
+<pre><code>WATCHTOWER_DISABLE_CONTAINERS=...,
+  deploy-official-cpa-runtime-1,
+  deploy-cpa2sub2api-config-sync-1</code></pre>
+<p>所以“有 Watchtower”并不等于“这两个会更新”。现在：Watchtower 继续负责 <code>cli-proxy-api</code>、CPAMP、<code>sub2api</code>；runtime 与 config-sync 由专用更新器负责，避免两个更新器同时操作。</p>
+
+<h3>20.4 自动更新器 B：预检、切换、回滚</h3>
+<figure><img src="images/auto-update-preflight.png" alt="自动更新器流程：每小时拉取 latest、config-sync 预检、切换、健康检查、失败回滚" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 20-2：只有 release 预检通过才切换；切换后 readiness/health 失败会恢复上一组镜像 ID。</figcaption></figure>
+<pre><code>每小时：
+  docker compose pull runtime config-sync
+  → 候选 config-sync 执行 release 预检
+  → 失败：保留旧容器，下一小时重试
+  → 成功：切换 runtime/config-sync
+  → 等待新的 release ready + runtime health
+  → 失败：自动回滚旧镜像</code></pre>
+<table>
+<thead><tr><th>阶段</th><th>动作</th><th>失败时</th></tr></thead>
+<tbody>
+<tr><td>拉取</td><td>拉取最新 runtime / config-sync 镜像</td><td>保持旧容器</td></tr>
+<tr><td>预检</td><td>候选 config-sync 按当前 config.yaml 构建 release</td><td>不切换，旧 release 继续运行</td></tr>
+<tr><td>切换</td><td>重建 runtime / config-sync</td><td>恢复旧镜像 ID</td></tr>
+<tr><td>验收</td><td>新的 status.updated / sha / release ready / runtime healthy</td><td>自动回滚</td></tr>
+</tbody>
+</table>
+
+<h3>20.5 VPS 只保留三类配置文件</h3>
+<p>更新器已经打进远程镜像：</p>
+<pre><code>swhesong/cpa2sub2api-updater:latest</code></pre>
+<p>VPS 不需要放脚本，不需要创建 <code>/opt/deploy/scripts</code>。只保留：</p>
+<pre><code>/opt/deploy/.env
+/opt/deploy/docker-compose.yml
+/opt/deploy/config.yaml</code></pre>
+<pre><code>cpa2sub2api-image-updater:
+  image: swhesong/cpa2sub2api-updater:latest
+  volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+    - ./:/deploy:ro</code></pre>
+<div class="ok"><strong>一次性生效：</strong>上传新的 compose 后执行一次 <code>docker compose --profile official-cpa up -d --force-recreate watchtower cpa2sub2api-image-updater</code>；此后镜像更新由更新器自动完成，不需要再手动 pull/recreate。</div>
+
+<h3>20.6 配置文件更新后的自动同步</h3>
+<p>更新器只负责镜像；配置文件本身仍由 config-sync 监听：</p>
+<pre><code>CPAMP 保存 / scp 覆盖 config.yaml
+→ 10 秒内检测稳定 SHA
+→ 生成新 release
+→ 激活 runtime
+→ 同步 TARGET-A / TARGET-B
+→ release ready</code></pre>
+<p>日常只改账号、模型、优先级时：只上传 <code>config.yaml</code>，不需要 pull，不需要重建 runtime，不需要手工执行 config-sync。</p>
+
+<h3>20.7 验收命令</h3>
+<pre><code>cd /opt/deploy
+
+docker compose --profile official-cpa logs --tail=100 \
+  cpa2sub2api-config-sync
+
+docker compose exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+
+docker compose port official-cpa-runtime 8381
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  http://127.0.0.1:8381/health</code></pre>
+<p>期望：<code>release ready</code>、<code>{"status": "ready", "sha": "..."}</code>、<code>127.0.0.1:8381</code>、<code>200</code>。</p>
+
+<h3>20.8 当前边界</h3>
+<table>
+<thead><tr><th>项目</th><th>状态</th></tr></thead>
+<tbody>
+<tr><td>CLIProxyAPI 最新源码</td><td>动态读取；函数名/路径变化有兼容回退</td></tr>
+<tr><td>legacy / V8 配置</td><td>双布局解析与生成；无法无损转换时 fail-closed</td></tr>
+<tr><td>runtime / config-sync 镜像</td><td>专用更新器预检、切换、回滚</td></tr>
+<tr><td>Watchtower</td><td>只负责其余 latest 镜像；不再与更新器抢同一容器</td></tr>
+<tr><td>VPS 额外脚本</td><td>无；更新器脚本在远程镜像内</td></tr>
+</tbody>
+</table>
+</section>
+
+</main></div></div>
+<script>
+(function(){
+  const tree=document.getElementById('toc-tree');
+  if(!tree) return;
+  const search=document.getElementById('toc-search');
+  const count=document.getElementById('toc-count');
+  const current=document.getElementById('toc-current');
+  const expandBtn=document.getElementById('toc-expand');
+  const collapseBtn=document.getElementById('toc-collapse');
+  const progressFill=document.getElementById('toc-progress-fill');
+  const pageBar=document.getElementById('reading-progress-bar');
+  const toggle=document.getElementById('toc-toggle');
+  const overlay=document.getElementById('toc-overlay');
+  const main=document.querySelector('main');
+  if(!main) return;
+  const headings=[...main.querySelectorAll('h2, h3')].filter(h=>h.id || h.textContent.trim());
+  const slug=(text,index)=>'toc-auto-'+index+'-'+text.trim().replace(/[^\w\u4e00-\u9fa5]+/g,'-').slice(0,28);
+  headings.forEach((h,i)=>{if(!h.id) h.id=slug(h.textContent,i);});
+  const groups=[]; let group=null;
+  headings.forEach(h=>{
+    const level=Number(h.tagName.slice(1));
+    if(level===2){group={heading:h,id:h.id,title:h.textContent.trim(),children:[]};groups.push(group);}
+    else if(level===3 && group){group.children.push({heading:h,id:h.id,title:h.textContent.trim()});}
+  });
+  const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const makeGroup=g=>{
+    const id='toc-group-'+g.id;
+    const childCount=g.children.length;
+    const head=document.createElement('div');head.className='toc-group';
+    head.id=id;head.dataset.target=g.id;
+    head.innerHTML='<div class="toc-group-head">'+
+      (childCount?'<button class="toc-caret" type="button" aria-label="展开或收起" aria-expanded="true">▾</button>':'<span class="toc-caret" aria-hidden="true"></span>')+
+      '<a class="toc-group-link" href="#'+esc(g.id)+'">'+esc(g.title)+'</a>'+
+      (childCount?'<span class="toc-group-count">'+childCount+'</span>':'')+
+      '</div>'+
+      (childCount?'<div class="toc-children">'+g.children.map(c=>'<a class="toc-child" href="#'+esc(c.id)+'">'+esc(c.title)+'</a>').join('')+'</div>':'');
+    const caret=head.querySelector('.toc-caret');
+    if(childCount && caret){caret.addEventListener('click',e=>{e.preventDefault();const collapsed=head.classList.toggle('collapsed');caret.setAttribute('aria-expanded',String(!collapsed));save();});}
+    head.querySelector('.toc-group-link').addEventListener('click',()=>{closeMobile();});
+    head.querySelectorAll('.toc-child').forEach(a=>a.addEventListener('click',()=>closeMobile()));
+    return head;
+  };
+  const save=()=>{try{localStorage.setItem('cpa-toc-collapsed-v2',JSON.stringify([...document.querySelectorAll('.toc-group.collapsed')].map(g=>g.dataset.target)));}catch(e){}};
+  const restore=()=>{try{const ids=new Set(JSON.parse(localStorage.getItem('cpa-toc-collapsed-v2')||'[]'));document.querySelectorAll('.toc-group').forEach(g=>{if(ids.has(g.dataset.target)){g.classList.add('collapsed');g.querySelector('.toc-caret')?.setAttribute('aria-expanded','false');}});}catch(e){}};
+  groups.forEach((g,index)=>{const el=makeGroup(g);if(g.children.length && index>0){el.classList.add('collapsed');el.querySelector('.toc-caret')?.setAttribute('aria-expanded','false');}tree.appendChild(el);});
+  tree.querySelector('.toc-empty')?.remove();
+  restore();
+  const totalChildren=groups.reduce((n,g)=>n+g.children.length,0);
+  count.textContent=groups.length+' 章 · '+totalChildren+' 节';
+  const allLinks=[...tree.querySelectorAll('a')];
+  const totalHeight=()=>Math.max(1,document.documentElement.scrollHeight-innerHeight);
+  const updateProgress=()=>{
+    const p=Math.min(100,Math.max(0,(scrollY/totalHeight())*100));
+    if(progressFill) progressFill.style.width=p+'%';
+    if(pageBar) pageBar.style.width=p+'%';
+  };
+  const setActive=id=>{
+    allLinks.forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+id));
+    document.querySelectorAll('.toc-group').forEach(g=>g.classList.toggle('active',g.dataset.target===id));
+    const active=allLinks.find(a=>a.classList.contains('active'));
+    const title=active?active.textContent.trim():'—';
+    if(current) current.textContent=title;
+    if(active){const group=active.closest('.toc-group');if(group&&group.classList.contains('collapsed')){group.classList.remove('collapsed');group.querySelector('.toc-caret')?.setAttribute('aria-expanded','true');}}
+  };
+  let ticking=false;
+  const onScroll=()=>{
+    if(ticking) return;ticking=true;requestAnimationFrame(()=>{
+      let active=headings[0];
+      for(const h of headings){if(h.getBoundingClientRect().top<=130) active=h;else break;}
+      if(active) setActive(active.id);
+      updateProgress();ticking=false;
+    });
+  };
+  addEventListener('scroll',onScroll,{passive:true});addEventListener('resize',onScroll);
+  const initial=location.hash?location.hash.slice(1):'';
+  if(initial){const target=document.getElementById(initial);if(target){const g=target.closest('.toc-group');if(g) g.classList.remove('collapsed');setActive(initial);}}
+  onScroll();
+  search?.addEventListener('input',()=>{
+    const q=search.value.trim().toLowerCase();
+    tree.querySelectorAll('.toc-group').forEach(g=>{
+      const title=g.querySelector('.toc-group-link')?.textContent.toLowerCase()||'';
+      let childMatch=false;
+      g.querySelectorAll('.toc-child').forEach(a=>{const hit=!q||a.textContent.toLowerCase().includes(q);a.classList.toggle('hidden',!hit);if(hit) childMatch=true;});
+      const self=!q||title.includes(q);
+      g.classList.toggle('hidden',!self&&!childMatch);
+      if(q&&(self||childMatch)){g.classList.remove('collapsed');g.classList.add('search-open');}
+    });
+    document.querySelectorAll('.toc-empty').forEach(e=>e.remove());
+    if(q && !tree.querySelector('.toc-group:not(.hidden)')){const empty=document.createElement('div');empty.className='toc-empty';empty.textContent='没有匹配的章节';tree.appendChild(empty);}
+  });
+  search?.addEventListener('keydown',e=>{if(e.key==='Escape'){search.value='';search.dispatchEvent(new Event('input'));search.blur();}});
+  expandBtn?.addEventListener('click',()=>{document.querySelectorAll('.toc-group').forEach(g=>{g.classList.remove('collapsed');g.querySelector('.toc-caret')?.setAttribute('aria-expanded','true');});save();});
+  collapseBtn?.addEventListener('click',()=>{document.querySelectorAll('.toc-group').forEach(g=>{g.classList.add('collapsed');g.querySelector('.toc-caret')?.setAttribute('aria-expanded','false');});save();});
+  const closeMobile=()=>{document.body.classList.remove('toc-open');toggle?.setAttribute('aria-expanded','false');};
+  toggle?.addEventListener('click',()=>{const open=document.body.classList.toggle('toc-open');toggle.setAttribute('aria-expanded',String(open));});
+  overlay?.addEventListener('click',closeMobile);
+  addEventListener('keydown',e=>{
+    if(e.key==='Escape') closeMobile();
+    if(e.key==='/' && document.activeElement!==search && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'')){e.preventDefault();if(innerWidth<=1100){document.body.classList.add('toc-open');toggle?.setAttribute('aria-expanded','true');}search?.focus();}
+  });
+  addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(id) setActive(id);});
+})();
+</script>
+
+</body></html>

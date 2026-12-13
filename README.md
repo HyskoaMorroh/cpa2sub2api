@@ -2,6 +2,156 @@
 
 > 本文件取代此前所有模型规则说明。旧文件中的“只保留文本模型”“排除 image/embedding”“flash 整类删除”“无证据回退全量目录”等说法全部作废。
 
+
+## 0. 修改配置文件后执行什么（先看这张图）
+
+![改了什么文件→执行什么命令](docs/images/config-change-matrix.png)
+
+先判断改的是哪一类文件，不要因为改了配置就习惯性 `pull` / `force-recreate` 全部服务。
+
+| 修改内容 | 必须执行 | 不要执行 | 完成标志 |
+|---|---|---|---|
+| 只改 `config.yaml`（账号/站点/模型） | 上传 `config.yaml`，等 config-sync 自动同步 | 不要 `pull`，不要重建 runtime | 日志出现 `release ready` |
+| 只改 `.env` 的代理/runtime 参数 | `docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime` | 不要重建全部服务 | runtime `status: ready` |
+| 只改 `.env` 的 Sub2API 参数 | `docker compose --profile official-cpa up -d --force-recreate cpa2sub2api-config-sync` | 不要重建 runtime | config-sync `ready` |
+| 改 `docker-compose.yml` | `docker compose config --quiet` 后 `docker compose --profile official-cpa up -d` | 不要全量 `down` | `docker compose ps` 正常 |
+| 改 `nginx.conf` | `nginx -t` 后 `nginx -s reload` | 不要重启整个 Docker | `nginx -t` 通过 |
+| 改代码/镜像 | `docker compose pull` 后重建 runtime（必要时 config-sync） | 不要只 upload 源码就以为生效 | runtime health `ready` |
+| CPAMP 页面改 Provider/模型 | 页面 Save | 不执行 VPS 命令 | 页面保存成功 |
+
+### 改完后的验证
+
+按修改类型逐项验证：见 [HTML 教程第 18.8 节](docs/VPS全链路部署与故障排查-20261209.html#verify-after-change)。
+
+### 只改 config.yaml 的最短流程
+
+本地：
+
+```powershell
+cd <本地项目目录>
+scp config.yaml root@<VPS>:/opt/deploy/config.yaml
+```
+
+VPS：
+
+```bash
+cd /opt/deploy
+cp config.yaml config.yaml.bak-$(date +%Y%m%d-%H%M%S)
+docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
+```
+
+看到 `stable config detected`、`release ready` 即完成。
+
+**只改 config.yaml 时不要 pull，也不要 force-recreate runtime。**
+
+详细命令：[配置文件修改命令速查](docs/配置文件修改命令速查.md)；图文教程：[VPS 全链路部署与故障排查](docs/VPS全链路部署与故障排查-20261209.html)。
+
+
+## 0.1 镜像已经修了什么，VPS 只需要做什么
+
+![镜像修复 vs VPS 配置](docs/images/image-vs-vps.png)
+
+| 已经在镜像里 | 只能在 VPS 配一次 |
+|---|---|
+| 通用 `GET .../models` 模型列表 | `docker-compose.yml` 的 `127.0.0.1:8381:8381` |
+| Gemini `/v1beta/models` 兼容 | `/etc/nginx/nginx.conf` 的 `/r/ → 8381` |
+| Mihomo 多订阅、代理注入、防抖 | `.env` 的订阅/镜像/代理参数 |
+| config-sync 动态 CPAMP 契约 | `config.yaml` 的账号、站点、模型 |
+
+![VPS 最少操作](docs/images/minimal-vps-steps.png)
+
+一次性部署（新机器）只做四步：
+
+```bash
+cd /opt/deploy
+docker compose pull official-cpa-runtime cpa2sub2api-config-sync
+
+# 确认 compose 有：ports: ["127.0.0.1:8381:8381"]
+# 确认 nginx /r/ 指向 127.0.0.1:8381，不写 allow/deny，不覆盖 real_ip_header
+
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime cpa2sub2api-config-sync
+
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  http://127.0.0.1:8381/health
+```
+
+日常只上传 `config.yaml`，看到 config-sync `release ready` 即可；只改配置时不要 pull，也不要重建 runtime。
+
+详细：[最小 VPS 操作](docs/最小VPS操作.md)、[图文教程第 19 章](docs/VPS全链路部署与故障排查-20261209.html#image-vs-vps)。
+
+
+## 0.2 动态契约与自动更新（当前实现）
+
+![自动更新器：预检通过才切换](docs/images/auto-update-preflight.png)
+
+主链路每次构建读取最新公开源码，但不是无脑放行：
+
+```text
+CLIProxyAPI / Sub2API / CPAMP / Codex / Claude Code
+→ 语义解析
+→ legacy 或 V8 双布局
+→ 字段能证明才写入
+→ 不能证明时停止，保留旧 release
+```
+
+已兼容：
+
+```text
+expandV8Groups  / ExpandV8Groups
+groupLegacyKeys / GroupLegacyKeys
+源码文件移动后的 basename + 内容标记回退
+```
+
+### 镜像更新：专用更新器负责
+
+```text
+cpa2sub2api-image-updater
+  → 拉取 runtime / config-sync latest
+  → 候选 config-sync 预检
+  → 失败：保留旧容器
+  → 成功：切换
+  → release ready + runtime health
+  → 失败：自动回滚旧镜像
+```
+
+VPS 不需要放脚本，不需要创建 `/opt/deploy/scripts`。更新器已经内置在远程镜像：
+
+```text
+swhesong/cpa2sub2api-updater:latest
+```
+
+VPS 只保留：
+
+```text
+/opt/deploy/.env
+/opt/deploy/docker-compose.yml
+/opt/deploy/config.yaml
+```
+
+### 配置更新：仍然自动同步
+
+```text
+CPAMP 保存 / 上传 config.yaml
+→ config-sync 检测稳定 SHA
+→ 自动生成 release
+→ 激活 runtime
+→ 同步 TARGET-A / TARGET-B
+→ release ready
+```
+
+日常只改账号、模型、优先级时：
+
+```text
+只上传 config.yaml
+不需要 pull
+不需要重建 runtime
+不需要手工执行 config-sync
+```
+
+详细：[自动更新与双格式](docs/最小VPS操作.md)、[图文教程第 20 章](docs/VPS全链路部署与故障排查-20261209.html#dynamic-auto-update)。
+
+
 ## 1. 五类证据
 
 | 标记 | 含义 | 来源 |
