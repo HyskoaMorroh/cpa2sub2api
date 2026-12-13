@@ -4211,9 +4211,6 @@ def latest_official_source_settings(settings):
         for repo in (adapter.get("repo"), result.get(kind + "_source_repo")):
             if repo:
                 normalized = dynamic._spec(kind, dict(spec, repo=repo.rstrip("/") if isinstance(repo, str) else repo))["repo"]
-                if kind == "cpamp" and normalized.casefold() in {
-                        "seakee/cpa-manager-plus", "seakee/cpa-manager"}:
-                    normalized = spec["repo"]
                 if normalized.casefold() != spec["repo"].casefold():
                     raise ValueError("必须使用官方 GitHub 动态来源：" + kind)
         adapter["repo"] = spec["repo"]

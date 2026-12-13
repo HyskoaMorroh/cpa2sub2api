@@ -7,7 +7,7 @@
 set -u
 
 # Canonical upstream aliases.  CPA-Manager-Plus source releases are consumed
-# from cpamp-hq/cpamp (v1.14.12); seakee/CPA-Manager-Plus is only a legacy alias.
+# from cpamp-hq/cpamp; the ref is resolved dynamically as "latest".
 export SUB2API_REPO="${SUB2API_REPO:-Wei-Shaw/sub2api}"
 export CPA_REPO="${CPA_REPO:-router-for-me/CLIProxyAPI}"
 export CPAMP_REPO="${CPAMP_REPO:-cpamp-hq/cpamp}"
