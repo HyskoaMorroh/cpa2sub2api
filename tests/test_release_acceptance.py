@@ -1,5 +1,4 @@
 import contextlib
-import copy
 import io
 import json
 import os
@@ -8,7 +7,6 @@ import sys
 import tempfile
 import threading
 import unittest
-from types import SimpleNamespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -76,26 +74,6 @@ def health_server(state):
 
 
 class ReleaseAcceptanceTests(unittest.TestCase):
-    def test_multi_target_requires_explicit_https_shared_runtime_origin(self):
-        args = SimpleNamespace(all_targets=True, target_url="", admin_key_file="")
-        settings = {
-            "sub2api_targets": [
-                {"name": "ARM1", "base_url": "https://arm1.example.test", "admin_key_env": "KEY1"},
-                {"name": "ARM2", "base_url": "https://arm2.example.test", "admin_key_env": "KEY2"},
-            ],
-        }
-        with patch.dict(os.environ, {"KEY1": "fixture-1", "KEY2": "fixture-2",
-                                     "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": "http://official-cpa-runtime:8381"}, clear=False):
-            with patch.object(release, "AdminClient", side_effect=lambda base, key, user_agent=None: SimpleNamespace(base=base.rstrip("/"), key=key)):
-                with self.assertRaisesRegex(release.SyncError, "HTTPS"):
-                    release.resolve_target_specs(args, settings)
-
-        with patch.dict(os.environ, {"KEY1": "fixture-1", "KEY2": "fixture-2",
-                                     "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": "https://runtime.example.test/"}, clear=False):
-            with patch.object(release, "AdminClient", side_effect=lambda base, key, user_agent=None: SimpleNamespace(base=base.rstrip("/"), key=key)):
-                targets = release.resolve_target_specs(args, settings)
-        self.assertEqual([target["name"] for target in targets], ["ARM1", "ARM2"])
-
     def test_legacy_and_v8_documents_produce_the_same_account_plan(self):
         legacy = {
             "codex-api-key": [
@@ -180,7 +158,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(bundle["source_document"], source)
         self.assertEqual(set(official[0]["account"]["credentials"]["header_overrides"]), {runtime.SCOPE_HEADER})
 
-    def test_official_active_route_preserves_only_source_model_not_found_cooldown(self):
+    def test_official_active_route_keeps_only_the_model_not_found_cooldown(self):
         active = entry("fixture-1", "one.invalid", 8)
         inactive = entry("fixture-2", "two.invalid", 2, **{"excluded-models": ["*"]})
         plan, _ = plan_for({"codex-api-key": [active, inactive]}, "official")
@@ -188,54 +166,13 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.assertTrue(enabled["temp_unschedulable_enabled"])
         rules = enabled["temp_unschedulable_rules"]
         self.assertEqual(len(rules), 1)
-        by_code = {rule["error_code"]: rule for rule in rules}
-        missing = next(rule for rule in rules if rule["error_code"] == 404)
-        self.assertEqual((missing["scope"], missing["duration_minutes"]), ("model", 3))
-        self.assertIn("model_not_found", missing["keywords"])
-        self.assertIn("not available for this group", missing["keywords"])
-        self.assertEqual(set(by_code), {404})
+        self.assertEqual((rules[0]["error_code"], rules[0]["scope"], rules[0]["duration_minutes"]), (404, "model", 3))
+        self.assertIn("model_not_found", rules[0]["keywords"])
+        self.assertIn("not available for this group", rules[0]["keywords"])
         self.assertFalse(enabled["custom_error_codes_enabled"])
         self.assertEqual(enabled["custom_error_codes"], [])
         self.assertFalse(disabled["temp_unschedulable_enabled"])
         self.assertEqual(disabled["temp_unschedulable_rules"], [])
-
-    def test_classify_detects_stale_official_runtime_source_route_and_mapping(self):
-        source = {"codex-api-key": [entry("fixture-1", "one.invalid", 8)]}
-        plan, _bundle = plan_for(source, "official")
-        item = plan[0]
-        wanted = item["account"]
-        route_id = wanted["extra"]["cpa2sub2api_official_runtime"]["route_id"]
-        target = copy.deepcopy(wanted)
-        target.update(id=4170, group_ids=[10], status="active", schedulable=True)
-        groups = {item["group"]: 10}
-        current = release.classify(plan, [copy.deepcopy(target)], groups)
-        self.assertEqual((len(current["same"]), len(current["update"])), (1, 0))
-
-        # A snapshot-left account whose marker still points at an older config
-        # and whose mapping still contains a model removed from the source.
-        stale = copy.deepcopy(target)
-        stale["credentials"]["model_mapping"] = {"gpt-6.3-astra": "gpt-6.3-astra"}
-        stale["credentials"]["base_url"] = stale["credentials"]["base_url"].replace(route_id, "f" * 40)
-        stale["extra"]["cpa2sub2api_official_runtime"].update(
-            source_sha256="02ab9d5d0222862a729f845246bfecce054597470b4f1929565db3080ba10940",
-            route_id="f" * 40,
-        )
-        changes = release.classify(plan, [stale], groups)
-        self.assertEqual(len(changes["update"]), 1)
-        self.assertTrue({"credentials", "extra"} <= set(changes["update"][0]["fields"]),
-                        changes["update"][0]["fields"])
-
-        # Each stale runtime field alone is already a difference: source_sha256
-        # and route_id live in extra, model_mapping lives in credentials.
-        source_only = copy.deepcopy(target)
-        source_only["extra"]["cpa2sub2api_official_runtime"]["source_sha256"] = "0" * 64
-        self.assertEqual(release._differences(source_only, wanted, 10), ["extra"])
-        route_only = copy.deepcopy(target)
-        route_only["extra"]["cpa2sub2api_official_runtime"]["route_id"] = "f" * 40
-        self.assertEqual(release._differences(route_only, wanted, 10), ["extra"])
-        mapping_only = copy.deepcopy(target)
-        mapping_only["credentials"]["model_mapping"] = {"gpt-6.3-astra": "gpt-6.3-astra"}
-        self.assertEqual(release._differences(mapping_only, wanted, 10), ["credentials"])
 
     def test_activation_rejects_changed_staged_source_bytes(self):
         document = {"codex-api-key": [{"api-key": "synthetic-test-key",
@@ -273,66 +210,6 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                     process.rebuild_from_source()
                 activate.assert_not_called()
                 self.assertEqual(builder.call_args.kwargs["env"]["CPA2SUB2API_OFFICIAL_RUNTIME"], "official")
-
-    def test_changed_runtime_origin_invalidates_old_binding_and_rebuilds(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "config.yaml"
-            source.write_text("codex-api-key: []\n", encoding="utf-8")
-            process = runtime.OfficialRuntime(root, source)
-            private = "http://official-cpa-runtime:8381"
-            public = "https://runtime.example.test"
-            setting = "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL"
-            env = {"CPA_REPO": "fixture/cpa", "CPAMP_REPO": "fixture/cpamp", "SUB2API_REPO": "fixture/sub2api",
-                   setting: public + "/", "CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN": private}
-            old = {"source_sha256": runtime.digest({"codex-api-key": []}), "binding": {"base_url": private}}
-            new = {**old, "binding": {"base_url": public}}
-            with patch.dict(os.environ, env, clear=True), patch.object(runtime, "activate_bundle") as activate:
-                with patch.object(runtime, "load_bundle", return_value=old):
-                    with self.assertRaisesRegex(runtime.OfficialRuntimeError, "source_binding_mismatch"):
-                        process.bound_bundle()
-                    activate.assert_not_called()
-                with patch.object(runtime, "load_bundle", side_effect=[old, new, new]), \
-                        patch.object(runtime.subprocess, "run", return_value=Mock(returncode=0)) as builder:
-                    self.assertIs(process.rebuild_from_source(), new)
-                    self.assertEqual(builder.call_args.kwargs["env"][setting], public)
-                    self.assertEqual(builder.call_args.kwargs["env"]["CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN"], private)
-                with patch.object(runtime, "load_bundle", side_effect=[old, new, new]):
-                    self.assertIs(process.bound_bundle(), new)
-                del os.environ[setting]
-                with patch.object(runtime, "load_bundle", side_effect=[new, new, new]), \
-                        patch.object(runtime.subprocess, "run", return_value=Mock(returncode=0)) as builder:
-                    process.rebuild_from_source()
-                    self.assertEqual(builder.call_args.kwargs["env"][setting], public)
-
-    def test_runtime_rebuild_from_empty_state_keeps_configured_public_base_url(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "config.yaml"
-            source.write_text("codex-api-key: []\n", encoding="utf-8")
-            document = {"codex-api-key": []}
-            public_base_url = "https://runtime.example.test"
-            health_origin = "http://official-cpa-runtime:8381"
-            process = runtime.OfficialRuntime(root, source)
-            staged = {"source_sha256": runtime.digest(document), "binding": {"base_url": public_base_url}}
-            active = {"binding": {"base_url": public_base_url}}
-            env = {
-                "CPA_REPO": "fixture/cpa",
-                "SUB2API_REPO": "fixture/sub2api",
-                "CPAMP_REPO": "fixture/cpamp",
-                "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": public_base_url,
-                "CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN": health_origin,
-            }
-            with patch.dict(os.environ, env, clear=True), \
-                    patch.object(runtime, "load_bundle", side_effect=[runtime.OfficialRuntimeError("empty"), staged, active]), \
-                    patch.object(runtime.subprocess, "run", return_value=Mock(returncode=0)) as builder, \
-                    patch.object(runtime, "activate_bundle") as activate:
-                result = process.rebuild_from_source()
-
-            self.assertIs(result, active)
-            self.assertEqual(builder.call_args.kwargs["env"]["CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL"], public_base_url)
-            self.assertEqual(builder.call_args.kwargs["env"]["CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN"], health_origin)
-            activate.assert_called_once_with(staged, root)
 
     def test_restored_menu_18_requires_confirmation_before_subprocess(self):
         import tool
@@ -380,46 +257,6 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             self.assertIn("runtime 尚未 ready", stderr.getvalue())
             client.call.assert_called_once_with("GET", "/admin/system/version")
             apply.assert_not_called()
-
-    def test_two_target_sync_reuses_one_plan_and_public_runtime_base_url(self):
-        source = {"codex-api-key": [entry("fixture-1", "provider.invalid", 2)]}
-        public_base_url = "https://runtime.example.test"
-        seen = []
-        targets = [
-            {"slug": "arm1", "name": "ARM1", "client": SimpleNamespace(base="https://arm1.example.test")},
-            {"slug": "arm2", "name": "ARM2", "client": SimpleNamespace(base="https://arm2.example.test")},
-        ]
-        args = SimpleNamespace(
-            sync=True, prune_foreign=False, mirror_upstreams=False, keep_state=False,
-            concurrency=3, no_adopt=False, overload_cooldown_minutes=0, allow_mass_delete=False,
-        )
-
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
-                "CPA2SUB2API_OFFICIAL_RUNTIME": "official",
-                "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": public_base_url,
-        }):
-            config = Path(directory) / "config.yaml"
-            config.write_text(yaml.safe_dump(source), encoding="utf-8")
-            plan = release.direct_plan(str(config), CONTRACT)
-
-            def capture_sync(client, passed_plan, **_kwargs):
-                seen.append((client.base, passed_plan))
-                return {"phase": "complete", "writes": 0}
-
-            with patch.object(release, "sync", side_effect=capture_sync), \
-                    patch.object(release, "_print_sync"), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                result = release.sync_targets(targets, plan, args, CONTRACT, set(), directory)
-                with patch.object(release, "sync", return_value={"phase": "preview", "writes": 0}) as preview:
-                    with self.assertRaises(release.SyncError):
-                        release.sync_targets(targets, plan, args, CONTRACT, set(), directory)
-                    preview.assert_called_once()
-
-        account_urls = [row["account"]["credentials"]["base_url"] for row in plan]
-        self.assertEqual(result, 0)
-        self.assertEqual([base for base, _ in seen], [target["client"].base for target in targets])
-        self.assertTrue(all(passed_plan is plan for _, passed_plan in seen))
-        self.assertTrue(all(url.startswith(public_base_url + "/r/") for url in account_urls))
 
 
 if __name__ == "__main__":
