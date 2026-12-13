@@ -600,3 +600,27 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=cpa2sub2api-config-sync
           cache-to: type=gha,scope=cpa2sub2api-config-sync,mode=max
+
+      - name: 算 updater 标签
+        id: updater_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ghcr.io/${{ github.repository }}-updater
+            ${{ env.DOCKERHUB_READY == 'yes' &&
+                format('{0}/{1}-updater', env.DOCKERHUB_USER, env.DOCKERHUB_REPO) || '' }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-,format=long
+
+      - name: 构建并推送自动更新器
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./updater/Dockerfile
+          platforms: ${{ inputs.platforms || vars.BUILD_PLATFORMS || 'linux/amd64,linux/arm64' }}
+          push: true
+          tags: ${{ steps.updater_meta.outputs.tags }}
+          labels: ${{ steps.updater_meta.outputs.labels }}
+          cache-from: type=gha,scope=cpa2sub2api-updater
+          cache-to: type=gha,scope=cpa2sub2api-updater,mode=max
