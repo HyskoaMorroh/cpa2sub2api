@@ -1,9 +1,11 @@
 import base64
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import build_sub2api_release as release
@@ -80,3 +82,15 @@ class RuntimePinningTests(unittest.TestCase):
                                      'CPA2SUB2API_ALLOW_SOURCE_PIN': '1'}):
             with self.assertRaises(release.ContractError):
                 release._pinned_source_ref('cpa')
+
+    def test_commit_mismatch_is_reported_before_waiting_for_active_streams(self):
+        runtime_state = runtime.OfficialRuntime('.', consumer_binary='/bin/false')
+        runtime_state.active = 1
+        bundle = {'sha256': 'a' * 64,
+                  'cpa_sources': {'router-for-me/CLIProxyAPI': '4' * 40},
+                  'routes': {}}
+        help_output = SimpleNamespace(stdout=b'CLIProxyAPI Version: v1.0.0, Commit: ' + b'3' * 40)
+        with patch.object(runtime.subprocess, 'run', return_value=help_output):
+            with self.assertRaises(runtime.OfficialRuntimeError) as raised:
+                asyncio.run(runtime_state._ensure_consumer(bundle))
+        self.assertEqual(str(raised.exception), 'official_cpa_binary_commit_mismatch')
