@@ -479,6 +479,11 @@ class OfficialRuntime:
         self.last_rebuild_error = None
         self._watch_task = None
         self.activate_lock = asyncio.Lock()
+        try:
+            self.consumer_drain_timeout = max(
+                0.0, float(os.environ.get("CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT", "15")))
+        except (TypeError, ValueError):
+            self.consumer_drain_timeout = 15.0
         self.active = 0
 
     def _source_document(self, bundle):
@@ -630,9 +635,10 @@ class OfficialRuntime:
             if (self.consumer_generation == bundle["sha256"] and self.consumer is not None
                     and self.consumer.returncode is None):
                 return
-            while self.active:
-                await asyncio.sleep(0.05)
-            await self._stop_consumer()
+            # Check the immutable binary before waiting for active streams.
+            # A commit mismatch is a configuration/pinning decision, not a
+            # reason to wait forever for clients; config-sync must be able to
+            # see it and pin the contract while old streams are still alive.
             response = await asyncio.to_thread(subprocess.run, [str(self.consumer_binary), "-h"],
                                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
             output = response.stdout.decode("utf-8", errors="replace")
@@ -646,6 +652,14 @@ class OfficialRuntime:
                 raise OfficialRuntimeError("official_cpa_binary_commit_mismatch")
             if re.fullmatch(r"v\d+\.\d+\.\d+", expected) and version[1].lstrip("v") != expected.lstrip("v"):
                 raise OfficialRuntimeError("official_cpa_binary_version_mismatch")
+            drain_deadline = time.monotonic() + self.consumer_drain_timeout
+            while self.active:
+                if time.monotonic() >= drain_deadline:
+                    print("[runtime] active request drain timed out; forcing consumer switch",
+                          file=sys.stderr)
+                    break
+                await asyncio.sleep(0.05)
+            await self._stop_consumer()
             generation = self.state_dir / "generations" / bundle["sha256"]
             workdir = self.consumer_workdir or self.consumer_binary.parent
             descriptor, config_name = tempfile.mkstemp(prefix=".cpa2sub2api-" + bundle["sha256"][:16] + "-", suffix=".yaml", dir=workdir)
@@ -1033,4 +1047,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

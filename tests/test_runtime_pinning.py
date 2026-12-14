@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -51,3 +52,31 @@ class RuntimePinningTests(unittest.TestCase):
         headers = {'Authorization': 'Bearer fixture', 'X-Goog-API-Key': 'fixture',
                    'X-CPA2Sub2API-Pin': 'fixture', 'Content-Type': 'application/json'}
         self.assertEqual(runtime._headers(headers, request=True), [('Content-Type', 'application/json')])
+
+    def test_runtime_commit_pin_is_used_only_with_explicit_allow(self):
+        pin = '1' * 40
+        seen = {}
+
+        def resolve(spec):
+            seen[spec['repo']] = spec['ref']
+            return {'commit': pin if spec['repo'] == release.CPA_REPO and spec['ref'] == pin else
+                    ('4' * 40 if spec['repo'] == release.CPA_REPO else
+                    ('2' * 40 if spec['repo'] == release.CPAMP_REPO else '3' * 40))}
+
+        with patch.dict(os.environ, {'CPA_SOURCE_REF': pin, 'CPA2SUB2API_ALLOW_SOURCE_PIN': '1'}), \
+                patch('dynamic_source_contract.resolve_revision', side_effect=resolve):
+            refs, _ = release._current_revisions(None)
+        self.assertEqual(seen[release.CPA_REPO], pin)
+        self.assertEqual(refs[release.CPA_REPO], pin)
+
+        with patch.dict(os.environ, {'CPA_SOURCE_REF': pin, 'CPA2SUB2API_ALLOW_SOURCE_PIN': ''}), \
+                patch('dynamic_source_contract.resolve_revision', side_effect=resolve):
+            refs, _ = release._current_revisions(None)
+        self.assertEqual(seen[release.CPA_REPO], 'HEAD')
+        self.assertNotEqual(refs[release.CPA_REPO], pin)
+
+    def test_invalid_explicit_pin_fails_closed(self):
+        with patch.dict(os.environ, {'CPA_SOURCE_REF': 'not-a-commit',
+                                     'CPA2SUB2API_ALLOW_SOURCE_PIN': '1'}):
+            with self.assertRaises(release.ContractError):
+                release._pinned_source_ref('cpa')

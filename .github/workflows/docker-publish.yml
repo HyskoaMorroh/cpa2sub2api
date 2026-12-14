@@ -48,8 +48,23 @@ on:
   push:
     branches: [master, main]
     tags: ["v*"]
+    # Documentation-only pushes must not mint a new runtime image revision:
+    # a docs commit used to pull a fresh upstream CPA binary into :latest and
+    # create a new binary/contract mismatch for no functional reason.
+    paths-ignore:
+      - "docs/**"
+      - "AGENTS.md"
+      - "README.md"
+      - "DOCKER_DEPLOY.md"
+      - "配置同步命令.md"
   pull_request:
     branches: [master, main]
+    paths-ignore:
+      - "docs/**"
+      - "AGENTS.md"
+      - "README.md"
+      - "DOCKER_DEPLOY.md"
+      - "配置同步命令.md"
   workflow_dispatch:
     inputs:
       platforms:
@@ -624,6 +639,5 @@ jobs:
           labels: ${{ steps.updater_meta.outputs.labels }}
           cache-from: type=gha,scope=cpa2sub2api-updater
           cache-to: type=gha,scope=cpa2sub2api-updater,mode=max
-
 
 

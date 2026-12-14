@@ -582,12 +582,37 @@ def _current_github_text(url, *, offline=False, final_url=False):
     return text, {"source": "online", "fetched_at": _dt.datetime.now(_dt.timezone.utc).isoformat()}
 
 
+def _pinned_source_ref(kind):
+    """Return an explicitly pinned upstream commit when the operator opted in.
+
+    The config-sync image carries an image-build commit in its environment so
+    that it can describe itself.  That value must not silently pin normal
+    generation; only the runtime-binary fallback (which sets the explicit allow
+    switch together with the live runtime's commit) may do that.
+    """
+    name = kind.upper() + "_SOURCE_REF"
+    ref = os.environ.get(name, "").strip()
+    if not ref:
+        return None
+    allowed = os.environ.get("CPA2SUB2API_ALLOW_SOURCE_PIN", "").strip().lower()
+    if allowed not in {"1", "true", "yes"}:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{40}", ref):
+        raise ContractError("%s 固定源码 ref 必须是 40 位小写 commit" % name)
+    return ref
+
+
 def _current_revisions(sub2api_ref):
     import dynamic_source_contract as dynamic
     refs = {}
     try:
         for repo in (CPA_REPO, CPAMP_REPO, SUB2API_REPO):
-            ref = CPAMP_REF if repo == CPAMP_REPO else "HEAD"
+            if repo == CPA_REPO:
+                ref = _pinned_source_ref("cpa") or "HEAD"
+            elif repo == CPAMP_REPO:
+                ref = _pinned_source_ref("cpamp") or CPAMP_REF
+            else:
+                ref = "HEAD"
             refs[repo] = dynamic.resolve_revision({"repo": repo, "ref": ref})["commit"]
         target = dynamic.resolve_revision({"repo": SUB2API_REPO, "ref": sub2api_ref})["commit"] if sub2api_ref else refs[SUB2API_REPO]
     except dynamic.ContractError as exc:
