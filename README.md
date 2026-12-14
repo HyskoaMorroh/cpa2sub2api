@@ -403,6 +403,29 @@ CPAMP → cpa-manager-plus → cli-proxy-api:8317
 
 ![非美国出口与地区优先级](docs/images/non-us-priority.png)
 
+## 0.6 稳定性修复：契约 pin、health 切换（2026-12-15）
+
+本次 Codex 无回复的根因已定位为两层：
+
+```text
+runtime 二进制 4481... 与 config-sync 契约 466d... 不一致
+config-sync 日志打印了 pin，但 build_sub2api_release 仍解析 HEAD
+→ health 返回 official_cpa_binary_commit_mismatch
+→ Sub2API 503，Codex Thinking
+```
+
+同时，runtime 的 health 会无限等待 `self.active` 清零，旧 Codex 长流不结束时甚至看不到 mismatch。已修复：
+
+- `verify_contract` 在显式允许时真正使用 `CPA_SOURCE_REF` / `CPAMP_SOURCE_REF`。
+- runtime 先检查二进制版本/commit，再等待活动流；排空最多 15 秒，可用 `CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT` 调整。
+- CI 的 docs-only push 不再重建镜像，避免无意义的上游版本漂移。
+
+配置审计结论：VPS `config.yaml` 与本地 `fsdownload/config.yaml` 的 SHA 均为 `597a...`；`.env`、`docker-compose.yml`、`nginx.conf` 没有制造本次 mismatch。`api.chiangma.com/health` 是 Sub2API，不是 official runtime；runtime health 在 8381。nginx 当前没有 `/cpa/` location，是后续需评估的潜在缺口。
+
+完整复盘：[稳定性复盘-20261215](docs/Codex本机对话无回复诊断-20261215.md)。
+
+![稳定性三个确定性缺陷](docs/images/runtime-stability-fixes.png)
+
 
 ## 1. 五类证据
 

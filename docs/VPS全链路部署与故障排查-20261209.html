@@ -1854,6 +1854,93 @@ PY</code></pre>
 
 <p>完整主题记录：<a href="非美国出口与地区优先级-20261214.md">非美国出口与地区优先级-20261214.md</a>。从 2026-12-14 起，沟通形成的内容按 <code>AGENTS.md</code> 同步到 README、主题文档和本 HTML。</p>
 </section>
+<section class="card" id="stability-20261215">
+<h2>24. 稳定性复盘：Codex 无回复、runtime 503 与版本/健康缺陷（2026-12-15）</h2>
+<p>本章记录本机 Codex 新对话长时间 <code>Thinking</code>、Sub2API 返回 503、official runtime 进入 unhealthy 的完整定位过程。直接根因不是节点代理、模型上下文或 Codex 界面，而是 <b>runtime 二进制与 config-sync 契约不一致</b>，并且 runtime 的 health 切换逻辑存在无上限等待。</p>
+
+<figure><img src="images/runtime-stability-fixes.png" alt="三个确定性缺陷：契约与镜像不同步、health 等待 active、发布源漂移，以及对应修复" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 24-1：本次故障不是偶发，而是版本契约、并发等待和发布流程三个确定性缺口叠加。</figcaption></figure>
+
+<h3>24.1 直接根因：binary_commit_mismatch</h3>
+<p>容器内的 runtime 实际二进制是：</p>
+<pre><code>binary_commit = 4481f79016da72643d06e06989b570cef92de95e
+expected_commit = 466d4c96b57575601b078317a09e5ee12a142f54</code></pre>
+<p>runtime 的 <code>/health</code> 返回 503：</p>
+<pre><code>{"status": "unavailable", "error": "official_cpa_binary_commit_mismatch",
+ "binary_commit": "4481f790...", "expected_commit": "466d4c96..."}</code></pre>
+<p>config-sync 日志已经打印：</p>
+<pre><code>runtime binary commit 4481...; pin release contract to this commit</code></pre>
+<p>但生成的 <code>contract.cpa</code> 仍然是 <code>466d4c...</code>。原因是 <code>build_sub2api_release.verify_contract()</code> 调用 <code>_current_revisions()</code> 时固定解析 CPA 的 <code>HEAD</code>，从未读取 <code>CPA_SOURCE_REF</code>。pin 日志成了“假动作”。</p>
+<div class="danger"><b>版本链必须闭环：</b>runtime 镜像内冻结的二进制是唯一的承诺；config-sync 的契约、bundle、health expected_commit 必须使用这个 commit。只要其中一处仍解析 HEAD，上游推进就会把全站打挂。</div>
+
+<h3>24.2 第二层缺陷：health 无限等待 active</h3>
+<pre><code>_ensure_consumer:
+  while self.active:
+      await asyncio.sleep(0.05)
+  await self._stop_consumer()
+  ... 检查 binary commit ...</code></pre>
+<p>旧 Codex 流未结束时 <code>self.active</code> 不为 0，health 无法继续检查 commit，config-sync 一直得到 <code>runtime health not ready</code>。重启 runtime 清除旧流后，health 才从“超时”变成 503，从而暴露 commit mismatch。</p>
+<p>修复：</p>
+<ul>
+<li>把二进制 commit/version 检查提前到 active 等待之前，让 config-sync 能立即看到 mismatch。</li>
+<li>consumer 切换前等待 active 清空，但增加上限，默认 15 秒；超时打印日志并强制切换。可用 <code>CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT</code> 调整。</li>
+<li>新增测试：active&gt;0 时 commit mismatch 也必须立即失败，而不是挂起。</li>
+</ul>
+
+<h3>24.3 第三层缺陷：发布与配置多源</h3>
+<ul>
+<li><b>发布树 vs 工作树：</b>镜像由 GitHub 发布树构建，但本地 working 存在未发布改动；旧文档/代码/配置可能不在同一版本。</li>
+<li><b>docs-only 提交：</b>此前只改文档也会触发镜像重建，新的构建会再次解析上游 HEAD，造成无意义的版本漂移；CI 已增加 docs-only paths-ignore。</li>
+<li><b>配置多份：</b>VPS 当前配置 hash <code>597a...</code> 与 <code>fsdownload/config.yaml</code> 一致；但 cpa-injector 根目录配置和 out 生成文件 hash 不同，不能把任一份工作文件自动当成线上文件。</li>
+<li><b>/health 对象错误：</b>nginx 将 <code>api.chiangma.com/health</code> 转给 Sub2API，而 official runtime 的 health 在 <code>127.0.0.1:8381/health</code>。外部 /health 200 不能证明 runtime ready。</li>
+</ul>
+
+<h3>24.4 上传到 VPS 的配置文件审计</h3>
+<table>
+<thead><tr><th>文件</th><th>关键发现</th><th>与本次故障的关系</th></tr></thead>
+<tbody>
+<tr><td><code>.env</code></td><td>镜像使用 <code>latest</code>；<code>SUB2API_MAX_ACCOUNT_SWITCHES=110</code> 已满足 107 key 建议；<code>CPA2SUB2API_OFFICIAL_PROXY_URL</code> 为空时入口默认 7890；没有显式 runtime commit pin。</td><td>无直接错误；pin 应由 config-sync 从 health 自动推导，不能依赖手工写死。</td></tr>
+<tr><td><code>docker-compose.yml</code></td><td>runtime/config-sync 为同一 release unit；watchtower 排除；专用 image updater 预检后切换；runtime healthcheck timeout 40s/start_period 180s。</td><td>不是直接根因；它把“latest 镜像 + 运行时解析 HEAD”的矛盾暴露为 503。</td></tr>
+<tr><td><code>nginx.conf</code></td><td><code>/r/</code> → runtime 8381；<code>/</code> → Sub2API 8070；<code>/health</code> → Sub2API；streaming 已关缓冲，read timeout 600s。当前没有 <code>/cpa/</code> location。</td><td>主链路正确；/health 归属容易误判。<code>/cpa/</code> 是潜在缺口：runtime 对外宣称 full CPA path，但当前会被 location / 转给 Sub2API。</td></tr>
+<tr><td><code>config.yaml</code></td><td>VPS 与本地 fsdownload 的 SHA-256 均为 <code>597a...</code>；审计 total=279 active=243 inactive=36；36 个是既有占位。</td><td>不是本次 503 根因；配置没有上传错位。</td></tr>
+</tbody>
+</table>
+<div class="warn"><b>结论：</b>配置文件本身没有制造 binary mismatch；真正缺的是“版本契约闭环、健康切换有界、发布源唯一”。配置层的问题主要是让现场更难定位。</div>
+
+<h3>24.5 修复与验收</h3>
+<pre><code># 代码修复摘要
+verify_contract/_current_revisions:
+  CPA2SUB2API_ALLOW_SOURCE_PIN=1 时读取 CPA_SOURCE_REF / CPAMP_SOURCE_REF
+  无 pin 才用 HEAD；非法 pin fail-closed
+
+runtime._ensure_consumer:
+  先检查 binary version/commit
+  再等待 active，最多 15 秒
+  超时强制切换
+
+CI:
+  docs-only push 不重建镜像
+</code></pre>
+<p>部署时成对更新：</p>
+<pre><code>cd /opt/deploy
+
+docker compose pull official-cpa-runtime cpa2sub2api-config-sync
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime cpa2sub2api-config-sync</code></pre>
+<p>验收：</p>
+<pre><code>docker compose --profile official-cpa exec -T official-cpa-runtime \
+  python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=15).read().decode())'
+
+docker compose --profile official-cpa logs --tail=100 cpa2sub2api-config-sync</code></pre>
+<p>期望：</p>
+<pre><code>runtime health: status=ready
+consumer.pin_protocol=1
+config-sync: release ready</code></pre>
+<div class="note">更新后如果上游再次推进，正确行为是 health 立即返回 commit_mismatch，config-sync 使用 runtime 实际 commit 生成契约并完成切换，而不是全站 503。不要再因为只改文档或只改配置而反复 pull。</div>
+
+<h3>24.6 记录</h3>
+<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。本次修复对应 cpa2sub2api 代码提交 <code>e668047</code> 与测试提交 <code>75185e1</code>；CI run <code>49337477246</code> 已成功，最终镜像 revision 为 <code>75185e1c25e91ee8efd3fe6ff674e0c62fb38241</code>。</p>
+</section>
+
 
 </main></div></div>
 <script>
