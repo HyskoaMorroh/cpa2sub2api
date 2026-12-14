@@ -973,10 +973,16 @@ def derive_model_catalog(texts, families):
             direct = re.fullmatch(r"return\s+data\.(\w+)", expression)
             builtins = re.fullmatch(r"return\s+With(?:Codex|XAI)Builtins\(data\.(\w+)\)", expression)
             field = direct or builtins
-            if not field or field.group(1) not in fields:
+            getter = re.fullmatch(r"return\s+(Get\w+Models)\(\)", expression)
+            getter_field = getters.get(getter.group(1)) if getter else None
+            if field and field.group(1) in fields:
+                source_field = fields[field.group(1)]
+            elif getter_field:
+                source_field = getter_field
+            else:
                 raise ContractError("CPA model catalogue channel binding is unavailable")
             for label in re.findall(r'"([^"\\]+)"', labels):
-                channels[label] = fields[field.group(1)]
+                channels[label] = source_field
     else:
         for labels, getter in re.findall(r"\bcase\s+([^:]+):\s*return\s+(Get\w+Models)\(\)", selector):
             if getter in getters:

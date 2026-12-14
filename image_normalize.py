@@ -38,7 +38,6 @@ def _shrink(data: bytes, max_bytes: int) -> tuple[bytes, str] | None:
     width, height = image.size
     # Prefer JPEG for opaque photos; keep PNG when transparency matters.
     fmt = "PNG" if has_alpha else "JPEG"
-    best = None
     for scale in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25):
         resized = image.resize((max(1, int(width * scale)), max(1, int(height * scale))), Image.Resampling.LANCZOS)
         if fmt == "JPEG":
@@ -46,14 +45,10 @@ def _shrink(data: bytes, max_bytes: int) -> tuple[bytes, str] | None:
                 encoded = _encode(resized, "JPEG", quality=quality, optimize=True, progressive=True)
                 if len(encoded) <= max_bytes:
                     return encoded, "JPEG"
-                best = encoded
         else:
             encoded = _encode(resized, "PNG", optimize=True)
             if len(encoded) <= max_bytes:
                 return encoded, "PNG"
-            best = encoded
-    if best is not None:
-        return best, fmt
     return None
 
 

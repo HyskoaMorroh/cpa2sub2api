@@ -37,8 +37,13 @@ HOP_HEADERS = frozenset({"connection", "keep-alive", "proxy-authenticate", "prox
                          "te", "trailer", "transfer-encoding", "upgrade"})
 
 _IMAGE_LIMIT_RE = re.compile(
-    r"(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?\s+to|max(?:imum)?)"
-    r"[^0-9]{0,80}(\d{4,})\s*bytes?", re.I)
+    r"(?:image|per[- ]image|each image)[^.!?\n]{0,100}"
+    r"(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
+    r"[^0-9]{0,40}(\d+)\s*bytes?"
+    r"|(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
+    r"[^.!?\n]{0,60}(?:image|per[- ]image|each image)[^0-9.!?\n]{0,40}(\d+)\s*bytes?"
+    r"|(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
+    r"[^0-9.!?\n]{0,100}(\d+)\s*bytes?[^.!?\n]{0,40}(?:per[- ]image|per image|image)", re.I)
 
 
 def _image_limit_from_error(body: bytes) -> int | None:
@@ -51,10 +56,10 @@ def _image_limit_from_error(body: bytes) -> int | None:
     if not match:
         return None
     try:
-        limit = int(match.group(1))
+        limit = int(next(group for group in match.groups() if group is not None))
     except ValueError:
         return None
-    return limit if limit >= 1024 else None
+    return limit if limit > 0 else None
 
 AUTH_HEADERS = frozenset({"authorization", "x-api-key", "x-goog-api-key"})
 
@@ -260,18 +265,22 @@ def build_plan(document, entries, seconds, contract, report, concurrency, keep_p
                            if key not in {"api_key", "headers", "v8_fields"}} for entry in sources]
         routes[route_id] = {"identity": identity, "token": token, "models": list(mapping), "model_mapping": mapping.copy(),
                             "disabled": account["extra"]["cpa2sub2api_desired_status"] == "inactive"}
+        model_not_found_rules = []
         if not routes[route_id]["disabled"]:
             snapshots = [_header_snapshot(entry["headers"]) for entry in sources]
             if not snapshots or any(snapshot != snapshots[0] for snapshot in snapshots):
                 raise RoutePinError("source_route_headers_ambiguous")
             routes[route_id]["pin"] = snapshots[0]
+            model_not_found_rules = [rule for rule in account["credentials"].get("temp_unschedulable_rules", ())
+                                     if rule["error_code"] == 404 and rule["scope"] == "model"]
         route_headers = dict(account["credentials"].get("header_overrides") or {})
         route_headers[SCOPE_HEADER] = scope_template
         account["credentials"].update({"base_url": binding["base_url"] + "/r/" + route_id,
                                        "api_key": token,
                                        "header_override_enabled": True,
                                        "header_overrides": route_headers,
-                                       "temp_unschedulable_enabled": False, "temp_unschedulable_rules": [],
+                                       "temp_unschedulable_enabled": bool(model_not_found_rules),
+                                       "temp_unschedulable_rules": model_not_found_rules,
                                        "custom_error_codes_enabled": False, "custom_error_codes": []})
         account["extra"]["cpa2sub2api_official_runtime"] = {
             "format": 1, "source_sha256": source_sha, "route_id": route_id,
@@ -358,23 +367,22 @@ def validate_bundle(bundle):
 
 
 def export_bundle(bundle, state_dir=None):
-    import yaml
-
     validate_bundle(bundle)
     root = Path(state_dir or state_directory())
+    generation = root / "generations" / bundle["sha256"]
+    source_path = generation / "source.yaml"
+    source_bytes = bundle["source_yaml"].encode("utf-8")
     with _state_lock(root):
         try:
             current = load_bundle(root, staged=True)
-            if current == bundle:
+            if current == bundle and source_path.read_bytes() == source_bytes:
                 return {"state_dir": str(root), "source_sha256": bundle["source_sha256"], "generation": bundle["sha256"]}
         except (OfficialRuntimeError, OSError, ValueError):
             pass
-        generation = root / "generations" / bundle["sha256"]
         _private_dir(generation)
-        source_bytes = bundle["source_yaml"].encode("utf-8")
-        _atomic_write(generation / "source.yaml", source_bytes)
+        _atomic_write(source_path, source_bytes)
         _atomic_write(generation / "bundle.json", canonical(bundle))
-        if yaml.safe_load((generation / "source.yaml").read_bytes()) != bundle["source_document"]:
+        if source_path.read_bytes() != source_bytes:
             raise OfficialRuntimeError("official_runtime_source_write_changed_data")
         _atomic_write(root / "STAGED", (bundle["sha256"] + "\n").encode("ascii"))
         if not (root / "CURRENT").exists():
@@ -395,8 +403,6 @@ def load_bundle(state_dir, *, staged=False):
 
 
 def activate_bundle(bundle, state_dir=None):
-    import yaml
-
     validate_bundle(bundle)
     root = Path(state_dir or state_directory())
     with _state_lock(root):
@@ -404,7 +410,7 @@ def activate_bundle(bundle, state_dir=None):
             raise OfficialRuntimeError("official_runtime_staged_generation_changed")
         source_path = root / "generations" / bundle["sha256"] / "source.yaml"
         source_bytes = source_path.read_bytes()
-        if digest(yaml.safe_load(source_bytes)) != bundle["source_sha256"]:
+        if source_bytes != bundle["source_yaml"].encode("utf-8"):
             raise OfficialRuntimeError("official_runtime_staged_source_changed")
         _atomic_write(root / "source.yaml", source_bytes)
         _atomic_write(root / "CURRENT", (bundle["sha256"] + "\n").encode("ascii"))
@@ -914,7 +920,7 @@ class OfficialRuntime:
                             if limit:
                                 try:
                                     value = json.loads(body)
-                                    value, changed = image_normalize.normalize(value, max(1024, limit - 4096))
+                                    value, changed = image_normalize.normalize(value, limit)
                                     if changed:
                                         retry_body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                                         print(f"[runtime] upstream image limit {limit} bytes; "

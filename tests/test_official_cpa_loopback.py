@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import contextlib
 import hashlib
 import io
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 import build_sub2api_release as release
 import official_cpa_runtime as runtime
+from test_image_normalize import sample_png
 from test_release_acceptance import CONTRACT
 
 
@@ -53,8 +55,26 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
             }}
 
         async def http(request):
-            event = capture(request, "http", await request.json())
-            return web.Response(text="data: " + json.dumps(event) + "\n\n", content_type="text/event-stream")
+            body = await request.json()
+            event = capture(request, "http", body)
+            if self.image_limit is not None:
+                images = [base64.b64decode(item["image_url"].split(",", 1)[1]) for item in body["input"][0]["content"]]
+                self.image_attempts.append(images)
+                if any(len(raw) > self.image_limit for raw in images):
+                    return web.json_response({"error": {"message": f"Image file is larger than {self.image_limit} bytes",
+                                                        "type": "invalid_request_error", "code": "image_too_large"}}, status=413)
+            if self.finish_retry_stream is None:
+                return web.Response(text="data: " + json.dumps(event) + "\n\n", content_type="text/event-stream")
+
+            stream = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            await stream.prepare(request)
+            delta = {"type": "response.output_text.delta", "sequence_number": 0,
+                     "item_id": "fixture-message", "output_index": 0, "content_index": 0, "delta": "streamed"}
+            await stream.write(("data: " + json.dumps(delta) + "\n\n").encode())
+            await asyncio.wait_for(self.finish_retry_stream.wait(), timeout=8)
+            await stream.write(("data: " + json.dumps(event) + "\n\n").encode())
+            await stream.write_eof()
+            return stream
 
         async def websocket(request):
             ws = web.WebSocketResponse(compress=False)
@@ -74,6 +94,9 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         import yaml
 
         self.upstream_calls = []
+        self.image_limit = None
+        self.image_attempts = []
+        self.finish_retry_stream = None
         upstreams = {label: await self.upstream(label) for label in ("a", "b")}
         temp = tempfile.TemporaryDirectory(prefix="cpa-loopback-")
         self.addCleanup(temp.cleanup)
@@ -165,6 +188,49 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
             (label, transport, "Bearer fixture-" + label, "tenant-" + label, None, MODEL)
             for label in self.routes for transport in ("http", "http", "ws")
         ])
+
+    async def test_oversized_image_retry_resigns_without_changing_small_image(self):
+        self.image_limit = 16384
+        large, small = sample_png(128), sample_png(68)
+        self.assertGreater(len(large), self.image_limit)
+        self.assertGreater(len(small), self.image_limit - 4096)
+        self.assertLess(len(small), self.image_limit)
+        content = [{"type": "input_image", "image_url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}
+                   for raw in (large, small)]
+        payload = {"model": MODEL, "stream": True, "input": [{"role": "user", "content": content}]}
+        endpoint, headers = self.scoped("a")
+        async with self.client.post(endpoint, json=payload, headers=headers) as result:
+            self.assertEqual(result.status, 200)
+            self.assertEqual(result.content_type, "text/event-stream")
+            self.assertIn(b"response.completed", await result.read())
+        self.assertEqual(len(self.image_attempts), 2)
+        self.assertEqual(self.image_attempts[0], [large, small])
+        self.assertLessEqual(len(self.image_attempts[1][0]), self.image_limit)
+        self.assertEqual(self.image_attempts[1][1], small)
+        self.assertEqual([call[0] for call in self.upstream_calls], ["a", "a"])
+
+    async def test_successful_image_retry_streams_before_the_consumer_finishes(self):
+        self.image_limit = 16384
+        self.finish_retry_stream = asyncio.Event()
+        consumer = await self.upstream("stream-fixture")
+        request = self.engine.client.request
+        encoded = base64.b64encode(sample_png(128)).decode("ascii")
+        content = [{"type": "input_image", "image_url": "data:image/png;base64," + encoded}]
+        payload = {"model": MODEL, "stream": True, "input": [{"role": "user", "content": content}]}
+        endpoint, headers = self.scoped("a")
+        with patch.object(self.engine.client, "request",
+                          side_effect=lambda method, _target, **kwargs: request(method, consumer + "/responses", **kwargs)):
+            try:
+                async with self.client.post(endpoint, json=payload, headers=headers, timeout=5) as result:
+                    self.assertEqual(result.status, 200)
+                    self.assertEqual(result.content_type, "text/event-stream")
+                    first = await asyncio.wait_for(result.content.readline(), timeout=3)
+                    self.assertIn(b"response.output_text.delta", first)
+                    self.finish_retry_stream.set()
+                    self.assertIn(b"response.completed", await result.read())
+            finally:
+                self.finish_retry_stream.set()
+        self.assertEqual(len(self.image_attempts), 2)
 
     async def test_missing_forged_expired_mismatched_and_replayed_binding_has_no_fallback(self):
         from aiohttp import WSServerHandshakeError
