@@ -109,10 +109,11 @@ if targets:
 PY
 }
 
-# The runtime binary is immutable inside the image. If it reports a commit
-# mismatch, pin the release contract to the binary's actual commit instead of
-# stopping the whole account sync. When a newer runtime image is deployed the
-# health response changes and the pin is removed automatically.
+# The runtime binary is immutable inside the image. Pin the release contract to
+# the binary's actual commit on every iteration, not only after a mismatch: a
+# config-only change must never regenerate against HEAD first. A newer runtime
+# image updates the pin automatically; a transient health outage keeps the
+# previous pin instead of falling back to HEAD.
 probe_runtime_pin() {
   pin=$(python - <<'PY' 2>/dev/null || true
 import json, os, urllib.error, urllib.request
@@ -127,10 +128,13 @@ except urllib.error.HTTPError as exc:
         body = {}
 except Exception:
     body = {}
-if body.get("error") == "official_cpa_binary_commit_mismatch":
-    commit = str(body.get("binary_commit") or "").strip()
-    if len(commit) == 40 and all(ch in "0123456789abcdef" for ch in commit):
-        print(commit)
+# Always describe generation against the runtime binary that is actually
+# present. Waiting for a mismatch is too late: a config-only change would
+# otherwise generate against HEAD first and expose a mismatch window.
+commit = str(body.get("binary_commit")
+             or (body.get("consumer") or {}).get("commit") or "").strip()
+if len(commit) == 40 and all(ch in "0123456789abcdef" for ch in commit):
+    print(commit)
 PY
 )
   if [ -n "$pin" ]; then
@@ -142,12 +146,10 @@ PY
       log "runtime binary commit $pin; pin release contract to this commit"
     fi
   else
-    unset CPA_SOURCE_REF CPA2SUB2API_ALLOW_SOURCE_PIN 2>/dev/null || true
-    if [ -n "${LAST_RUNTIME_PIN:-}" ]; then
-      LAST_RUNTIME_PIN=""
-      LAST_SYNCED_SHA=""
-      log "runtime health ready; clear source pin"
-    fi
+    # Keep the previous pin during a transient health outage. Clearing it
+    # would fall back to resolving HEAD precisely when the runtime is least
+    # observable, which can create a binary/contract mismatch later.
+    :
   fi
   write_settings
 }
