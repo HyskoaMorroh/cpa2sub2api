@@ -90,6 +90,63 @@ if configured_domains is None:
     configured_domains = "sub.omniai.cc"
 non_us_domains = [item.strip().lower() for item in configured_domains.split(",")
                   if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", item.strip().lower() or "")]
+non_us_proxy_urls = {
+    os.environ.get("MIHOMO_NON_US_PROXY_URL", "http://official-cpa-runtime:7891").strip(),
+    "http://127.0.0.1:7891",
+}
+
+
+def config_non_us_domains():
+    """Derive rules for hosts whose credentials use the non-US listener."""
+    source = os.environ.get("CPA2SUB2API_CONFIG_PATH", "/app/config.yaml")
+    try:
+        with open(source, "r", encoding="utf-8") as handle:
+            document = yaml.safe_load(handle.read())
+    except (OSError, ValueError, yaml.YAMLError):
+        return set()
+    if not isinstance(document, dict):
+        return set()
+    sections = ("codex-api-key", "claude-api-key", "gemini-api-key",
+                "interactions-api-key", "xai-api-key", "openai-compatibility")
+    found = set()
+    for section in sections:
+        entries = document.get(section)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            host = urllib.parse.urlsplit(str(entry.get("base-url") or "")).hostname
+            if not host:
+                continue
+            proxied = str(entry.get("proxy-url") or "").strip() in non_us_proxy_urls
+            for key in entry.get("api-key-entries") or []:
+                if (isinstance(key, dict)
+                        and str(key.get("proxy-url") or "").strip() in non_us_proxy_urls):
+                    proxied = True
+            if proxied:
+                found.add(host.lower())
+    providers = document.get("api-keys")
+    if isinstance(providers, dict):
+        for group in providers.values():
+            if not isinstance(group, dict):
+                continue
+            host = urllib.parse.urlsplit(str(group.get("base-url") or "")).hostname
+            if not host:
+                continue
+            proxied = str(group.get("proxy-url") or "").strip() in non_us_proxy_urls
+            for key in group.get("keys") or []:
+                if (isinstance(key, dict)
+                        and str(key.get("proxy-url") or "").strip() in non_us_proxy_urls):
+                    proxied = True
+            if proxied:
+                found.add(host.lower())
+    return found
+
+
+for domain in sorted(config_non_us_domains()):
+    if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", domain) and domain not in non_us_domains:
+        non_us_domains.append(domain)
 restricted = set(us) | set(cn)
 non_us = [name for name in names if name not in restricted]
 # Required order: US -> Taiwan -> Singapore -> UK -> other overseas -> Hong Kong.
