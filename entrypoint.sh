@@ -85,6 +85,13 @@ hk = select(r"(香港|hong\s*kong|\bhk\b|(?:^|[-_])hk(?:[-_]|$))")
 cn = set(select(r"(中国|中國|china|mainland|回国|回國|\bcn\b|(?:^|[-_])cn(?:[-_]|$))"))
 priority_names = set(us + tw + sg + uk + hk + list(cn))
 overseas = [name for name in names if name not in priority_names]
+configured_domains = os.environ.get("MIHOMO_NON_US_DOMAINS")
+if configured_domains is None:
+    configured_domains = "sub.omniai.cc"
+non_us_domains = [item.strip().lower() for item in configured_domains.split(",")
+                  if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", item.strip().lower() or "")]
+restricted = set(us) | set(cn)
+non_us = [name for name in names if name not in restricted]
 # Required order: US -> Taiwan -> Singapore -> UK -> other overseas -> Hong Kong.
 groups = [
     {"name": "UNITED_STATES", "nodes": us},
@@ -97,27 +104,62 @@ groups = [
 groups = [g for g in groups if g["nodes"]]
 if not groups:
     groups = [{"name": "AUTO", "nodes": names}]
+proxy_groups = [{"name": "PRIORITY", "type": "select", "proxies": names}]
+rules = []
+listeners = []
+if non_us_domains and non_us:
+    proxy_groups.append({
+        "name": "NON_US",
+        "type": "url-test",
+        "proxies": non_us,
+        "url": health,
+        "interval": 300,
+        "tolerance": 50,
+    })
+    listeners.append({
+        "name": "non-us-http",
+        "type": "http",
+        "port": 7891,
+        "listen": "0.0.0.0",
+        "proxy": "NON_US",
+    })
+    rules = ["DOMAIN-SUFFIX,%s,NON_US" % domain for domain in non_us_domains]
+else:
+    print("Mihomo non-US region group unavailable; regional domains keep the default proxy",
+          file=sys.stderr)
+rules.append("MATCH,PRIORITY")
 config = {
     "mixed-port": 7890, "allow-lan": True, "bind-address": "*", "mode": "rule", "log-level": "info",
     "external-controller": "127.0.0.1:9090", "proxies": proxies,
+    "listeners": listeners,
     "profile": {"store-selected": True}, "unified-delay": True, "tcp-concurrent": True,
-    "proxy-groups": [{"name": "PRIORITY", "type": "select", "proxies": names}],
-    "rules": ["MATCH,PRIORITY"],
+    "proxy-groups": proxy_groups,
+    "rules": rules,
 }
 config_path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
 priority_path.write_text(json.dumps({"groups": groups, "all": names}, ensure_ascii=False), encoding="utf-8")
 PY
     mihomo -d "$MIHOMO_DIR" -f "$MIHOMO_DIR/config.yaml" >/tmp/mihomo.log 2>&1 &
-    python - <<'PY'
-import socket, time
+    if grep -q 'non-us-http' "$MIHOMO_DIR/config.yaml"; then
+        MIHOMO_PORTS="7890 7891"
+    else
+        MIHOMO_PORTS="7890"
+    fi
+    python - "$MIHOMO_PORTS" <<'PY'
+import socket, sys, time
 deadline = time.time() + 25
+ports = [int(item) for item in sys.argv[1].split()]
 while time.time() < deadline:
-    try:
-        with socket.create_connection(("127.0.0.1", 7890), timeout=1):
-            raise SystemExit(0)
-    except OSError:
-        time.sleep(0.3)
-raise SystemExit("mihomo did not listen on 127.0.0.1:7890")
+    for port in ports:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                continue
+        except OSError:
+            break
+    else:
+        raise SystemExit(0)
+    time.sleep(0.3)
+raise SystemExit("mihomo did not listen on: " + " ".join(str(port) for port in ports))
 PY
     python -u /app/mihomo_health.py --controller http://127.0.0.1:9090 \
         --priority-file "$MIHOMO_DIR/priority.json" \
