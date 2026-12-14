@@ -16,7 +16,7 @@ start_mihomo() {
     MIHOMO_DIR=/tmp/mihomo
     mkdir -p "$MIHOMO_DIR/providers"
     python - "$MIHOMO_DIR/config.yaml" "$MIHOMO_DIR/priority.json" <<'PY'
-import json, os, pathlib, re, sys, urllib.parse, urllib.request, yaml
+import concurrent.futures, ipaddress, json, os, pathlib, re, socket, sys, urllib.parse, urllib.request, yaml
 config_path, priority_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 raw_urls = os.environ.get("MIHOMO_SUBSCRIPTION_URLS") or os.environ.get("MIHOMO_SUBSCRIPTION_URL") or ""
 subs = [u.strip() for u in raw_urls.replace("\n", ",").split(",") if u.strip()]
@@ -149,6 +149,73 @@ for domain in sorted(config_non_us_domains()):
         non_us_domains.append(domain)
 restricted = set(us) | set(cn) | set(hk)
 non_us = [name for name in names if name not in restricted]
+
+
+def _resolve_node_ip(server):
+    if not server:
+        return None
+    try:
+        infos = socket.getaddrinfo(str(server), None)
+    except OSError:
+        return None
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        if ip.is_global:
+            return str(ip)
+    return None
+
+
+def _node_country_codes(servers):
+    """Resolve node servers and look up their country; empty on failure."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as executor:
+        resolved = list(executor.map(_resolve_node_ip, servers))
+    ips = list(dict.fromkeys(ip for ip in resolved if ip))
+    if not ips:
+        return {}, resolved
+    countries = {}
+    for start in range(0, len(ips), 100):
+        payload = json.dumps([{"query": ip} for ip in ips[start:start + 100]]).encode()
+        request = urllib.request.Request(
+            "http://ip-api.com/batch?fields=status,countryCode,query",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            rows = json.loads(urllib.request.urlopen(request, timeout=20).read())
+        except (OSError, ValueError):
+            return {}, resolved
+        for row in rows:
+            if isinstance(row, dict) and row.get("status") == "success":
+                countries[str(row.get("query"))] = str(row.get("countryCode") or "").upper()
+    return countries, resolved
+
+
+if str(os.environ.get("MIHOMO_NON_US_GEOIP_FILTER", "1")).strip().lower() not in {"0", "false", "no"}:
+    server_by_name = {str(p.get("name")): str(p.get("server") or "")
+                      for p in proxies if isinstance(p, dict) and p.get("name")}
+    countries, resolved = _node_country_codes([server_by_name.get(name, "") for name in non_us])
+    if countries:
+        kept = []
+        dropped = 0
+        for name, ip in zip(non_us, resolved):
+            country = countries.get(ip or "", "")
+            if country in {"US", "CN", "HK"}:
+                dropped += 1
+                continue
+            kept.append(name)
+        if kept:
+            non_us = kept
+            if dropped:
+                print("Mihomo excluded %d non-US-labelled nodes hosted in US/CN/HK" % dropped,
+                      file=sys.stderr)
+        else:
+            print("Mihomo geo filter found no safe non-US nodes; keeping label-based selection",
+                  file=sys.stderr)
+    else:
+        print("Mihomo geo lookup unavailable; using label-based non-US selection", file=sys.stderr)
 # Required order: US -> Taiwan -> Singapore -> UK -> other overseas -> Hong Kong.
 groups = [
     {"name": "UNITED_STATES", "nodes": us},
