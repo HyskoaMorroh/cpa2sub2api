@@ -1900,7 +1900,7 @@ expected_commit = 466d4c96b57575601b078317a09e5ee12a142f54</code></pre>
 <tbody>
 <tr><td><code>.env</code></td><td>镜像使用 <code>latest</code>；<code>SUB2API_MAX_ACCOUNT_SWITCHES=110</code> 已满足 107 key 建议；<code>CPA2SUB2API_OFFICIAL_PROXY_URL</code> 为空时入口默认 7890；没有显式 runtime commit pin。</td><td>无直接错误；pin 应由 config-sync 从 health 自动推导，不能依赖手工写死。</td></tr>
 <tr><td><code>docker-compose.yml</code></td><td>runtime/config-sync 为同一 release unit；watchtower 排除；专用 image updater 预检后切换；runtime healthcheck timeout 40s/start_period 180s。</td><td>不是直接根因；它把“latest 镜像 + 运行时解析 HEAD”的矛盾暴露为 503。</td></tr>
-<tr><td><code>nginx.conf</code></td><td><code>/r/</code> → runtime 8381；<code>/</code> → Sub2API 8070；<code>/health</code> → Sub2API；streaming 已关缓冲，read timeout 600s。当前没有 <code>/cpa/</code> location。</td><td>主链路正确；/health 归属容易误判。<code>/cpa/</code> 是潜在缺口：runtime 对外宣称 full CPA path，但当前会被 location / 转给 Sub2API。</td></tr>
+<tr><td><code>nginx.conf</code></td><td><code>/r/</code> → runtime 8381；<code>/</code> → Sub2API 8070；<code>/health</code> → Sub2API；streaming 已关缓冲，read timeout 600s。本轮已补 <code>/cpa/</code> → runtime location。</td><td>主链路正确；/health 归属容易误判；<code>/cpa/</code> 是已修复的潜在缺口。</td></tr>
 <tr><td><code>config.yaml</code></td><td>VPS 与本地 fsdownload 的 SHA-256 均为 <code>597a...</code>；审计 total=279 active=243 inactive=36；36 个是既有占位。</td><td>不是本次 503 根因；配置没有上传错位。</td></tr>
 </tbody>
 </table>
@@ -1938,7 +1938,106 @@ config-sync: release ready</code></pre>
 <div class="note">更新后如果上游再次推进，正确行为是 health 立即返回 commit_mismatch，config-sync 使用 runtime 实际 commit 生成契约并完成切换，而不是全站 503。不要再因为只改文档或只改配置而反复 pull。</div>
 
 <h3>24.6 记录</h3>
-<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。本次修复对应 cpa2sub2api 代码提交 <code>e668047</code> 与测试提交 <code>75185e1</code>；CI run <code>49337477246</code> 已成功，最终镜像 revision 为 <code>75185e1c25e91ee8efd3fe6ff674e0c62fb38241</code>。</p>
+<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。首次修复对应提交 <code>e668047</code>/<code>75185e1</code>；随后发布树对齐提交 <code>e51ee443</code>，CI run <code>49342238991</code> 成功。当前 <code>latest</code> 镜像 revision 为 <code>e51ee44371a7812504f7f5b2dd3b934f80946c4f</code>。</p>
+</section>
+
+<section class="card" id="stability-remediation-20261215">
+<h2>25. 稳定性治理收尾与标准排查手册（2026-12-15）</h2>
+<p>第 24 章说明了故障根因；本章给出剩余治理项的实际落地结果，以及以后遇到同类问题时的标准排查顺序。所有镜像仍使用 <code>latest</code>，不在部署配置中写死版本号；内部版本对齐通过 runtime 实际二进制 commit 与生成契约 commit 的核对完成。</p>
+<figure><img src="images/stability-remediation-map.png" alt="稳定性治理收尾：配置唯一来源、nginx 路由、filter 并发与快速失败、版本链审计" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 25-1：配置、路由、并发和版本链的收尾治理；镜像 tag 保持 latest，审计记录只描述运行事实。</figcaption></figure>
+
+<h3>25.1 已完成的剩余治理项</h3>
+<table>
+<thead><tr><th>项目</th><th>完成内容</th><th>验证</th></tr></thead>
+<tbody>
+<tr><td>工作树/发布树</td><td>把工作树中的运行时、图片压缩、源校验及测试修复合入发布树；发布树为唯一发版基准。</td><td>代码/测试文件哈希对齐；发布树 25 项测试通过。</td></tr>
+<tr><td>配置唯一来源</td><td>canonical 固定为 <code>fsdownload/config.yaml</code>；cpa-injector 根目录作为 mirror；新增 manifest 和 <code>verify_config_source.py</code>。</td><td>canonical/mirror/线上 SHA 均为 <code>597a...</code>。</td></tr>
+<tr><td>nginx /cpa/</td><td>补上 <code>api.chiangma.com/cpa/ → 127.0.0.1:8381</code>，与 /r/ 使用同样的 streaming 设置。</td><td>本地 nginx.conf 已更新；应用时需 <code>nginx -t</code> 后 reload。</td></tr>
+<tr><td>独立 CPA 镜像</td><td>审计 <code>eceasy/cli-proxy-api:latest</code>、CPAMP、Sub2API 镜像的实际版本。</td><td>当前均与 GitHub HEAD 对齐。</td></tr>
+<tr><td>本地 filter</td><td>升级到 filterVersion 15：默认 maxActive=4；超额立即 429；<code>official_cpa_runtime_*</code> 503 快速失败。</td><td>retry 测试 51 项通过。</td></tr>
+</tbody>
+</table>
+
+<h3>25.2 标准排查：按顺序执行，不要先反复 pull</h3>
+<pre><code># 1) 本机过滤器
+cd C:\Users\devin\Desktop\cpa-injector\tools\agentrouter-codex-filter
+node .\filter.cjs status
+
+# 2) official runtime 自身的 health（不是 https://api.chiangma.com/health）
+cd /opt/deploy
+docker compose --profile official-cpa ps
+docker compose --profile official-cpa exec -T official-cpa-runtime \
+  python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=15).read().decode())'
+
+# 3) config-sync 状态
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+docker compose --profile official-cpa logs --tail=150 cpa2sub2api-config-sync</code></pre>
+<table>
+<thead><tr><th>health body</th><th>含义</th><th>处理</th></tr></thead>
+<tbody>
+<tr><td><code>status=ready</code></td><td>runtime 正常</td><td>查 Sub2API / nginx / CPAMP / 客户端</td></tr>
+<tr><td><code>binary_commit_mismatch</code></td><td>镜像二进制与契约不一致</td><td>确认 config-sync 的 pin 是否进入 contract；使用带修复的最新 latest 镜像</td></tr>
+<tr><td><code>model_registry_not_ready</code></td><td>consumer 启动/注册失败</td><td>看 runtime 日志与 consumer 启动错误</td></tr>
+<tr><td><code>source_or_request_invalid</code></td><td>runtime 通用包装错误</td><td>看 health 详情和 runtime 日志，不要盲目重启</td></tr>
+<tr><td>health 超时</td><td>可能 active 排空/启动阻塞</td><td>关闭旧 Codex 流；等待有界排空；仍不行再重启 runtime</td></tr>
+<tr><td>容器 exited/不健康</td><td>进程退出或依赖失败</td><td>查 <code>docker compose logs official-cpa-runtime</code></td></tr>
+</tbody>
+</table>
+
+<h3>25.3 版本链的正确核对方式</h3>
+<pre><code># runtime 与 config-sync 镜像 revision 应一致
+docker image inspect swhesong/cpa2sub2api:latest \
+  --format 'runtime={{ index .Config.Labels "org.opencontainers.image.revision" }}'
+docker image inspect swhesong/cpa2sub2api-config-sync:latest \
+  --format 'config-sync={{ index .Config.Labels "org.opencontainers.image.revision" }}'
+
+# 独立 cli-proxy-api 的实际二进制版本
+docker run --rm --entrypoint /CLIProxyAPI/CLIProxyAPI \
+  eceasy/cli-proxy-api:latest -h | head -1
+
+# CPAMP / Sub2API 镜像 revision
+docker image inspect seakee/cpa-manager-plus:latest \
+  --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'
+docker image inspect weishaw/sub2api:latest \
+  --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'</code></pre>
+<p>本轮核对结果：独立 CPA 镜像、CPAMP 镜像和 Sub2API 镜像都与对应 GitHub HEAD 对齐；runtime 新镜像的 consumer commit 与 config-sync 契约都应等于同一个 commit。版本标签仍使用 latest，不写固定 tag。</p>
+
+<h3>25.4 配置唯一来源与 hash 校验</h3>
+<pre><code># 唯一可上传的配置
+canonical = C:\Users\devin\Desktop\fsdownload\config.yaml
+
+# mirror（cpa-injector/config.yaml）必须与 canonical 同 hash
+python C:\Users\devin\Desktop\cpa-injector\verify_config_source.py \
+  --remote-sha &lt;config-sync-status.json 中的 sha&gt;</code></pre>
+<p>校验脚本会检查 canonical、mirror 和（可选）线上状态中的 SHA；generated candidate 只作为候选，不自动当成线上配置。当前 VPS 配置与 canonical 的 SHA 为 <code>597a...</code>；cpa-injector 根目录与输出文件的旧副本已明确区分，避免再次出现“到底哪份 config 被上传”的混淆。</p>
+
+<h3>25.5 本机过滤器并发与快速失败</h3>
+<pre><code>filterVersion = 15
+默认 maxActiveRequests = 4（可由 CODEX_FILTER_MAX_ACTIVE 覆盖，0 表示不限制）
+超过上限：立即返回 429 filter_concurrency_limit
+official_cpa_runtime_* / official_runtime_* 503：不再重试 10 次，立即返回给 Codex</code></pre>
+<pre><code>cd C:\Users\devin\Desktop\cpa-injector\tools\agentrouter-codex-filter
+node .\filter.cjs stop
+node .\filter.cjs start
+node .\filter.cjs status</code></pre>
+<p>启动后确认 <code>filterVersion=15</code> 和 <code>maxActiveRequests=4</code>。修改 filter 代码后必须 stop/start 才会加载新版本。</p>
+
+<h3>25.6 部署验收与后续观察</h3>
+<pre><code>cd /opt/deploy
+docker compose pull official-cpa-runtime cpa2sub2api-config-sync
+docker compose --profile official-cpa up -d --force-recreate \
+  official-cpa-runtime cpa2sub2api-config-sync</code></pre>
+<p>验收：</p>
+<pre><code>runtime health status=ready
+consumer.pin_protocol=1
+consumer.bound_routes &gt; 0
+config-sync release ready
+docker image revision：runtime 与 config-sync 一致
+</code></pre>
+<div class="warn"><b>不要做的事：</b>只看 <code>api.chiangma.com/health</code> 的 200；只看 <code>docker ps</code> 的 Up；只看日志里的 pin 文案；在 docs-only 提交后重新 pull；继续并发打开大量旧 Codex 会话。</div>
+<div class="note"><b>仍需持续观察：</b>上游字段变化仍可能要求适配代码；Cloudflare/长首字节可能造成另一类超时；CPAMP 模型发现与 official runtime 是两条链路；配置生成器和生产配置必须继续走唯一来源；本机 filter 修改后必须重启进程。</div>
+<p>完整文本见：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。</p>
 </section>
 
 
