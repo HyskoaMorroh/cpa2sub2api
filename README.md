@@ -25,11 +25,11 @@
 
 ### 只改 config.yaml 的最短流程
 
-本地：
+Windows 本地：
 
 ```powershell
-cd <本地项目目录>
-scp config.yaml root@<VPS>:/opt/deploy/config.yaml
+cd C:\Users\devin\Desktop\cpa-injector
+scp config.yaml root@129.146.27.128:/opt/deploy/config.yaml
 ```
 
 VPS：
@@ -40,16 +40,53 @@ cp config.yaml config.yaml.bak-$(date +%Y%m%d-%H%M%S)
 docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
 ```
 
-看到 `stable config detected`、`release ready` 即完成。
+看到：
 
-**只改 config.yaml 时不要 pull，也不要 force-recreate runtime。**
+```text
+stable config detected
+release ready
+```
 
-详细命令：[配置更新与同步命令](docs/配置更新与同步命令.md)；图文教程：[VPS 全链路部署与故障排查](docs/VPS全链路部署与故障排查-20261209.html)。
+即可。**只改 config.yaml 时不要 pull，也不要 force-recreate runtime。**
+
+### 改 .env 的两种情况
+
+代理/runtime 参数：
+
+```bash
+cd /opt/deploy
+docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime
+```
+
+Sub2API 参数：
+
+```bash
+cd /opt/deploy
+docker compose --profile official-cpa up -d --force-recreate cpa2sub2api-config-sync
+```
+
+### 改 compose / nginx
+
+```bash
+cd /opt/deploy
+docker compose config --quiet
+docker compose --profile official-cpa up -d
+
+docker compose exec -T nginx nginx -t
+docker compose exec -T nginx nginx -s reload
+```
+
+### 详细文档
+
+- [配置同步命令](配置同步命令.md)
+- [图文教程](docs/VPS全链路部署与故障排查-20261209.html)
 
 
 ## 0.1 镜像已经修了什么，VPS 只需要做什么
 
 ![镜像修复 vs VPS 配置](docs/images/image-vs-vps.png)
+
+先分清两件事：
 
 | 已经在镜像里 | 只能在 VPS 配一次 |
 |---|---|
@@ -58,27 +95,59 @@ docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
 | Mihomo 多订阅、代理注入、防抖 | `.env` 的订阅/镜像/代理参数 |
 | config-sync 动态 CPAMP 契约 | `config.yaml` 的账号、站点、模型 |
 
-![VPS 最少操作](docs/images/minimal-vps-steps.png)
+### 现在不需要重复执行修复命令
 
-一次性部署（新机器）只做四步：
+如果已经验证过：
+
+```bash
+docker compose port official-cpa-runtime 8381
+# 127.0.0.1:8381
+```
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  http://127.0.0.1:8381/health
+# 200
+```
+
+并且公网 active route 返回 200，就不要再 pull/recreate。
+
+### 一次性部署四步（仅新机器）
+
+![VPS 最少操作](docs/images/minimal-vps-steps.png)
 
 ```bash
 cd /opt/deploy
 docker compose pull official-cpa-runtime cpa2sub2api-config-sync
 
-# 确认 compose 有：ports: ["127.0.0.1:8381:8381"]
-# 确认 nginx /r/ 指向 127.0.0.1:8381，不写 allow/deny，不覆盖 real_ip_header
+# 确认 docker-compose.yml 有：
+#   ports:
+#     - "127.0.0.1:8381:8381"
+
+# 确认 /etc/nginx/nginx.conf 的 /r/：
+#   proxy_pass http://127.0.0.1:8381;
+#   不写 allow/deny，不覆盖 real_ip_header
 
 docker compose --profile official-cpa up -d --force-recreate \
   official-cpa-runtime cpa2sub2api-config-sync
 
 curl -sS -o /dev/null -w '%{http_code}\n' \
   http://127.0.0.1:8381/health
+# 200
 ```
 
-日常只上传 `config.yaml`，看到 config-sync `release ready` 即可；只改配置时不要 pull，也不要重建 runtime。
+### 日常只上传 config.yaml
 
-详细：[最小 VPS 操作](docs/配置更新与同步命令.md)、[图文教程第 19 章](docs/VPS全链路部署与故障排查-20261209.html#image-vs-vps)。
+```bash
+scp config.yaml root@129.146.27.128:/opt/deploy/config.yaml
+cd /opt/deploy
+docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
+# 看到 release ready 即可
+```
+
+只改 `config.yaml` 时不要 pull，也不要重建 runtime。只有镜像更新才执行 `docker compose pull`。
+
+详细：[最小 VPS 操作](配置同步命令.md)、[图文教程第 19 章](docs/VPS全链路部署与故障排查-20261209.html#image-vs-vps)。
 
 
 ## 0.2 动态契约与自动更新（当前实现）
@@ -149,7 +218,7 @@ CPAMP 保存 / 上传 config.yaml
 不需要手工执行 config-sync
 ```
 
-详细：[自动更新与双格式](docs/配置更新与同步命令.md)、[图文教程第 20 章](docs/VPS全链路部署与故障排查-20261209.html#dynamic-auto-update)。
+详细：[自动更新与双格式](配置同步命令.md)、[图文教程第 20 章](docs/VPS全链路部署与故障排查-20261209.html#dynamic-auto-update)。
 
 
 
@@ -293,6 +362,47 @@ downscaled 1 inline image(s) and retrying
 
 详细原理：[图文教程第 22 章](docs/VPS全链路部署与故障排查-20261209.html#image-compression)。
 
+## 0.5 非美国出口与地区优先级（2026-12-14）
+
+受限站点使用站点级 `proxy-url`，不使用全局代理。当前 `sub.omniai.cc` 的 Codex 条目和 OpenAI Compatibility key 使用：
+
+```yaml
+proxy-url: http://official-cpa-runtime:7891
+```
+
+入口为：
+
+```text
+127.0.0.1:7891 → NON_US
+127.0.0.1:7890 → PRIORITY（普通流量，仍为美国优先）
+```
+
+`NON_US` 的生成逻辑是：
+
+```text
+解析节点服务器域名/IP
+→ GeoIP 排除服务器在 US / CN / HK 的节点
+→ NON_US fallback
+   NON_US_TAIWAN → NON_US_SINGAPORE →
+   NON_US_UNITED_KINGDOM → NON_US_OVERSEAS
+→ 地区内部才使用 url-test
+```
+
+因此不会再出现“韩国节点实际在美国”或“美国跳过后直接选加拿大”的情况。
+
+CPAMP 的 Pick Models 链路是：
+
+```text
+CPAMP → cpa-manager-plus → cli-proxy-api:8317
+→ CPA api-call 的 proxy_url → official-cpa-runtime:7891 → NON_US
+```
+
+只更新 official-cpa-runtime 不够，还需要确认 `cli-proxy-api` 与 `cpa-manager-plus` 已更新。
+
+详细记录：[非美国出口与地区优先级-20261214](docs/非美国出口与地区优先级-20261214.md)。
+
+![非美国出口与地区优先级](docs/images/non-us-priority.png)
+
 
 ## 1. 五类证据
 
@@ -345,7 +455,7 @@ A / A′ / B / H / M 取并集
 
 ```text
 同 host + section 任意一把 Key 成功
-→ 全段共用该模型证据
+→ 作为同站同类型的候选证据；导出按各密钥所属条目的终检结果映射
 ```
 
 优先级：
@@ -358,7 +468,15 @@ A / A′ / B / H / M 取并集
 
 ## 5. 无证据与人工证据
 
-没有 A/A′/B/H/M：
+没有新鲜 A/A′/B/M 时，先回退到源配置中的 H（历史）模型。源条目满足以下条件时保留原模型和启用状态：
+
+```text
+有 models
+weight > 0
+没有 excluded-models: ["*"]
+```
+
+只有新凭据、源条目本来无有效模型或本来就是占位时，才写：
 
 ```text
 cpa-disabled-placeholder
@@ -402,6 +520,10 @@ M 文件补充后：
 → 不删除上游
 → 不删除 Key
 ```
+
+上面的 24 小时用于目录探测。Sub2API 处理实际请求时，启用的官方路由导出默认 3 分钟的模型级 404 冷却。匹配 model_not_found 等规则时，仅暂停该账号上的该模型。停用路由不导出冷却规则。
+
+官方运行时激活前逐字节核对暂存 source.yaml 与发布包。出现 official_runtime_staged_source_changed 时，重新导出同一份已审核发布包，再激活。
 
 ## 7. 低档与 flash
 
@@ -573,7 +695,7 @@ custom_models 全量兜底
 ```powershell
 cd <cpa-injector>
 python cpa_account_injector.py --config config.yaml --accounts accounts.txt --sites custom_models.yaml --target official --out out/config.official.yaml --probe-all --refresh-site-inventory --browser-inventory --no-live-model-audit -y
-scp out/config.official.yaml root@<VPS>:/opt/deploy/config.yaml
+scp out/config.official.yaml root@129.146.27.128:/opt/deploy/config.yaml
 ```
 
 只改 config.yaml 不需要 pull/recreate；更新镜像时才执行：
@@ -605,8 +727,8 @@ MIHOMO_SUBSCRIPTION_URL=https://你的机场订阅地址
 
 - 下载 Clash/Mihomo YAML 订阅到容器 `/tmp`（不写 VPS 文件）
 - 启动容器内 `mihomo`，监听 `127.0.0.1:7890`
-- 在 CPA consumer 的执行副本中注入 `requests.proxy-url`
-- 源 `config.yaml` 保持不含 proxy，因此账号同步不会因 proxy 字段停止
+- 在 CPA consumer 的执行副本中注入 `requests.proxy-url`（普通流量的 7890）
+- 站点需要单独出口时，源 `config.yaml` 的条目可以写 `proxy-url`；official runtime 会保留并优先使用该站点代理
 - 清空 `MIHOMO_SUBSCRIPTION_URL` 即恢复直连
 
 VPS 不需要安装 Clash，也不需要新增配置文件；只需更新 runtime 镜像并填 `.env`。
@@ -662,6 +784,24 @@ MIHOMO_PROXY_URLS=http://user:pass@1.2.3.4:7890,socks5://5.6.7.8:1080
 
 如果节点名没有地区标记，无法识别为台湾/香港，会进入其他海外或 AUTO 兜底组。
 
+### 按站点非美国出口：NON_US（2026-12-14）
+
+上面的 `PRIORITY` 是普通上游的全局顺序。受限站点（例如 `sub.omniai.cc`）不走 `PRIORITY`，而是通过条目上的 `proxy-url` 进入 7891：
+
+```text
+NON_US_TAIWAN → NON_US_SINGAPORE → NON_US_UNITED_KINGDOM → NON_US_OVERSEAS
+```
+
+`NON_US` 是 fallback 组；每个地区组内部才是 url-test。节点名称不可信，因此会先解析节点服务器 IP，排除服务器在 US / CN / HK 的节点。香港目前不进入 NON_US。
+
+普通 `PRIORITY` 仍保持：
+
+```text
+美国 → 台湾 → 新加坡 → 英国 → 其他海外 → 香港
+```
+
+CPAMP Pick Models 不直接走 official-cpa-runtime，而是经过 `cpa-manager-plus` → `cli-proxy-api` 的 CPA `api-call`；详见 [非美国出口与地区优先级-20261214](docs/非美国出口与地区优先级-20261214.md)。
+
 ### 800ms 自动降级
 
 `MIHOMO_LATENCY_THRESHOLD` 默认 `800`（毫秒）：
@@ -703,3 +843,34 @@ MIHOMO_SCORE_SAMPLES=3         # 中位数样本
 - 当前节点连续 2 轮失败或 >800ms，立即在同类型内换最低延迟。
 - 同类型全部 >800ms 连续 2 轮，才进入下一类型。
 - 每小时最多 6 次切换，避免 IP 抖动。
+
+
+## 双站共享路由验收（2026-12-13）
+
+首次部署或 Runtime 状态卷为空时，`cpa2sub2api-release`、`cpa2sub2api-config-sync` 与 `official-cpa-runtime` 必须使用相同的 `CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL`。该值应是两站均可访问的 HTTPS 根地址。Runtime 的 `CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN` 使用容器内地址 `http://official-cpa-runtime:8381`。对应 Compose 与变量见 [部署示例](docs/official-cpa.compose.example.yml) 和 [.env.example](.env.example)。
+
+ARM1 的 Nginx 将 /r/ 转到 127.0.0.1:8381。部署目录 fsdownload 中的 Compose 在 official-cpa-runtime 服务上将 8381 仅发布到宿主机回环。管理员可先用 docker compose --profile official-cpa config --quiet 校验文件，再以 docker compose port official-cpa-runtime 8381 核对已部署容器。应返回 127.0.0.1:8381。
+
+Sub2API 的临时目录预览只接收平台、账号类型、URL、密钥和可选模型映射。需要自定义请求头的账号，须从获准的服务端按实际账号参数另验目录。两台站点各自的真实推理、模型输出与承接账号另行记录。
+
+## 2026-12-13 模型同步故障与兼容性说明
+
+Gemini 的 `POST /api/v1/admin/accounts/<id>/models/sync-upstream` 曾返回 502：runtime 旧逻辑只处理精确 `/v1/models`，Sub2API Gemini 使用 `/v1beta/models`。现已改为任意认证后的 `GET .../models` 返回当前 route 模型列表。
+
+VPS 只需更新 runtime：
+
+```bash
+cd /opt/deploy
+docker compose pull official-cpa-runtime
+docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime
+```
+
+不需要修改 `.env`、`config.yaml`、`docker-compose.yml`、`nginx.conf`。
+
+注意：CPAMP 的 `Pick Models` 是直连 Provider，不经过 runtime；若上游没有 `/v1beta/models`，仍会显示 404。实际生成时若上游没有该模型，会报 `Model unavailable`，应换模型或换上游，不是代理问题。
+
+完整图文教程：`docs/VPS全链路部署与故障排查-20261209.html`。
+
+## 文档同步约定
+
+凡是从沟通中确认的事实、修复、配置格式、排障方法和运维步骤，都必须同步更新 README、`docs/` 主题文档和图文 HTML；涉及两个项目时两边一起更新。完整规则见 [AGENTS.md](AGENTS.md)。
