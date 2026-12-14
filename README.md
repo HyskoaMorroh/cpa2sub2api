@@ -465,6 +465,31 @@ config 改动会触发 config-sync 重新生成 release。旧流程会重新解�
 
 ![附图错误逐条排查](docs/images/error-triage-20261215.png)
 
+## 0.10 2026-12-15 02:37 上游实测与分组选择
+
+直接使用同一把 ai.chatflowsai.com key 测试：
+
+```text
+GET  /v1/models              200（能列出 gpt-6.3-astra）
+POST /v1/chat/completions    400 chat_completions_disabled
+POST /v1/responses           200，completed
+POST /v1/responses streaming 200，到 response.completed
+POST /v1/responses HTTP/2    200，到 response.completed
+```
+
+所以站点没有整体停用；只是 Chat Completions 被停用，`/models` 和 `/v1/responses` 正常。CPAMP 的模型选择器只看 `/models`，不能证明 Chat Completions 可用。
+
+分组规则：
+
+```text
+Codex（/v1/responses）→ API Key 用 CPA-Codex → codex-api-key → /v1/responses
+普通 Chat Completions 客户端 → API Key 用 CPA-OpenAI → openai-compatibility → /v1/chat/completions
+```
+
+截图 2/3 的“从分组复制账号”不是协议选择，编辑分组应保持空白；小写 `codex` 是遗留/手工分组，配置生成器维护的是 `CPA-Codex`。详见 HTML 第 28 章和 [group-choice.png](docs/images/group-choice.png)。
+
+![上游实测与分组选择](docs/images/group-choice.png)
+
 
 ## 1. 五类证据
 

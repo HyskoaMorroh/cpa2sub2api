@@ -2113,6 +2113,33 @@ Codex: exceeded retry limit, last status: 429 Too Many Requests</code></pre>
 <p>这是我们给 filter 增加默认并发上限 4 导致的回归：旧会话和处于 backoff 的请求也占槽位，新请求全部收到本机 429，而不是上游 429。filter v16 已恢复默认不限制，并已重启验证；只有显式设置 <code>CODEX_FILTER_MAX_ACTIVE</code> 才启用上限。</p>
 </section>
 
+<section class="card" id="group-choice-20261215">
+<h2>28. 上游实测：模型发现、Chat Completions 与分组选择</h2>
+<figure><img src="images/group-choice.png" alt="同一把 key 实测 models 200、chat completions 400、responses 200；Codex 用 CPA-Codex，Chat Completions 客户端用 CPA-OpenAI；编辑分组时不要用复制账号下拉" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 28-1：站点没有整体停用；模型列表和 Responses API 正常，只有 Chat Completions 被停用。分组由客户端协议决定。</figcaption></figure>
+<p>直接使用 config 中的同一把 ai.chatflowsai.com key 测试：</p>
+<pre><code>GET  /v1/models              → 200，返回 gpt-6.3-astra
+POST /v1/chat/completions    → 400，chat_completions_disabled
+POST /v1/responses           → 200，completed
+POST /v1/responses (stream)  → 200，SSE 到 response.completed
+POST /v1/responses (HTTP/2)  → 200，SSE 到 response.completed</code></pre>
+<p>结论：站点不是整体停用，只有 <code>/v1/chat/completions</code> 被停用。CPAMP 的 “Pick Models from /models” 只调用 <code>/models</code>，能列出模型不代表 Chat Completions 可用；如果 “Test All Keys” 走 Chat Completions，仍会返回 400。</p>
+<h3>28.1 分组选择</h3>
+<pre><code>Codex CLI / Codex App（/v1/responses）
+→ API Key 绑定 CPA-Codex
+→ codex-api-key 账号
+→ 上游 /v1/responses
+
+普通 OpenAI Chat Completions 客户端（/v1/chat/completions）
+→ API Key 绑定 CPA-OpenAI
+→ openai-compatibility 账号
+→ 上游 /v1/chat/completions</code></pre>
+<p>截图 #49530 的分组是 CPA-OpenAI（走了 Chat Completions）；#49525 的分组是 CPA-Codex（走了 Responses，502 是上游流中断）。客户端协议决定分组，不要按账号数量选择。</p>
+<h3>28.2 “从分组复制账号”不是协议选择</h3>
+<p>截图 2/3 的下拉是“把已有分组的账号复制到当前分组”，编辑现有 <code>CPA-Codex</code> / <code>CPA-OpenAI</code> 时应保持空白。不要把 CPA-OpenAI 的账号复制进 CPA-Codex，反之亦然。小写 <code>codex</code> 是遗留/手工分组；配置生成器维护的是 <code>CPA-Codex</code>。</p>
+<h3>28.3 为什么截图 1 还能看到 OpenAI provider</h3>
+<p>VPS 当前仍在上传前的旧 config（597a...）。新 config（b296...）删除了重复的 ai.chatflowsai.com openai-compatibility 条目，保留 codex-api-key 中的 7 把 key；上传后 CPAMP 的这个 OpenAI provider 会消失，Codex provider 保留。</p>
+</section>
+
 
 </main></div></div>
 <script>
