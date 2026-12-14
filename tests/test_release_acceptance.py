@@ -159,17 +159,26 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(bundle["source_document"], source)
         self.assertEqual(set(official[0]["account"]["credentials"]["header_overrides"]), {runtime.SCOPE_HEADER})
 
-    def test_official_active_route_keeps_only_the_model_not_found_cooldown(self):
+    def test_official_active_route_keeps_targeted_upstream_cooldowns(self):
         active = entry("fixture-1", "one.invalid", 8)
         inactive = entry("fixture-2", "two.invalid", 2, **{"excluded-models": ["*"]})
         plan, _ = plan_for({"codex-api-key": [active, inactive]}, "official")
         enabled, disabled = [row["account"]["credentials"] for row in plan]
         self.assertTrue(enabled["temp_unschedulable_enabled"])
         rules = enabled["temp_unschedulable_rules"]
-        self.assertEqual(len(rules), 1)
-        self.assertEqual((rules[0]["error_code"], rules[0]["scope"], rules[0]["duration_minutes"]), (404, "model", 3))
-        self.assertIn("model_not_found", rules[0]["keywords"])
-        self.assertIn("not available for this group", rules[0]["keywords"])
+        self.assertEqual(len(rules), 3)
+        by_code = {(rule["error_code"], rule["description"]): rule for rule in rules}
+        missing = next(rule for rule in rules if rule["error_code"] == 404)
+        self.assertEqual((missing["scope"], missing["duration_minutes"]), ("model", 3))
+        self.assertIn("model_not_found", missing["keywords"])
+        self.assertIn("not available for this group", missing["keywords"])
+        stream = next(rule for rule in rules if rule["error_code"] == 502)
+        self.assertEqual((stream["scope"], stream["duration_minutes"]), ("model", 3))
+        self.assertIn("Upstream HTTP/2 stream failed", stream["keywords"])
+        disabled_chat = next(rule for rule in rules if rule["error_code"] == 400)
+        self.assertEqual((disabled_chat["scope"], disabled_chat["duration_minutes"]), ("model", 3))
+        self.assertIn("chat_completions_disabled", disabled_chat["keywords"])
+        self.assertEqual(len(by_code), 3)
         self.assertFalse(enabled["custom_error_codes_enabled"])
         self.assertEqual(enabled["custom_error_codes"], [])
         self.assertFalse(disabled["temp_unschedulable_enabled"])

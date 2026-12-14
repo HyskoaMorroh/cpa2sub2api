@@ -265,7 +265,7 @@ def build_plan(document, entries, seconds, contract, report, concurrency, keep_p
                            if key not in {"api_key", "headers", "v8_fields"}} for entry in sources]
         routes[route_id] = {"identity": identity, "token": token, "models": list(mapping), "model_mapping": mapping.copy(),
                             "disabled": account["extra"]["cpa2sub2api_desired_status"] == "inactive"}
-        model_not_found_rules = []
+        route_cooldown_rules = []
         if not routes[route_id]["disabled"]:
             snapshots = [_header_snapshot(entry["headers"]) for entry in sources]
             if not snapshots or any(snapshot != snapshots[0] for snapshot in snapshots):
@@ -273,14 +273,36 @@ def build_plan(document, entries, seconds, contract, report, concurrency, keep_p
             routes[route_id]["pin"] = snapshots[0]
             model_not_found_rules = [rule for rule in account["credentials"].get("temp_unschedulable_rules", ())
                                      if rule["error_code"] == 404 and rule["scope"] == "model"]
+            route_cooldown_rules = list(model_not_found_rules)
+            # The official runtime owns upstream retries, so Sub2API normally
+            # keeps only the model-not-found rule. These two targeted rules are
+            # narrow exceptions: a failed upstream HTTP/2 stream after output
+            # and an upstream that has disabled chat completions should cool
+            # only that account+model, allowing the next request to choose a
+            # different route. Do not add broad 5xx cooling here: a runtime
+            # outage would otherwise cool every route.
+            route_cooldown_rules.append({
+                "error_code": 502,
+                "keywords": ["Upstream HTTP/2 stream failed", "upstream_http2_stream_error"],
+                "duration_minutes": 3,
+                "scope": "model",
+                "description": "Configured protection; upstream HTTP/2 stream failure",
+            })
+            route_cooldown_rules.append({
+                "error_code": 400,
+                "keywords": ["chat_completions_disabled"],
+                "duration_minutes": 3,
+                "scope": "model",
+                "description": "Configured protection; upstream disabled chat completions",
+            })
         route_headers = dict(account["credentials"].get("header_overrides") or {})
         route_headers[SCOPE_HEADER] = scope_template
         account["credentials"].update({"base_url": binding["base_url"] + "/r/" + route_id,
                                        "api_key": token,
                                        "header_override_enabled": True,
                                        "header_overrides": route_headers,
-                                       "temp_unschedulable_enabled": bool(model_not_found_rules),
-                                       "temp_unschedulable_rules": model_not_found_rules,
+                                       "temp_unschedulable_enabled": bool(route_cooldown_rules),
+                                       "temp_unschedulable_rules": route_cooldown_rules,
                                        "custom_error_codes_enabled": False, "custom_error_codes": []})
         account["extra"]["cpa2sub2api_official_runtime"] = {
             "format": 1, "source_sha256": source_sha, "route_id": route_id,
