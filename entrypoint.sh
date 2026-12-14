@@ -231,14 +231,35 @@ if not groups:
 proxy_groups = [{"name": "PRIORITY", "type": "select", "proxies": names}]
 rules = []
 listeners = []
-if non_us_domains and non_us:
+non_us_region_order = []
+safe_non_us = set(non_us)
+# Keep the established region order after removing US/HK, but use latency
+# only inside each region; never let a fast overseas node jump ahead of TW.
+for region_name, region_nodes in (
+        ("TAIWAN", tw),
+        ("SINGAPORE", sg),
+        ("UNITED_KINGDOM", uk),
+        ("OVERSEAS", overseas)):
+    selected = [name for name in region_nodes if name in safe_non_us]
+    if not selected:
+        continue
+    group_name = "NON_US_" + region_name
     proxy_groups.append({
-        "name": "NON_US",
+        "name": group_name,
         "type": "url-test",
-        "proxies": non_us,
+        "proxies": selected,
         "url": health,
         "interval": 300,
         "tolerance": 50,
+    })
+    non_us_region_order.append(group_name)
+if non_us_domains and non_us_region_order:
+    proxy_groups.append({
+        "name": "NON_US",
+        "type": "fallback",
+        "proxies": non_us_region_order,
+        "url": health,
+        "interval": 300,
     })
     listeners.append({
         "name": "non-us-http",
