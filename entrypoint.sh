@@ -52,7 +52,7 @@ for url in subs:
         if not isinstance(item, dict) or not item.get("name"):
             continue
         name = str(item["name"])
-        if re.search(r"(剩余流量|距離下次|距离下次|套餐到期|到期时间|重置时间|官网)", name):
+        if re.search(r"(剩余流量|距離下次|距离下次|套餐到期|到期时间|重置时间|官网|建议.*订阅)", name):
             continue
         if name in names:
             continue
@@ -147,7 +147,7 @@ def config_non_us_domains():
 for domain in sorted(config_non_us_domains()):
     if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", domain) and domain not in non_us_domains:
         non_us_domains.append(domain)
-restricted = set(us) | set(cn)
+restricted = set(us) | set(cn) | set(hk)
 non_us = [name for name in names if name not in restricted]
 # Required order: US -> Taiwan -> Singapore -> UK -> other overseas -> Hong Kong.
 groups = [
