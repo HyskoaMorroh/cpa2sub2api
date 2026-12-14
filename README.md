@@ -428,7 +428,7 @@ config-sync 日志打印了 pin，但 build_sub2api_release 仍解析 HEAD
 
 ## 0.7 2026-12-15 收尾：配置唯一源、路由、版本审计与 filter v15
 
-- 发布树与本地工作树的运行时代码/测试已对齐；部署 tag 始终是 `latest`。文档里的 `e51ee443...` 只是某次 CI 的 image revision 审计记录，不是需要人工选择、确认或固定的版本。
+- 发布树与本地工作树的运行时代码/测试已对齐；部署 tag 始终是 `latest`。文档里的 revision（如 `e51ee443...`、`b1beee62...`）只是某次 CI 的 image revision 审计记录，不是需要人工选择、确认或固定的版本。
 - 唯一部署配置为 `fsdownload/config.yaml`；cpa-injector 根目录 `config.yaml` 与 cpa2 working 的 config 作为 mirrors 已同步。新增 `config-manifest.json` 与 `verify_config_source.py`，可比较 canonical、mirrors 和 config-sync 线上 SHA。
 - `nginx.conf` 新增 `/cpa/` → official runtime 8381 路由；`/r/`、`/`、`/health` 的归属已在文档中明确。
 - 已审计独立 `cli-proxy-api`、CPAMP、Sub2API 镜像，当前均与 GitHub HEAD 对齐。
@@ -436,6 +436,22 @@ config-sync 日志打印了 pin，但 build_sub2api_release 仍解析 HEAD
 - 完整收尾记录与标准排查手册见 [稳定性复盘-20261215](docs/Codex本机对话无回复诊断-20261215.md) 和 HTML 第 25 章。
 
 ![稳定性治理收尾](docs/images/stability-remediation-map.png)
+
+## 0.8 为什么只改 config 会 503（2026-12-15 补充）
+
+config 改动会触发 config-sync 重新生成 release。旧流程会重新解析上游 HEAD，而镜像里的 runtime 二进制没有跟着变，所以出现 `official_cpa_binary_commit_mismatch` 和 503。
+
+现在已进一步收口：
+
+- config-sync 每轮都从 runtime health 读取实际二进制 commit；
+- health ready 用 `consumer.commit`，health 503 用 `binary_commit`；
+- health 暂时不可用时保留上一个 pin，不回退 HEAD；
+- config 变更只改变业务字段，不再改变期望的二进制版本；
+- 新 runtime 镜像到来时 pin 自动更新，部署 tag 始终 `latest`。
+
+这修复的是“只改 config 导致版本错配 503”这一类问题。无效配置、上游模型/站点故障、上游 schema 变更、网络问题仍可能导致错误，不能被“绝对零故障”承诺掩盖。详细流程图与排查见 [稳定性复盘](docs/Codex本机对话无回复诊断-20261215.md) 和 HTML 第 26 章。
+
+![为什么只改 config 会触发 503](docs/images/config-change-safety.png)
 
 
 ## 1. 五类证据
@@ -746,7 +762,7 @@ config-sync 每轮读取 `official-cpa-runtime /health`：
 
 - runtime 正常：按最新 CPA/CPAMP contract 生成。
 - runtime 返回 `official_cpa_binary_commit_mismatch`：自动把 release 固定到 runtime 二进制的实际 commit，继续同步账号，状态日志写 `pin release contract`。
-- 换上新 runtime 镜像后，health 恢复 ready，config-sync 自动清除 pin，重新跟随最新源码。
+- config-sync 会持续把契约 pin 到当前 runtime 镜像内的实际 CPA commit；换上新 runtime 镜像后，health 给出新 commit，pin 自动更新到新 commit，而不是回退到 HEAD。
 - 可用 `CPA_SOURCE_REF` / `CPAMP_SOURCE_REF` 手工固定，配合 `CPA2SUB2API_ALLOW_SOURCE_PIN=1`；正常部署不需要设置。
 
 ## 镜像内置代理（可选）

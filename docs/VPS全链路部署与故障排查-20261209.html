@@ -201,7 +201,7 @@ docker exec -it deploy-official-cpa-runtime-1 python -c '
 import json, urllib.request
 print(json.load(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=10)))
 '</code></pre>
-<p class="small"><b>作用：</b>config-sync 自动跟随版本；commit 不一致时自动 pin 到 runtime 二进制，避免账号同步中断。新镜像健康后自动解除 pin。</p></div>
+<p class="small"><b>作用：</b>config-sync 始终把契约 pin 到 runtime 镜像内的实际二进制 commit；新 runtime 镜像到来后 pin 自动更新到新 commit，避免版本不一致和同步中断。</p></div>
 
 <div class="scenario-card red"><h3>D. sync_failed / 502 / 503 / 回滚</h3>
 <p>先查 health 和 status，不要反复 pull。</p>
@@ -741,7 +741,7 @@ H = gpt-6.2-sol, gpt-6-astra,
 <li>config-sync 每轮读取 runtime <code>/health</code>。</li>
 <li>runtime 正常：按最新 CPA/CPAMP contract 生成。</li>
 <li>runtime 返回 <code>official_cpa_binary_commit_mismatch</code>：从 health 读取 <code>binary_commit</code>，自动把本次 release 固定到该 commit，继续同步账号，不中断。</li>
-<li>换上新 runtime 镜像后，<code>/health</code> 恢复 <code>ready</code>，config-sync 自动清除 pin，重新跟随最新源码。</li>
+<li>换上新 runtime 镜像后，<code>/health</code> 报告新 consumer commit，config-sync 自动把 pin 更新到新 binary commit。</li>
 </ol>
 <p>手工固定只在回退时使用：</p>
 <pre><code>CPA_SOURCE_REF=&lt;40 位 commit&gt;
@@ -780,7 +780,7 @@ docker compose --profile official-cpa logs -f cpa2sub2api-config-sync</code></pr
 <ul>
 <li>runtime health 503 时不要在 Windows 本地执行 <code>docker compose</code>。</li>
 <li>不要绕过 <code>official_cpa_binary_commit_mismatch</code> 校验；旧二进制跑新配置会产生字段不兼容。</li>
-<li>自动 pin 只保证账号同步不中断；要真正使用最新 CPA，仍需更新 runtime 镜像。</li>
+<li>契约始终跟随当前镜像内二进制；要真正使用最新 CPA，仍需更新 runtime 镜像。</li>
 </ul>
 </section>
 
@@ -1938,7 +1938,7 @@ config-sync: release ready</code></pre>
 <div class="note">更新后如果上游再次推进，正确行为是 health 立即返回 commit_mismatch，config-sync 使用 runtime 实际 commit 生成契约并完成切换，而不是全站 503。不要再因为只改文档或只改配置而反复 pull。</div>
 
 <h3>24.6 记录</h3>
-<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。首次修复对应提交 <code>e668047</code>/<code>75185e1</code>；随后发布树对齐提交 <code>e51ee443</code>，CI run <code>49342238991</code> 成功。当前 <code>latest</code> 镜像 revision 为 <code>e51ee44371a7812504f7f5b2dd3b934f80946c4f</code>。</p>
+<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。首次修复对应提交 <code>e668047</code>/<code>75185e1</code>；后续发布树对齐与“始终 pin 到 runtime binary”分别经 CI run <code>49342238991</code>、<code>49350427314</code> 成功。当前 <code>latest</code> 镜像 revision 为 <code>b1beee623501aafe7d8a050db3de4c49aff2bd2f</code>。</p>
 </section>
 
 <section class="card" id="stability-remediation-20261215">
@@ -2001,7 +2001,7 @@ docker image inspect seakee/cpa-manager-plus:latest \
   --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'
 docker image inspect weishaw/sub2api:latest \
   --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'</code></pre>
-<p>本轮核对结果：独立 CPA 镜像、CPAMP 镜像和 Sub2API 镜像都与对应 GitHub HEAD 对齐；runtime 新镜像的 consumer commit 与 config-sync 契约都应等于同一个 commit。版本标签仍使用 latest，不写固定 tag。文档中的 <code>e51ee443...</code> 等只是 CI image revision 审计记录，不是部署时要选择、确认或固定的版本。</p>
+<p>本轮核对结果：独立 CPA 镜像、CPAMP 镜像和 Sub2API 镜像都与对应 GitHub HEAD 对齐；runtime 新镜像的 consumer commit 与 config-sync 契约都应等于同一个 commit。版本标签仍使用 latest，不写固定 tag。文档中的 revision 等只是 CI image revision 审计记录，不是部署时要选择、确认或固定的版本。</p>
 
 <h3>25.4 配置唯一来源与 hash 校验</h3>
 <pre><code># 唯一可上传的配置
@@ -2038,6 +2038,40 @@ docker image revision：runtime 与 config-sync 一致
 <div class="warn"><b>不要做的事：</b>只看 <code>api.chiangma.com/health</code> 的 200；只看 <code>docker ps</code> 的 Up；只看日志里的 pin 文案；在 docs-only 提交后重新 pull；继续并发打开大量旧 Codex 会话。</div>
 <div class="note"><b>仍需持续观察：</b>上游字段变化仍可能要求适配代码；Cloudflare/长首字节可能造成另一类超时；CPAMP 模型发现与 official runtime 是两条链路；配置生成器和生产配置必须继续走唯一来源；本机 filter 修改后必须重启进程。</div>
 <p>完整文本见：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。</p>
+</section>
+
+<section class="card" id="config-change-safety">
+<h2>26. 为什么只改 config 会触发 503，以及以后如何安全改配置</h2>
+<figure><img src="images/config-change-safety.png" alt="改配置触发版本契约重新解析 HEAD 的旧故障链，以及现在始终 pin 到当前 runtime 二进制的修复" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 26-1：config 只是触发器；真正的版本错误是“配置变更重新解析 HEAD，但镜像二进制没有跟着变”。</figcaption></figure>
+<p>2026-12-15 的故障不是 <code>config.yaml</code> 内容本身有错，而是配置变更触发了错误的版本契约再生成。</p>
+<h3>26.1 旧链路</h3>
+<pre><code>修改 config.yaml
+→ config-sync 重新生成 release
+→ 生成器按上游 HEAD 解析契约 = 466d4c...
+→ runtime 容器二进制还是 4481...
+→ runtime health: official_cpa_binary_commit_mismatch
+→ Sub2API 503
+→ Codex Thinking</code></pre>
+<p>所以只要上游 HEAD 在镜像构建后前进，下一次修改配置就可能把旧 bug 触发出来。此前代码虽然打印“pin”，但 <code>verify_contract</code> 仍解析 HEAD。</p>
+<h3>26.2 现在的处理</h3>
+<ol>
+<li><code>build_sub2api_release</code> 的契约解析真正使用 runtime binary 的 commit。</li>
+<li><code>config-sync</code> 每一轮都从 runtime health 读取当前 commit：<code>ready → consumer.commit</code>，<code>503 → binary_commit</code>。</li>
+<li>health 暂时不可用时保留上一个 pin，不再回退到 HEAD。</li>
+<li>config 只改变业务字段；契约始终跟当前镜像里的二进制一致。</li>
+<li>新 runtime 镜像到来后，pin 自动改用新二进制 commit；部署 tag 一直是 <code>latest</code>。</li>
+</ol>
+<h3>26.3 高强容错边界</h3>
+<div class="ok"><b>今天这类“只改 config 导致 binary/contract 版本错配”的 503 链路已被修复。</b></div>
+<div class="warn"><b>高强容错不等于绝对零故障。</b>仍可能出现：config 语义无效导致 consumer 无法启动、上游模型/站点故障、上游 schema breaking change、网络/Cloudflare/容量问题、新代码回归。这些需要按第 25 章 health/log 路径排查。</div>
+<h3>26.4 安全改配置的操作顺序</h3>
+<pre><code>1. 只修改 canonical config（先跑 verify_config_source.py 校验）
+2. 只上传 config.yaml；不要同时 pull/recreate 镜像
+3. 等 config-sync status=ready
+4. 检查 runtime health=ready、consumer.commit 与当前镜像一致
+5. 在 Codex 发一条短消息验证
+6. 失败时保留旧配置/备份，不连续 force-recreate</code></pre>
+<p>完整记录在 <a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。</p>
 </section>
 
 
