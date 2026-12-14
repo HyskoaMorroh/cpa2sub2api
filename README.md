@@ -428,11 +428,11 @@ config-sync 日志打印了 pin，但 build_sub2api_release 仍解析 HEAD
 
 ## 0.7 2026-12-15 收尾：配置唯一源、路由、版本审计与 filter v15
 
-- 发布树与本地工作树的运行时代码/测试已对齐；部署 tag 始终是 `latest`。文档里的 revision（如 `e51ee443...`、`b1beee62...`）只是某次 CI 的 image revision 审计记录，不是需要人工选择、确认或固定的版本。
+- 发布树与本地工作树的运行时代码/测试已对齐；部署 tag 始终是 `latest`。文档里的 revision（如 `e51ee443...`、`b1beee62...`、`77af645d...`）只是某次 CI 的 image revision 审计记录，不是需要人工选择、确认或固定的版本。
 - 唯一部署配置为 `fsdownload/config.yaml`；cpa-injector 根目录 `config.yaml` 与 cpa2 working 的 config 作为 mirrors 已同步。新增 `config-manifest.json` 与 `verify_config_source.py`，可比较 canonical、mirrors 和 config-sync 线上 SHA。
 - `nginx.conf` 新增 `/cpa/` → official runtime 8381 路由；`/r/`、`/`、`/health` 的归属已在文档中明确。
 - 已审计独立 `cli-proxy-api`、CPAMP、Sub2API 镜像，当前均与 GitHub HEAD 对齐。
-- 本地 Codex filter 升级到 v15：默认最多 4 个活动 Responses 请求，超额立即 429；`official_cpa_runtime_*` 503 不再重试 10 次。
+- 本地 Codex filter 升级到 v16：默认不限制活动 Responses 请求；显式设置 `CODEX_FILTER_MAX_ACTIVE` 才启用上限；`official_cpa_runtime_*` 503 不再重试 10 次。
 - 完整收尾记录与标准排查手册见 [稳定性复盘-20261215](docs/Codex本机对话无回复诊断-20261215.md) 和 HTML 第 25 章。
 
 ![稳定性治理收尾](docs/images/stability-remediation-map.png)
@@ -452,6 +452,18 @@ config 改动会触发 config-sync 重新生成 release。旧流程会重新解�
 这修复的是“只改 config 导致版本错配 503”这一类问题。无效配置、上游模型/站点故障、上游 schema 变更、网络问题仍可能导致错误，不能被“绝对零故障”承诺掩盖。详细流程图与排查见 [稳定性复盘](docs/Codex本机对话无回复诊断-20261215.md) 和 HTML 第 26 章。
 
 ![为什么只改 config 会触发 503](docs/images/config-change-safety.png)
+
+## 0.9 2026-12-15 附图错误与 429 回归（补充）
+
+同一天截图里的错误是五类问题，不是同一个故障：
+
+- `400 chat_completions_disabled`：ai.chatflowsai.com 的 7 把 key 同时写在 `openai-compatibility` 和 `codex-api-key`；站点只接受 Responses。已删除重复的 OpenAI 兼容条目，保留 Codex key，新 config SHA-256 为 `b29672abf3b2826571cc5548091b05dc46589b8639709c67229342356da10a5c`；VPS 需上传。
+- `502 Upstream HTTP/2 stream failed`：上游/HTTP2 流在输出后中断，不是版本契约错配。运行时代码新增 502/400 窄关键词 3 分钟模型级冷却，需新镜像生效；若持续，禁用该站 Codex 段。
+- `__nonexistent_model_probe__` 404：模型探测，不是用户请求。
+- 00:18 的 Cloudflare 502：runtime 未 ready 时的历史故障。
+- `429 Too Many Requests`：本机 filter v15 默认并发上限 4 的回归；旧会话/重试退避占满槽位。已改为 v16 默认不限制并重启，`maxActiveRequests=0`。
+
+![附图错误逐条排查](docs/images/error-triage-20261215.png)
 
 
 ## 1. 五类证据
@@ -571,7 +583,7 @@ M 文件补充后：
 → 不删除 Key
 ```
 
-上面的 24 小时用于目录探测。Sub2API 处理实际请求时，启用的官方路由导出默认 3 分钟的模型级 404 冷却。匹配 model_not_found 等规则时，仅暂停该账号上的该模型。停用路由不导出冷却规则。
+上面的 24 小时用于目录探测。Sub2API 处理实际请求时，启用的官方路由导出默认 3 分钟的模型级 404 冷却；另外保留两条窄粒度保护：上游返回 `400 chat_completions_disabled`，或流式返回 `502 Upstream HTTP/2 stream failed` 时，只冷却该账号上的该模型 3 分钟。匹配规则时仅暂停该账号上的该模型。停用路由不导出冷却规则；运行时不整体不可用（例如 runtime 自己 503）不带这些关键词，不会误冷却所有路由。
 
 官方运行时激活前逐字节核对暂存 source.yaml 与发布包。出现 official_runtime_staged_source_changed 时，重新导出同一份已审核发布包，再激活。
 

@@ -1938,7 +1938,7 @@ config-sync: release ready</code></pre>
 <div class="note">更新后如果上游再次推进，正确行为是 health 立即返回 commit_mismatch，config-sync 使用 runtime 实际 commit 生成契约并完成切换，而不是全站 503。不要再因为只改文档或只改配置而反复 pull。</div>
 
 <h3>24.6 记录</h3>
-<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。首次修复对应提交 <code>e668047</code>/<code>75185e1</code>；后续发布树对齐与“始终 pin 到 runtime binary”分别经 CI run <code>49342238991</code>、<code>49350427314</code> 成功。当前 <code>latest</code> 镜像 revision 为 <code>b1beee623501aafe7d8a050db3de4c49aff2bd2f</code>。</p>
+<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。首次修复对应提交 <code>e668047</code>/<code>75185e1</code>；后续发布树对齐、始终 pin 到 runtime binary、400/502 窄粒度冷却分别经 CI run <code>49342238991</code>、<code>49350427314</code>、<code>49355474680</code> 成功。当前 <code>latest</code> 镜像 revision 为 <code>77af645d5f5db1042959ca4397e6238ade43b074</code>。</p>
 </section>
 
 <section class="card" id="stability-remediation-20261215">
@@ -1954,7 +1954,7 @@ config-sync: release ready</code></pre>
 <tr><td>配置唯一来源</td><td>canonical 固定为 <code>fsdownload/config.yaml</code>；cpa-injector 根目录与 cpa2 working 的 config 均作为 mirror；新增 manifest 和 <code>verify_config_source.py</code>。</td><td>canonical/mirror/线上 SHA 均为 <code>597a...</code>。</td></tr>
 <tr><td>nginx /cpa/</td><td>补上 <code>api.chiangma.com/cpa/ → 127.0.0.1:8381</code>，与 /r/ 使用同样的 streaming 设置。</td><td>本地 nginx.conf 已更新；应用时需 <code>nginx -t</code> 后 reload。</td></tr>
 <tr><td>独立 CPA 镜像</td><td>审计 <code>eceasy/cli-proxy-api:latest</code>、CPAMP、Sub2API 镜像的实际版本。</td><td>当前均与 GitHub HEAD 对齐。</td></tr>
-<tr><td>本地 filter</td><td>升级到 filterVersion 15：默认 maxActive=4；超额立即 429；<code>official_cpa_runtime_*</code> 503 快速失败。</td><td>retry 测试 51 项通过。</td></tr>
+<tr><td>本地 filter</td><td>升级到 filterVersion 16：默认不限制活动请求；显式设置上限才 429；<code>official_cpa_runtime_*</code> 503 快速失败。</td><td>retry 测试 51 项通过。</td></tr>
 </tbody>
 </table>
 
@@ -2013,15 +2013,15 @@ python C:\Users\devin\Desktop\cpa-injector\verify_config_source.py \
 <p>校验脚本会检查 canonical、mirror 和（可选）线上状态中的 SHA；generated candidate 只作为候选，不自动当成线上配置。当前 VPS 配置与 canonical 的 SHA 为 <code>597a...</code>；cpa-injector 根目录与输出文件的旧副本已明确区分，避免再次出现“到底哪份 config 被上传”的混淆。</p>
 
 <h3>25.5 本机过滤器并发与快速失败</h3>
-<pre><code>filterVersion = 15
-默认 maxActiveRequests = 4（可由 CODEX_FILTER_MAX_ACTIVE 覆盖，0 表示不限制）
-超过上限：立即返回 429 filter_concurrency_limit
+<pre><code>filterVersion = 16
+默认 maxActiveRequests = 0（不限制；可用 CODEX_FILTER_MAX_ACTIVE 显式设置）
+只有显式设置上限后：超过上限才返回 429 filter_concurrency_limit
 official_cpa_runtime_* / official_runtime_* 503：不再重试 10 次，立即返回给 Codex</code></pre>
 <pre><code>cd C:\Users\devin\Desktop\cpa-injector\tools\agentrouter-codex-filter
 node .\filter.cjs stop
 node .\filter.cjs start
 node .\filter.cjs status</code></pre>
-<p>本机已经执行 stop/start 并确认 <code>filterVersion=15</code>、<code>maxActiveRequests=4</code>、<code>state=filtering</code>、上游为 <code>https://api.chiangma.com</code>。以后修改 filter 代码仍需 stop/start。</p>
+<p>本机已经执行 stop/start 并确认 <code>filterVersion=16</code>、<code>maxActiveRequests=0</code>、<code>state=filtering</code>、上游为 <code>https://api.chiangma.com</code>。以后修改 filter 代码仍需 stop/start。</p>
 
 <h3>25.6 部署验收与后续观察</h3>
 <pre><code>cd /opt/deploy
@@ -2072,6 +2072,45 @@ docker image revision：runtime 与 config-sync 一致
 5. 在 Codex 发一条短消息验证
 6. 失败时保留旧配置/备份，不连续 force-recreate</code></pre>
 <p>完整记录在 <a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。</p>
+</section>
+
+<section class="card" id="error-triage-20261215">
+<h2>27. 2026-12-15 01:43–01:59 附图错误逐条排查</h2>
+<figure><img src="images/error-triage-20261215.png" alt="400 chat_completions_disabled、502 HTTP/2 stream failed、404 probe、旧 Cloudflare 502、429 filter 并发限制的逐条排查" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 27-1：五类错误必须分开处理；429 是本机 filter v15 的默认并发上限回归，400 是上游站点协议重复，502 是上游流中断，404 是模型探测，旧 502 是历史 runtime 故障。</figcaption></figure>
+<table>
+<tr><th>截图</th><th>状态</th><th>根因</th><th>修复/处理</th></tr>
+<tr><td>#49530</td><td>400</td><td>OPENAI-ai.chatflowsai.com 走 /v1/chat/completions，站点返回 chat_completions_disabled；同一批 7 把 key 也写在 codex-api-key 段</td><td>删除 openai-compatibility 中的 ai.chatflowsai.com 重复条目；key 保留在 Codex 段；增加 400 窄关键词冷却</td></tr>
+<tr><td>#49525</td><td>502</td><td>CODEX-ai.chatflowsai.com 的 /v1/responses 流在已输出后报 Upstream HTTP/2 stream failed；不是 config 版本契约错配</td><td>增加 502 窄关键词 3 分钟模型级冷却，轮换账号；若反复出现，禁用该站 Codex 段</td></tr>
+<tr><td>#49528</td><td>404</td><td>模型 __nonexistent_model_probe__，无上游调用</td><td>模型探测，不是用户请求，忽略</td></tr>
+<tr><td>#49515</td><td>502</td><td>00:18 UTC Cloudflare 502，当时 runtime 尚未 ready</td><td>历史故障；当前 health 已 ready</td></tr>
+<tr><td>429 截图</td><td>429</td><td>本机 filter v15 默认并发上限 4，旧会话/重试退避占满槽位</td><td>filter v16 默认不限制；已 restart，maxActiveRequests=0</td></tr>
+</table>
+<h3>27.1 400 的配置修复</h3>
+<pre><code>ai.chatflowsai.com 的 7 把 key 同时存在于：
+  codex-api-key          7 entries / gpt-6.3-astra
+  openai-compatibility   7 keys / gpt-6.3-astra（重复协议）
+
+站点已停用 /v1/chat/completions，只接受 /v1/responses。
+删除 openai-compatibility 条目 → 保留 Codex 的 7 把 key。
+custom_models.yaml 增加空 replace，防止生成器再加回来。</code></pre>
+<pre><code>旧 SHA-256: 597a3100...
+新 SHA-256: b29672abf3b2826571cc5548091b05dc46589b8639709c67229342356da10a5c
+accounts: 265 → 258
+active:   229 → 222
+disabled: 36
+openai-compatibility: 14 → 13
+codex-api-key: 107（不变）</code></pre>
+<p>新 config 已同步到 canonical、cpa-injector mirror、cpa2 working mirror；VPS 仍需上传。旧 canonical 备份为 <code>config.yaml.bak-20261215-chatflows-openai-compat</code>。</p>
+<h3>27.2 502 的边界</h3>
+<p>#49525 是流已向客户端输出后失败，无法安全重试同一个请求；它不是版本契约错配。新镜像给官方路由账号加两条窄冷却规则：400 + <code>chat_completions_disabled</code>，502 + <code>Upstream HTTP/2 stream failed</code>，仅冷却该账号上的该模型 3 分钟。它不能修复上游自己的 HTTP/2 流中断；如果同一站持续 502，应禁用该站的 Codex 段。</p>
+<h3>27.3 429 的回归</h3>
+<pre><code>filterVersion=15
+maxActiveRequests=4
+blockedRequests=13
+日志: blocked code=filter_concurrency_limit
+日志: request 116 phase=backoff retries=3
+Codex: exceeded retry limit, last status: 429 Too Many Requests</code></pre>
+<p>这是我们给 filter 增加默认并发上限 4 导致的回归：旧会话和处于 backoff 的请求也占槽位，新请求全部收到本机 429，而不是上游 429。filter v16 已恢复默认不限制，并已重启验证；只有显式设置 <code>CODEX_FILTER_MAX_ACTIVE</code> 才启用上限。</p>
 </section>
 
 
