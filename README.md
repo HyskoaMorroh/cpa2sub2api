@@ -429,7 +429,7 @@ config-sync 日志打印了 pin，但 build_sub2api_release 仍解析 HEAD
 ## 0.7 2026-12-15 收尾：配置唯一源、路由、版本审计与 filter v15
 
 - 发布树与本地工作树的运行时代码/测试已对齐；`latest` 镜像 revision 为 `e51ee443...`，部署 tag 仍保持 `latest`。
-- 唯一部署配置为 `fsdownload/config.yaml`；cpa-injector 根目录 `config.yaml` 作为 mirror 已同步。新增 `config-manifest.json` 与 `verify_config_source.py`，可比较 canonical、mirror 和 config-sync 线上 SHA。
+- 唯一部署配置为 `fsdownload/config.yaml`；cpa-injector 根目录 `config.yaml` 与 cpa2 working 的 config 作为 mirrors 已同步。新增 `config-manifest.json` 与 `verify_config_source.py`，可比较 canonical、mirrors 和 config-sync 线上 SHA。
 - `nginx.conf` 新增 `/cpa/` → official runtime 8381 路由；`/r/`、`/`、`/health` 的归属已在文档中明确。
 - 已审计独立 `cli-proxy-api`、CPAMP、Sub2API 镜像，当前均与 GitHub HEAD 对齐。
 - 本地 Codex filter 升级到 v15：默认最多 4 个活动 Responses 请求，超额立即 429；`official_cpa_runtime_*` 503 不再重试 10 次。

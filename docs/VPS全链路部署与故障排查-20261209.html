@@ -1951,7 +1951,7 @@ config-sync: release ready</code></pre>
 <thead><tr><th>项目</th><th>完成内容</th><th>验证</th></tr></thead>
 <tbody>
 <tr><td>工作树/发布树</td><td>把工作树中的运行时、图片压缩、源校验及测试修复合入发布树；发布树为唯一发版基准。</td><td>代码/测试文件哈希对齐；发布树 25 项测试通过。</td></tr>
-<tr><td>配置唯一来源</td><td>canonical 固定为 <code>fsdownload/config.yaml</code>；cpa-injector 根目录作为 mirror；新增 manifest 和 <code>verify_config_source.py</code>。</td><td>canonical/mirror/线上 SHA 均为 <code>597a...</code>。</td></tr>
+<tr><td>配置唯一来源</td><td>canonical 固定为 <code>fsdownload/config.yaml</code>；cpa-injector 根目录与 cpa2 working 的 config 均作为 mirror；新增 manifest 和 <code>verify_config_source.py</code>。</td><td>canonical/mirror/线上 SHA 均为 <code>597a...</code>。</td></tr>
 <tr><td>nginx /cpa/</td><td>补上 <code>api.chiangma.com/cpa/ → 127.0.0.1:8381</code>，与 /r/ 使用同样的 streaming 设置。</td><td>本地 nginx.conf 已更新；应用时需 <code>nginx -t</code> 后 reload。</td></tr>
 <tr><td>独立 CPA 镜像</td><td>审计 <code>eceasy/cli-proxy-api:latest</code>、CPAMP、Sub2API 镜像的实际版本。</td><td>当前均与 GitHub HEAD 对齐。</td></tr>
 <tr><td>本地 filter</td><td>升级到 filterVersion 15：默认 maxActive=4；超额立即 429；<code>official_cpa_runtime_*</code> 503 快速失败。</td><td>retry 测试 51 项通过。</td></tr>
@@ -2007,7 +2007,7 @@ docker image inspect weishaw/sub2api:latest \
 <pre><code># 唯一可上传的配置
 canonical = C:\Users\devin\Desktop\fsdownload\config.yaml
 
-# mirror（cpa-injector/config.yaml）必须与 canonical 同 hash
+# mirrors（cpa-injector/config.yaml、cpa2sub2api/config.yaml）必须与 canonical 同 hash
 python C:\Users\devin\Desktop\cpa-injector\verify_config_source.py \
   --remote-sha &lt;config-sync-status.json 中的 sha&gt;</code></pre>
 <p>校验脚本会检查 canonical、mirror 和（可选）线上状态中的 SHA；generated candidate 只作为候选，不自动当成线上配置。当前 VPS 配置与 canonical 的 SHA 为 <code>597a...</code>；cpa-injector 根目录与输出文件的旧副本已明确区分，避免再次出现“到底哪份 config 被上传”的混淆。</p>
@@ -2021,7 +2021,7 @@ official_cpa_runtime_* / official_runtime_* 503：不再重试 10 次，立即�
 node .\filter.cjs stop
 node .\filter.cjs start
 node .\filter.cjs status</code></pre>
-<p>启动后确认 <code>filterVersion=15</code> 和 <code>maxActiveRequests=4</code>。修改 filter 代码后必须 stop/start 才会加载新版本。</p>
+<p>本机已经执行 stop/start 并确认 <code>filterVersion=15</code>、<code>maxActiveRequests=4</code>、<code>state=filtering</code>、上游为 <code>https://api.chiangma.com</code>。以后修改 filter 代码仍需 stop/start。</p>
 
 <h3>25.6 部署验收与后续观察</h3>
 <pre><code>cd /opt/deploy
