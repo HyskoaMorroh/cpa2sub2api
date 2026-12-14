@@ -2140,6 +2140,37 @@ POST /v1/responses (HTTP/2)  → 200，SSE 到 response.completed</code></pre>
 <p>VPS 当前仍在上传前的旧 config（597a...）。新 config（b296...）删除了重复的 ai.chatflowsai.com openai-compatibility 条目，保留 codex-api-key 中的 7 把 key；上传后 CPAMP 的这个 OpenAI provider 会消失，Codex provider 保留。</p>
 </section>
 
+<section class="card" id="config-preflight-20261215">
+<h2>29. 如何检查配置改变会不会触发 503</h2>
+<figure><img src="images/config-change-preflight.png" alt="改配置前检查 runtime health、consumer commit、config-sync ready、pin 日志、hash；本机预检；只上传 config；改后验收" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 29-1：预检要检查版本链和账号计划，不能只看 YAML 是否能解析。</figcaption></figure>
+<h3>29.1 改之前</h3>
+<pre><code>cd /opt/deploy
+docker compose --profile official-cpa exec -T official-cpa-runtime \
+  python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=15).read().decode())'
+docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
+  sh -c 'cat /app/state/config-sync-status.json'
+docker compose --profile official-cpa logs --tail=100 cpa2sub2api-config-sync \
+  | grep -E 'pin release contract|stable config|runtime health|release ready'</code></pre>
+<p>必须满足：runtime health=ready、consumer.commit 为当前二进制、config-sync=ready、日志出现 <code>pin release contract to this commit</code>。任何一项不满足，先不要上传。</p>
+<h3>29.2 本机预检</h3>
+<pre><code>cd C:\Users\devin\Desktop\cpa-injector
+python verify_config_source.py
+
+cd C:\Users\devin\Desktop\fsdownload\cpa2sub2api
+python build_sub2api_release.py --direct `
+  --config C:\Users\devin\Desktop\fsdownload\config.yaml `
+  --output $env:TEMP\preflight.json `
+  --full-output $env:TEMP\preflight.full.json</code></pre>
+<p>检查 accounts/active/disabled、目标模型是否仍有账号、是否把同一站点同时保留为 chat completions 和 Responses 两种协议。当前新 config 的预检结果：265→258 accounts，229→222 active，openai-compatibility 14→13，codex-api-key 107 不变（chatflows 7 把 key 保留），gpt-6.3-astra 在 CPA-OpenAI 仍有 4 个站、CPA-Codex 仍有 Codex 账号。</p>
+<h3>29.3 执行与验收</h3>
+<pre><code>只上传 config.yaml
+不要 pull / recreate runtime
+等待 config-sync 从 syncing 到 ready
+然后检查 runtime health=ready、consumer.commit 不变、bound_routes>0、无 official_cpa_runtime_* 503
+Codex 发一条短消息验证</code></pre>
+<p>如果 health 不是 ready、config-sync 不是 ready、日志没有 pin、hash 不一致、目标模型账号被删光、或生成器报错，先不要上传。预检挡住版本链/生成计划/重复协议问题，但不能保证上游站点、HTTP/2 流和任意无效语义配置永不失败。</p>
+</section>
+
 
 </main></div></div>
 <script>

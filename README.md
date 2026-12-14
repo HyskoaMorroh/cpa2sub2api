@@ -490,6 +490,19 @@ Codex（/v1/responses）→ API Key 用 CPA-Codex → codex-api-key → /v1/resp
 
 ![上游实测与分组选择](docs/images/group-choice.png)
 
+## 0.11 配置变更 503 预检（2026-12-15）
+
+改 config 前按四段检查：
+
+1. 基线：runtime `/health=ready`、`consumer.commit` 等于当前二进制、config-sync `status=ready`、日志有 `pin release contract to this commit`、canonical/mirror hash 一致。
+2. 本机预检：`verify_config_source.py` 通过；`build_sub2api_release.py --direct` 生成计划，确认 `accounts/active`、目标模型覆盖、没有同站同时保留 Chat Completions/Responses 重复协议。
+3. 执行：只上传 `config.yaml`；不要 pull/recreate runtime；syncing 是过程，不要重复重建。
+4. 验收：config-sync=ready、health=ready、consumer.commit 未变、bound_routes>0、无 `official_cpa_runtime_*` 503；Codex 发短消息验证。
+
+当前新 config 预检：265→258 accounts、229→222 active、openai-compatibility 14→13、codex-api-key 107 不变（chatflows 保留 7 把 key）；gpt-6.3-astra 在 CPA-OpenAI 仍有 4 个站、CPA-Codex 仍有 Codex 账号。完整命令和红灯条件见 HTML 第 29 章。
+
+![配置变更 503 预检](docs/images/config-change-preflight.png)
+
 
 ## 1. 五类证据
 
