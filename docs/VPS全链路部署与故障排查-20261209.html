@@ -2001,7 +2001,7 @@ docker image inspect seakee/cpa-manager-plus:latest \
   --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'
 docker image inspect weishaw/sub2api:latest \
   --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'</code></pre>
-<p>本轮核对结果：独立 CPA 镜像、CPAMP 镜像和 Sub2API 镜像都与对应 GitHub HEAD 对齐；runtime 新镜像的 consumer commit 与 config-sync 契约都应等于同一个 commit。版本标签仍使用 latest，不写固定 tag。</p>
+<p>本轮核对结果：独立 CPA 镜像、CPAMP 镜像和 Sub2API 镜像都与对应 GitHub HEAD 对齐；runtime 新镜像的 consumer commit 与 config-sync 契约都应等于同一个 commit。版本标签仍使用 latest，不写固定 tag。文档中的 <code>e51ee443...</code> 等只是 CI image revision 审计记录，不是部署时要选择、确认或固定的版本。</p>
 
 <h3>25.4 配置唯一来源与 hash 校验</h3>
 <pre><code># 唯一可上传的配置
