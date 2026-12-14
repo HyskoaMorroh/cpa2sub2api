@@ -1850,7 +1850,7 @@ try:
 except urllib.error.HTTPError as exc:
     print("status", exc.code, exc.read(300).decode("utf-8", "replace"))
 PY</code></pre>
-<div class="note">镜像 revision 必须是 <code>a487474ec9e808b897f42d86b138d99d81a52cac</code>；仅推送镜像不等于 VPS 已使用，需 pull + force-recreate。CPAMP 还要检查 cli-proxy-api / cpa-manager-plus 是否最新。</div>
+<div class="note">运行时逻辑来自代码提交 <code>a487474</code>。仅修改文档的后续提交也可能触发镜像重建，因此镜像 revision 可以比它更新；以 <code>docker image inspect</code> 核对，不要求字面相同。仅推送镜像不等于 VPS 已使用，需 pull + force-recreate；CPAMP 还要检查 cli-proxy-api / cpa-manager-plus 是否最新。</div>
 
 <p>完整主题记录：<a href="非美国出口与地区优先级-20261214.md">非美国出口与地区优先级-20261214.md</a>。从 2026-12-14 起，沟通形成的内容按 <code>AGENTS.md</code> 同步到 README、主题文档和本 HTML。</p>
 </section>
