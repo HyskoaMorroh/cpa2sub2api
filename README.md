@@ -507,11 +507,19 @@ Codex（/v1/responses）→ API Key 用 CPA-Codex → codex-api-key → /v1/resp
 
 当前错误不是 config 版本链 503，也不是 400 分组错配或 429 并发上限。Codex 日志显示 `LocalCompaction(PreTurn/MidTurn)`、`run_auto_compact{reason=ContextLimit}`，并自动重试 5 次；本机配置 `model_context_window=1,000,000`/auto compact=200k，请求体达到 8–16MB。Sub2API #50181/#50192 显示多个 CPA-Codex 账号 /v1/responses 上游 502，不是协议选错。
 
-本机 filter 不是根因：filteredRequests=0、blockedRequests=0；但默认并发无限制和重试层会放大多个长压缩请求。建议停止旧会话“继续”，新建会话；把 context window 改为 272000，自动压缩阈值降到 120k–160k 或设 0 关闭自动压缩；需要自动压缩时使用真正支持该流程的 provider。
+本机 filter 不是根因：filteredRequests=0、blockedRequests=0；但默认并发无限制和重试层会放大多个长压缩请求。建议停止旧会话“继续”，新建会话；模型规格是 1M（272K 之前写错了），保留 context_window=1,000,000；当前 auto compact=200k 会在 200k 提前触发，可改 900k 或设 0；需要自动压缩时使用真正支持该流程的 provider。
 
 已补 502 冷却关键词 `Upstream request failed after synthetic prefix`。详见 HTML 第 30 章与 [compaction-failure-20261215.png](docs/images/compaction-failure-20261215.png)。
 
 ![自动压缩失败排查](docs/images/compaction-failure-20261215.png)
+
+## 0.13 模型上下文与 reasoning effort 实测（2026-12-15 14:10）
+
+官方模型目录中 gpt-6.1-sol / gpt-6.2-astra / gpt-6.3-astra 的 context_window 都是 1,000,000。直接测试 gpt-6.3-astra @ ai.chatflowsai.com：300,001 tokens → HTTP 200；950,001 tokens → HTTP 502（不是 context_length_exceeded，而是第三方链路失败）。所以 272K 是错的；模型规格 1M，但第三方站点目前不能稳定承载接近 1M 的请求。
+
+Reasoning effort 实测：gpt-6.3/6.2/6.1 的 max 都是 200；ultra/persistent 返回 502 或 400。本地 `[desktop] enabled-reasoning-efforts` 目前只有 low/medium/high/xhigh/max，缺少 ultra/persistent；`show-ultra-in-model-picker-slider` 默认 false。Codex 进程启动于 14:10:40，config.toml 修改于 14:10:44，所以当前进程还加载着旧配置；要看到 max 必须完全退出并重开 Codex。Ultra 需要同时加入 enabled 列表并打开 show-ultra 开关，但当前上游不支持，不建议开启。
+
+![模型上下文与 reasoning 选项](docs/images/reasoning-levels-20261215.png)
 
 
 ## 1. 五类证据

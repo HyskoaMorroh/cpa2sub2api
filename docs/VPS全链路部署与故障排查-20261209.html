@@ -2180,12 +2180,31 @@ Codex 发一条短消息验证</code></pre>
 <p>cpa-injector 当前不是根因：filteredRequests=0，没有改请求；但默认并发无限制、重试层会放大多个长会话压缩。cpa2 路由正确（CPA-Codex / Responses），account failover 正常；之前 502 冷却只匹配 HTTP/2 文案，现已补 synthetic-prefix 关键词。Codex 自动 LocalCompaction 是触发源。</p>
 <h3>30.2 建议</h3>
 <pre><code>1. 不要继续点击旧会话“继续”；新建会话并带上必要摘要。
-2. model_context_window 改为 272000（模型实际上限）。
-3. 自动压缩阈值降到 120000–160000；
-   或 model_auto_compact_token_limit=0 关闭自动压缩，手动开新会话。
+2. 保留 model_context_window=1,000,000（官方模型目录 1M；272K 之前写错了）。
+3. 当前 auto_compact=200k 会提前触发；可改 900k，或设 0 关闭自动压缩。
+   实测 950K 在第三方站点仍返回 502，1M 是模型规格，不是当前站点稳定承载保证。
 4. 不要同时运行多个长会话的自动压缩。
 5. 需要自动压缩时使用真正支持该流程的 provider；第三方站点不保证支持。</code></pre>
 <p>本轮已补窄冷却规则：502 关键词增加 <code>Upstream request failed after synthetic prefix</code>，避免失败账号被连续重试反复选中。</p>
+</section>
+
+<section class="card" id="reasoning-levels-20261215">
+<h2>31. 模型 1M 上下文与 Max/Ultra 选项实测</h2>
+<figure><img src="images/reasoning-levels-20261215.png" alt="官方模型目录 1M、Codex desktop 配置、300K/950K 上下文实测、max/ultra 上游测试结果" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 31-1：模型目录、Codex UI 配置、第三方上游能力是三件不同的事。</figcaption></figure>
+<h3>31.1 1M 上下文</h3>
+<p>官方模型目录中 gpt-6.1-sol / gpt-6.2-astra / gpt-6.3-astra 均为 context_window=1,000,000、max_context_window=1,000,000，auto_compact_token_limit=900,000。272K 之前写错了；本机 model_context_window=1,000,000 是正确值。</p>
+<pre><code>gpt-6.3-astra @ ai.chatflowsai.com /v1/responses
+300,001 tokens → HTTP 200，completed
+950,001 tokens → HTTP 502（不是 context_length_exceeded）</code></pre>
+<p>300K 证明已超过 272K；官方模型规格为 1M。但当前第三方链路在 950K 返回 502，说明“模型支持 1M”不等于“这个站点能稳定承载 1M”。CPAMP 中部分 272k 是历史/站点元数据，不能作为模型上限。</p>
+<h3>31.2 Max/Ultra 为什么选不了</h3>
+<p>应用源码默认 enabled-reasoning-efforts 为 low/medium/high/xhigh/ultra/persistent，且 show-ultra-in-model-picker-slider 默认 false。本机 config.toml 当前为 low/medium/high/xhigh/max，缺少 ultra/persistent，也没有 show-ultra 开关。</p>
+<p>另外 Codex 进程启动时间 14:10:40，config.toml 修改时间 14:10:44，当前进程加载的是旧配置；要让 max 生效必须完全退出并重开 Codex，而不是只开一个新聊天。</p>
+<pre><code>上游实测：
+gpt-6.3-astra @ ai.chatflowsai.com   max 200 / ultra 502 / persistent 502
+gpt-6.2-astra @ apikey.casa          max 200 / ultra 400 / persistent 400
+gpt-6.1-sol   @ apikey.casa          max 200 / ultra 400 / persistent 400</code></pre>
+<p>当前第三方上游只支持到 max；ultra/persistent 即使 UI 显示也会请求失败。若要显示 Ultra，可在 [desktop] 增加 ultra 并将 show-ultra-in-model-picker-slider 设为 true，但当前不建议启用，除非换成真正支持该 effort 的 provider。</p>
 </section>
 
 
