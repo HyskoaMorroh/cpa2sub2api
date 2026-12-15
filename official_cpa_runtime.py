@@ -283,10 +283,11 @@ def build_plan(document, entries, seconds, contract, report, concurrency, keep_p
             # outage would otherwise cool every route.
             route_cooldown_rules.append({
                 "error_code": 502,
-                "keywords": ["Upstream HTTP/2 stream failed", "upstream_http2_stream_error"],
+                "keywords": ["Upstream HTTP/2 stream failed", "upstream_http2_stream_error",
+                             "Upstream request failed after synthetic prefix"],
                 "duration_minutes": 3,
                 "scope": "model",
-                "description": "Configured protection; upstream HTTP/2 stream failure",
+                "description": "Configured protection; upstream stream/synthetic-prefix failure",
             })
             route_cooldown_rules.append({
                 "error_code": 400,

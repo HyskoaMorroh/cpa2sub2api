@@ -175,6 +175,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         stream = next(rule for rule in rules if rule["error_code"] == 502)
         self.assertEqual((stream["scope"], stream["duration_minutes"]), ("model", 3))
         self.assertIn("Upstream HTTP/2 stream failed", stream["keywords"])
+        self.assertIn("Upstream request failed after synthetic prefix", stream["keywords"])
         disabled_chat = next(rule for rule in rules if rule["error_code"] == 400)
         self.assertEqual((disabled_chat["scope"], disabled_chat["duration_minutes"]), ("model", 3))
         self.assertIn("chat_completions_disabled", disabled_chat["keywords"])
