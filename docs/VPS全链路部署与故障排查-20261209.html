@@ -2205,6 +2205,8 @@ gpt-6.3-astra @ ai.chatflowsai.com   max 200 / ultra 502 / persistent 502
 gpt-6.2-astra @ apikey.casa          max 200 / ultra 400 / persistent 400
 gpt-6.1-sol   @ apikey.casa          max 200 / ultra 400 / persistent 400</code></pre>
 <p>当前第三方上游只支持到 max；ultra/persistent 即使 UI 显示也会请求失败。若要显示 Ultra，可在 [desktop] 增加 ultra 并将 show-ultra-in-model-picker-slider 设为 true，但当前不建议启用，除非换成真正支持该 effort 的 provider。</p>
+<h3>31.3 为什么改 config.toml 仍看不到</h3>
+<p>Codex 桌面端的模型选择器不只读 config.toml 的 [desktop]，还受 Settings/持久化状态影响。当前 .codex-global-state.json 没有 enabled-reasoning-efforts/show-ultra 键，UI 仍按默认值；且当前 codex 进程启动早于最后一次 config 保存。请在 Codex 打开 Settings → General → Available reasoning levels 勾选 Max，并在 Settings → Configuration/General 打开 Ultra in model picker slider（不同版本入口名可能不同）。如果当前是 Power slider，请点 Advanced 或模型名称进入完整选择器。API 认证的自定义 provider 可能禁用 Ultra 开关（Codex issue #35519）。修改后完全退出并重开 Codex。</p>
 </section>
 
 

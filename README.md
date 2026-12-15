@@ -521,6 +521,12 @@ Reasoning effort 实测：gpt-6.3/6.2/6.1 的 max 都是 200；ultra/persistent 
 
 ![模型上下文与 reasoning 选项](docs/images/reasoning-levels-20261215.png)
 
+### 为什么改了 config.toml 仍看不到 Max/Ultra
+
+Codex 桌面端的模型选择器不只读 `config.toml [desktop]`，还受桌面 Settings/持久化状态影响。当前 `.codex-global-state.json` 没有 `enabled-reasoning-efforts`/`show-ultra-in-model-picker-slider` 键，UI 仍按默认值（默认没有 max、Ultra 开关关闭）；同时当前 `codex` 进程启动早于最后一次 config 保存。
+
+请在 Codex 里打开 **Settings → General → Available reasoning levels** 勾选 Max；Ultra 还需要 **Ultra in model picker slider** 开关（不同版本可能在 Settings → Configuration）。如果当前显示的是 Power slider，请点 **Advanced** 或模型名称进入完整选择器。API 认证的自定义 provider 可能禁用 Ultra 开关（Codex issue #35519）。修改后完全退出并重开 Codex。
+
 
 ## 1. 五类证据
 
