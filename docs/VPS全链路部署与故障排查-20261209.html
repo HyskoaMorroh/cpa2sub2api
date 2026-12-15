@@ -1938,7 +1938,7 @@ config-sync: release ready</code></pre>
 <div class="note">更新后如果上游再次推进，正确行为是 health 立即返回 commit_mismatch，config-sync 使用 runtime 实际 commit 生成契约并完成切换，而不是全站 503。不要再因为只改文档或只改配置而反复 pull。</div>
 
 <h3>24.6 记录</h3>
-<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。首次修复对应提交 <code>e668047</code>/<code>75185e1</code>；后续发布树对齐、始终 pin 到 runtime binary、400/502 窄粒度冷却分别经 CI run <code>49342238991</code>、<code>49350427314</code>、<code>49355474680</code> 成功。当前 <code>latest</code> 镜像 revision 为 <code>77af645d5f5db1042959ca4397e6238ade43b074</code>。</p>
+<p>完整分析文档：<a href="Codex本机对话无回复诊断-20261215.md">Codex本机对话无回复诊断-20261215.md</a>。首次修复对应提交 <code>e668047</code>/<code>75185e1</code>；后续发布树对齐、始终 pin 到 runtime binary、400/502 窄粒度冷却、synthetic-prefix 502 冷却分别经 CI run <code>49342238991</code>、<code>49350427314</code>、<code>49355474680</code>、<code>49474168565</code> 成功。当前 <code>latest</code> 镜像 revision 为 <code>8ebd45ec9b380bb8d3a32db7fa87ab0294f2e345</code>。</p>
 </section>
 
 <section class="card" id="stability-remediation-20261215">
@@ -2169,6 +2169,23 @@ python build_sub2api_release.py --direct `
 然后检查 runtime health=ready、consumer.commit 不变、bound_routes>0、无 official_cpa_runtime_* 503
 Codex 发一条短消息验证</code></pre>
 <p>如果 health 不是 ready、config-sync 不是 ready、日志没有 pin、hash 不一致、目标模型账号被删光、或生成器报错，先不要上传。预检挡住版本链/生成计划/重复协议问题，但不能保证上游站点、HTTP/2 流和任意无效语义配置永不失败。</p>
+</section>
+
+<section class="card" id="compaction-failure-20261215">
+<h2>30. Codex 自动压缩（LocalCompaction）失败排查</h2>
+<figure><img src="images/compaction-failure-20261215.png" alt="Codex 自动压缩 LocalCompaction 日志、16MB 级请求、Sub2API 502、两个子项目判断与处理建议" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 30-1：当前失败发生在 Codex 自动压缩，不是 config 版本链 503、不是 400 分组错配、不是 429 并发上限。</figcaption></figure>
+<p>直接证据：Codex 日志出现 <code>run_pre_sampling_compact</code>、<code>run_auto_compact{reason=ContextLimit}</code>、<code>LocalCompaction(PreTurn/MidTurn)</code>，并反复 <code>handle_response_stream_error → retrying</code>（max_retries=5）。本机 Codex 配置为 model_context_window=1,000,000、effective=950,000、auto_compact_token_limit=200,000。</p>
+<p>同一时间窗 filter 日志：filteredRequests=0、blockedRequests=0；请求体最大约 16.5MB；8MB 以上 68 次请求中 25 次失败；13:20–13:45 共 142 次请求、35 次失败。Sub2API #50181（apikey.casa）返回 502 Upstream HTTP/2 stream failed；#50192（ai.chatflowsai）两个账号 failover 后仍 502/HTML，消息为 <code>Upstream request failed after synthetic prefix</code>。两组都是 CPA-Codex 的 /v1/responses。</p>
+<h3>30.1 两个子项目判断</h3>
+<p>cpa-injector 当前不是根因：filteredRequests=0，没有改请求；但默认并发无限制、重试层会放大多个长会话压缩。cpa2 路由正确（CPA-Codex / Responses），account failover 正常；之前 502 冷却只匹配 HTTP/2 文案，现已补 synthetic-prefix 关键词。Codex 自动 LocalCompaction 是触发源。</p>
+<h3>30.2 建议</h3>
+<pre><code>1. 不要继续点击旧会话“继续”；新建会话并带上必要摘要。
+2. model_context_window 改为 272000（模型实际上限）。
+3. 自动压缩阈值降到 120000–160000；
+   或 model_auto_compact_token_limit=0 关闭自动压缩，手动开新会话。
+4. 不要同时运行多个长会话的自动压缩。
+5. 需要自动压缩时使用真正支持该流程的 provider；第三方站点不保证支持。</code></pre>
+<p>本轮已补窄冷却规则：502 关键词增加 <code>Upstream request failed after synthetic prefix</code>，避免失败账号被连续重试反复选中。</p>
 </section>
 
 

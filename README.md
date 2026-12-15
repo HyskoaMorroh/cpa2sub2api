@@ -428,7 +428,7 @@ config-sync 日志打印了 pin，但 build_sub2api_release 仍解析 HEAD
 
 ## 0.7 2026-12-15 收尾：配置唯一源、路由、版本审计与 filter v15
 
-- 发布树与本地工作树的运行时代码/测试已对齐；部署 tag 始终是 `latest`。文档里的 revision（如 `e51ee443...`、`b1beee62...`、`77af645d...`）只是某次 CI 的 image revision 审计记录，不是需要人工选择、确认或固定的版本。
+- 发布树与本地工作树的运行时代码/测试已对齐；部署 tag 始终是 `latest`。文档里的 revision（如 `e51ee443...`、`b1beee62...`、`77af645d...`、`8ebd45ec...`）只是某次 CI 的 image revision 审计记录，不是需要人工选择、确认或固定的版本。
 - 唯一部署配置为 `fsdownload/config.yaml`；cpa-injector 根目录 `config.yaml` 与 cpa2 working 的 config 作为 mirrors 已同步。新增 `config-manifest.json` 与 `verify_config_source.py`，可比较 canonical、mirrors 和 config-sync 线上 SHA。
 - `nginx.conf` 新增 `/cpa/` → official runtime 8381 路由；`/r/`、`/`、`/health` 的归属已在文档中明确。
 - 已审计独立 `cli-proxy-api`、CPAMP、Sub2API 镜像，当前均与 GitHub HEAD 对齐。
@@ -502,6 +502,16 @@ Codex（/v1/responses）→ API Key 用 CPA-Codex → codex-api-key → /v1/resp
 当前新 config 预检：265→258 accounts、229→222 active、openai-compatibility 14→13、codex-api-key 107 不变（chatflows 保留 7 把 key）；gpt-6.3-astra 在 CPA-OpenAI 仍有 4 个站、CPA-Codex 仍有 Codex 账号。完整命令和红灯条件见 HTML 第 29 章。
 
 ![配置变更 503 预检](docs/images/config-change-preflight.png)
+
+## 0.12 Codex 自动压缩失败（2026-12-15 13:30–13:45）
+
+当前错误不是 config 版本链 503，也不是 400 分组错配或 429 并发上限。Codex 日志显示 `LocalCompaction(PreTurn/MidTurn)`、`run_auto_compact{reason=ContextLimit}`，并自动重试 5 次；本机配置 `model_context_window=1,000,000`/auto compact=200k，请求体达到 8–16MB。Sub2API #50181/#50192 显示多个 CPA-Codex 账号 /v1/responses 上游 502，不是协议选错。
+
+本机 filter 不是根因：filteredRequests=0、blockedRequests=0；但默认并发无限制和重试层会放大多个长压缩请求。建议停止旧会话“继续”，新建会话；把 context window 改为 272000，自动压缩阈值降到 120k–160k 或设 0 关闭自动压缩；需要自动压缩时使用真正支持该流程的 provider。
+
+已补 502 冷却关键词 `Upstream request failed after synthetic prefix`。详见 HTML 第 30 章与 [compaction-failure-20261215.png](docs/images/compaction-failure-20261215.png)。
+
+![自动压缩失败排查](docs/images/compaction-failure-20261215.png)
 
 
 ## 1. 五类证据
