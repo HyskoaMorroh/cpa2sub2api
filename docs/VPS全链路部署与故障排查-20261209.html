@@ -2209,6 +2209,31 @@ gpt-6.1-sol   @ apikey.casa          max 200 / ultra 400 / persistent 400</code>
 <p>Codex 桌面端的模型选择器不只读 config.toml 的 [desktop]，还受 Settings/持久化状态影响。当前 .codex-global-state.json 没有 enabled-reasoning-efforts/show-ultra 键，UI 仍按默认值；且当前 codex 进程启动早于最后一次 config 保存。请在 Codex 打开 Settings → General → Available reasoning levels 勾选 Max，并在 Settings → Configuration/General 打开 Ultra in model picker slider（不同版本入口名可能不同）。如果当前是 Power slider，请点 Advanced 或模型名称进入完整选择器。API 认证的自定义 provider 可能禁用 Ultra 开关（Codex issue #35519）。修改后完全退出并重开 Codex。</p>
 </section>
 
+<section class="card" id="session-turn-limit-20261216">
+<h2>32. 上游会话 105 轮模型回复上限</h2>
+<p>2026-12-16 15:00 两个 Codex 任务同时出现响应 400：</p>
+<pre><code>Sub2API 错误 #50789
+model: gpt-6.2-astra
+group: CPA-Codex
+account: CODEX-keyruo.com-99954723
+upstream: /v1/responses
+upstream_status: 400
+code: session_turn_limit_exceeded
+message:
+  当前会话模型已回复 105 轮，达到上限。
+  Codex 请输入 /compact 压缩上下文后继续，或输入 /new 新开会话；
+  其他客户端请新建对话。</code></pre>
+<p>这不是本地 filter 改写（blockedRequests=0，lastUpstreamStatus=400），不是 429 并发，不是 1M 上下文问题（错误码不是 context_length_exceeded），也不是 config-sync/版本链 503。它是上游第三方中转对单个会话内模型回复次数的限制。长自主任务每个工具回合都可能产生一次模型回复，因此容易跑到 105 轮。</p>
+<p>Max/Ultra 是 reasoning effort，不会解除次数限制；降低 auto_compact token 阈值也不会解除，因为限制维度是次数，不是 token。</p>
+<pre><code>1. 不要在旧会话里继续点“继续”，否则继续返回 400
+2. 在当前会话发送 /compact，压缩上下文后继续
+3. 如果 /compact 仍失败或上游不允许，发送 /new 或点 New chat，
+   用简短交接摘要开启新会话
+4. 两个任务分别处理，各自都需要 compact 或 new
+5. 长任务以后分阶段做，阶段结束生成交接摘要，避免一个会话跑满 105 轮</code></pre>
+<p>本次与第 30 章的自动压缩 502 不同：自动压缩 502 是压缩请求体过大的网关失败；本次是上游在轮次计数层面直接拒绝，HTTP 400。</p>
+</section>
+
 
 </main></div></div>
 <script>

@@ -527,6 +527,23 @@ Codex 桌面端的模型选择器不只读 `config.toml [desktop]`，还受桌�
 
 请在 Codex 里打开 **Settings → General → Available reasoning levels** 勾选 Max；Ultra 还需要 **Ultra in model picker slider** 开关（不同版本可能在 Settings → Configuration）。如果当前显示的是 Power slider，请点 **Advanced** 或模型名称进入完整选择器。API 认证的自定义 provider 可能禁用 Ultra 开关（Codex issue #35519）。修改后完全退出并重开 Codex。
 
+## 0.15 上游会话 105 模型轮次上限（2026-12-16）
+
+两个 Codex 任务同时报 HTTP 400：
+
+```text
+code: session_turn_limit_exceeded
+message: 当前会话模型已回复 105 轮，达到上限。
+Codex 请输入 /compact 压缩上下文后继续，或输入 /new 新开会话；
+其他客户端请新建对话。
+```
+
+这不是本地 filter/Sub2API 的 400、不是 429 并发、不是 1M 上下文，也不是 config-sync 503；是上游第三方中转对**单个会话内模型回复次数**的限制。filter 当时 blockedRequests=0、lastUpstreamStatus=400；Sub2API 记录 account keyruo.com、upstream /v1/responses、upstream status 400、error code `session_turn_limit_exceeded`。长自主任务每个工具回合都会消耗一次模型回复，因此很容易到 105。
+
+处理：旧会话直接点“继续”会继续 400，不能解决；按上游提示在当前会话发送 `/compact`，压缩成功后继续；若压缩仍 502 或不允许，则新建会话并带交接摘要。两个任务分别处理，各自都需要 compact 或 new。
+
+注意：这是**轮次限制**，不是 token 上下文限制；降低 auto_compact token 阈值不会解除这个 400。Max/Ultra 属于 reasoning effort，也不会改变该限制。
+
 
 ## 1. 五类证据
 
