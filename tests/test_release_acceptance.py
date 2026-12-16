@@ -222,6 +222,37 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                 activate.assert_not_called()
                 self.assertEqual(builder.call_args.kwargs["env"]["CPA2SUB2API_OFFICIAL_RUNTIME"], "official")
 
+    def test_changed_runtime_origin_invalidates_old_binding_and_rebuilds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "config.yaml"
+            source.write_text("codex-api-key: []\n", encoding="utf-8")
+            process = runtime.OfficialRuntime(root, source)
+            private = "http://official-cpa-runtime:8381"
+            public = "https://runtime.example.test"
+            setting = "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL"
+            env = {"CPA_REPO": "fixture/cpa", "CPAMP_REPO": "fixture/cpamp", "SUB2API_REPO": "fixture/sub2api",
+                   setting: public + "/", "CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN": private}
+            old = {"source_sha256": runtime.digest({"codex-api-key": []}), "binding": {"base_url": private}}
+            new = {**old, "binding": {"base_url": public}}
+            with patch.dict(os.environ, env, clear=True), patch.object(runtime, "activate_bundle") as activate:
+                with patch.object(runtime, "load_bundle", return_value=old):
+                    with self.assertRaisesRegex(runtime.OfficialRuntimeError, "source_binding_mismatch"):
+                        process.bound_bundle()
+                    activate.assert_not_called()
+                with patch.object(runtime, "load_bundle", side_effect=[old, new, new]), \
+                        patch.object(runtime.subprocess, "run", return_value=Mock(returncode=0)) as builder:
+                    self.assertIs(process.rebuild_from_source(), new)
+                    self.assertEqual(builder.call_args.kwargs["env"][setting], public)
+                    self.assertEqual(builder.call_args.kwargs["env"]["CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN"], private)
+                with patch.object(runtime, "load_bundle", side_effect=[old, new, new]):
+                    self.assertIs(process.bound_bundle(), new)
+                del os.environ[setting]
+                with patch.object(runtime, "load_bundle", side_effect=[new, new, new]), \
+                        patch.object(runtime.subprocess, "run", return_value=Mock(returncode=0)) as builder:
+                    process.rebuild_from_source()
+                    self.assertEqual(builder.call_args.kwargs["env"][setting], public)
+
     def test_runtime_rebuild_from_empty_state_keeps_configured_public_base_url(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -231,7 +262,7 @@ class ReleaseAcceptanceTests(unittest.TestCase):
             public_base_url = "https://runtime.example.test"
             health_origin = "http://official-cpa-runtime:8381"
             process = runtime.OfficialRuntime(root, source)
-            staged = {"source_sha256": runtime.digest(document)}
+            staged = {"source_sha256": runtime.digest(document), "binding": {"base_url": public_base_url}}
             active = {"binding": {"base_url": public_base_url}}
             env = {
                 "CPA_REPO": "fixture/cpa",
@@ -327,6 +358,10 @@ class ReleaseAcceptanceTests(unittest.TestCase):
                     patch.object(release, "_print_sync"), \
                     contextlib.redirect_stdout(io.StringIO()):
                 result = release.sync_targets(targets, plan, args, CONTRACT, set(), directory)
+                with patch.object(release, "sync", return_value={"phase": "preview", "writes": 0}) as preview:
+                    with self.assertRaises(release.SyncError):
+                        release.sync_targets(targets, plan, args, CONTRACT, set(), directory)
+                    preview.assert_called_once()
 
         account_urls = [row["account"]["credentials"]["base_url"] for row in plan]
         self.assertEqual(result, 0)

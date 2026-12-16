@@ -525,7 +525,15 @@ class OfficialRuntime:
             raise OfficialRuntimeError("official_cpa_source_invalid") from None
 
     def _source_matches(self, bundle):
-        return digest(self._source_document(bundle)) == bundle["source_sha256"]
+        if digest(self._source_document(bundle)) != bundle["source_sha256"]:
+            return False
+        for key, setting in (("base_url", "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL"),
+                             ("cpa_base_url", "CPA2SUB2API_OFFICIAL_CPA_BASE_URL")):
+            configured = os.environ.get(setting, "").strip()
+            actual = bundle.get("binding", {}).get(key)
+            if configured and (not actual or _origin(configured) != _origin(actual)):
+                return False
+        return True
 
     def bound_bundle(self):
         bundle = load_bundle(self.state_dir)
@@ -560,10 +568,18 @@ class OfficialRuntime:
             binding = load_bundle(self.state_dir)["binding"]
         except (OfficialRuntimeError, OSError, ValueError):
             binding = {}
-        if binding.get("base_url"):
+        if env.get("CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL", "").strip():
+            env["CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL"] = _origin(env["CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL"].strip())
+        elif binding.get("base_url"):
             env["CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL"] = binding["base_url"]
-        if binding.get("cpa_base_url"):
+        else:
+            env.pop("CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL", None)
+        if env.get("CPA2SUB2API_OFFICIAL_CPA_BASE_URL", "").strip():
+            env["CPA2SUB2API_OFFICIAL_CPA_BASE_URL"] = _origin(env["CPA2SUB2API_OFFICIAL_CPA_BASE_URL"].strip())
+        elif binding.get("cpa_base_url"):
             env["CPA2SUB2API_OFFICIAL_CPA_BASE_URL"] = binding["cpa_base_url"]
+        else:
+            env.pop("CPA2SUB2API_OFFICIAL_CPA_BASE_URL", None)
         result = subprocess.run(
             [sys.executable, str(script), "--direct", "--config", str(self.source_config),
              "--output", str(output)],
@@ -585,6 +601,19 @@ class OfficialRuntime:
             return None
         stat = self.source_config.stat()
         return stat.st_mtime_ns, stat.st_size
+
+    @staticmethod
+    def _source_watch_enabled():
+        """Whether this process should rebuild the batch when config.yaml changes.
+
+        The config-sync sidecar is the sole writer/activator when it is present;
+        leaving this watcher enabled makes both containers build and activate
+        different generations from the same shared state directory. Keep the
+        default enabled for standalone runtime deployments.
+        """
+        return os.environ.get(
+            "CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH", "1"
+        ).strip().lower() not in {"0", "false", "no", "off"}
 
     async def _watch_source(self, last):
         last_attempt = 0.0
@@ -615,15 +644,26 @@ class OfficialRuntime:
             cookie_jar=aiohttp.DummyCookieJar(), timeout=aiohttp.ClientTimeout(total=None),
             skip_auto_headers={"User-Agent", "Content-Type"})
         if self.source_config:
-            try:
-                self.bound_bundle()
-            except (OfficialRuntimeError, OSError, ValueError):
+            watch_enabled = self._source_watch_enabled()
+            if watch_enabled:
                 try:
-                    await asyncio.to_thread(self.rebuild_from_source)
-                    self.last_rebuild_error = None
+                    self.bound_bundle()
+                except (OfficialRuntimeError, OSError, ValueError):
+                    try:
+                        await asyncio.to_thread(self.rebuild_from_source)
+                        self.last_rebuild_error = None
+                    except Exception as exc:
+                        self.last_rebuild_error = str(exc)
+            elif self.consumer_binary is not None:
+                # config-sync is the sole generation writer in this mode.  Use a
+                # read-only binary probe so its /health 503 still advertises the
+                # immutable commit that the release contract must pin.
+                try:
+                    await asyncio.to_thread(self._probe_consumer_binary)
                 except Exception as exc:
-                    self.last_rebuild_error = str(exc)
-            self._watch_task = asyncio.create_task(self._watch_source(self._source_stamp()))
+                    self.last_consumer_error = type(exc).__name__
+            if watch_enabled:
+                self._watch_task = asyncio.create_task(self._watch_source(self._source_stamp()))
 
     async def close(self, _app):
         if self._watch_task is not None:
@@ -655,6 +695,19 @@ class OfficialRuntime:
             self.consumer_run.unlink(missing_ok=True)
             self.consumer_run = None
 
+    def _probe_consumer_binary(self):
+        """Read the immutable consumer version/commit without starting it."""
+        if self.consumer_binary is None:
+            return None
+        response = subprocess.run([str(self.consumer_binary), "-h"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+        output = response.stdout.decode("utf-8", errors="replace")
+        version = re.search(r"CLIProxyAPI Version:\s*([^,\s]+).*?Commit:\s*([^,\s]+)", output)
+        if version is None:
+            raise OfficialRuntimeError("official_cpa_binary_version_unverified")
+        self.binary_commit = version[2]
+        return version
+
     async def _ensure_consumer(self, bundle):
         if self.consumer_binary is None:
             if any(not route["disabled"] for route in bundle["routes"].values()):
@@ -668,14 +721,8 @@ class OfficialRuntime:
             # A commit mismatch is a configuration/pinning decision, not a
             # reason to wait forever for clients; config-sync must be able to
             # see it and pin the contract while old streams are still alive.
-            response = await asyncio.to_thread(subprocess.run, [str(self.consumer_binary), "-h"],
-                                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
-            output = response.stdout.decode("utf-8", errors="replace")
-            version = re.search(r"CLIProxyAPI Version:\s*([^,\s]+).*?Commit:\s*([^,\s]+)", output)
-            if version is None:
-                raise OfficialRuntimeError("official_cpa_binary_version_unverified")
+            version = await asyncio.to_thread(self._probe_consumer_binary)
             expected = bundle["cpa_sources"].get("router-for-me/CLIProxyAPI", "")
-            self.binary_commit = version[2]
             self.expected_commit = expected
             if re.fullmatch(r"[0-9a-f]{40}", expected) and (not re.fullmatch(r"[0-9a-f]{7,40}", version[2]) or not expected.startswith(version[2])):
                 raise OfficialRuntimeError("official_cpa_binary_commit_mismatch")

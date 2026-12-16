@@ -14,6 +14,20 @@ PROMOTE_TIMEOUT="${PROMOTE_TIMEOUT:-600}"
 
 log() { printf '%s [cpa-updater] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
+check_foreign_stacks() {
+  self_id="${HOSTNAME:-}"
+  [ -n "$self_id" ] || return 0
+  own_project="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$self_id" 2>/dev/null || true)"
+  [ -n "$own_project" ] || return 0
+  for cid in $(docker ps -q --filter label=com.docker.compose.service=cpa2sub2api-config-sync 2>/dev/null); do
+    project="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$cid" 2>/dev/null || true)"
+    if [ -n "$project" ] && [ "$project" != "$own_project" ]; then
+      log "WARNING: another config-sync stack runs in project '$project' (this updater manages '$own_project'); stop the duplicate stack so two writers do not target the same Sub2API instances"
+      return 0
+    fi
+  done
+}
+
 status_file() {
   compose exec -T cpa2sub2api-config-sync \
     sh -c 'cat /app/state/config-sync-status.json 2>/dev/null' 2>/dev/null || true
@@ -67,11 +81,22 @@ rollback() {
 
 while :; do
   log "checking remote latest for: $SERVICES"
+  check_foreign_stacks
 
   runtime_cid="$(container_id official-cpa-runtime)"
   sync_cid="$(container_id cpa2sub2api-config-sync)"
   if [ -z "$runtime_cid" ] || [ -z "$sync_cid" ]; then
     log "runtime/config-sync are not running; skipping this cycle"
+    sleep "$INTERVAL"
+    continue
+  fi
+
+  if [ ! -f /deploy/config.yaml ]; then
+    if [ -d /deploy/config.yaml ]; then
+      log "cannot preflight: /deploy/config.yaml is a directory, not a file; the host bind source is missing or wrong (Docker creates a directory when ./config.yaml is absent). Remove that directory and upload the real config.yaml; keeping the current containers"
+    else
+      log "cannot preflight: /deploy/config.yaml is missing; keeping the current containers"
+    fi
     sleep "$INTERVAL"
     continue
   fi
@@ -105,8 +130,13 @@ while :; do
   fi
 
   log "candidate images pulled; running config-sync release preflight"
+  # The preflight is read-only with respect to the live release.  This service
+  # shares the production state volume, so without an isolated state directory
+  # a candidate image's build would overwrite STAGED/CURRENT while config-sync
+  # is activating the live generation.
   if ! timeout "$PREFLIGHT_TIMEOUT" docker compose --profile official-cpa \
       -f /deploy/docker-compose.yml run --rm --no-deps --pull never \
+      -e CPA2SUB2API_OFFICIAL_RUNTIME_STATE=/tmp/cpa2sub2api-preflight-official-state \
       --entrypoint python cpa2sub2api-config-sync \
       /app/build_sub2api_release.py --direct \
       --config /app/config.yaml --output /tmp/preflight-release.json; then

@@ -108,7 +108,10 @@ class NativeProjectionError(LocalFileError):
     pass
 
 
-CONFIG_HINT = "请确认 --config 指向 CLIProxyAPI 的 config.yaml。"
+CONFIG_HINT = (
+    "请确认 --config 指向 CLIProxyAPI 的 config.yaml；如果容器内 /app/config.yaml 显示为目录，"
+    "通常是宿主机 ./config.yaml 缺失时被 Docker 创建成了同名目录：请删除宿主机该目录并上传真正的文件。"
+)
 ADMIN_KEY_HINT = "请确认 --admin-key-file 的路径；文件里只放管理密钥本身。"
 
 
@@ -2724,7 +2727,12 @@ def resolve_target_specs(args, settings=None) -> list[dict]:
         raise SyncError("--all-targets 不能与单目标命令行覆盖同时使用；请在 settings.json 中为每站绑定地址和密钥来源。")
 
     configured = settings.get("sub2api_targets")
+    expected = os.environ.get("CPA2SUB2API_EXPECTED_TARGETS", "").strip()
+    if expected and (not isinstance(configured, list) or not configured or expected != str(len(configured))):
+        raise SyncError("目标数量与 CPA2SUB2API_EXPECTED_TARGETS 不一致，未连接站点")
     if not configured:
+        if os.environ.get("CPA2SUB2API_AUTO_SYNC") == "1":
+            raise SyncError("自动同步需要明确的目标清单，拒绝回退单站")
         client, base_source, key_source = _resolve_target(args)
         name = urllib.parse.urlsplit(client.base).netloc or "sub2api"
         return [{"name": name, "slug": "target", "base_url": client.base,
@@ -2902,29 +2910,52 @@ def sync_targets(targets: list[dict], plan: list, args, contract: dict,
                                  (target["name"], error)) from None
         print("目标 %s 的%s（不含密钥）：%s" % (
             target["name"], "同步完整明细" if args.sync else "预演完整清单", report_path))
-        if result.get("phase") not in ("preview", "complete"):
+        if result.get("phase") != ("complete" if args.sync else "preview"):
             raise SyncError("目标 %s 未完成，后续目标没有执行" % target["name"])
     return 0
 
 
-def _switch_limit_note(largest_site_keys: int):
-    """同一个站同一类型的 Key 太多时的提示文字；不需要提示时返回 None。
-
-    本工具不读部署里的 docker-compose.yml / .env，也不问目标实例：只拿 config.yaml 里
-    「同站同类型最多的 Key 数 + 2」与建议值 RECOMMENDED_ACCOUNT_SWITCHES 比较。
-    """
-    needed = largest_site_keys + 2
-    if needed <= RECOMMENDED_ACCOUNT_SWITCHES:
+def _configured_switch_limit(name):
+    value = os.environ.get(name, "").strip()
+    if not value:
         return None
-    return ("[提示] 同一个站同一类型最多有 %d 把 Key，加 2 是 %d，超过了换号上限的建议值 %d。"
-            "Sub2API 一次请求内最多换 GATEWAY_MAX_ACCOUNT_SWITCHES 个账号，请把它调到 %d 以上，"
-            "否则该站整体故障时第一个请求换不到下一个站。"
-            "改法：部署用的 docker-compose.yml 里写的是 GATEWAY_MAX_ACCOUNT_SWITCHES=${SUB2API_MAX_ACCOUNT_SWITCHES:-%d} 时，"
-            "改 .env 里的 SUB2API_MAX_ACCOUNT_SWITCHES；不是这种写法时，直接改 docker-compose.yml 里 "
-            "GATEWAY_MAX_ACCOUNT_SWITCHES 的值。改完重建 Sub2API 容器。"
-            "本工具不读取部署里的实际设置，这条提示只按 config.yaml 和建议值 %d 判断；实际值已经不小于 %d 就不用再改。"
-            % (largest_site_keys, needed, RECOMMENDED_ACCOUNT_SWITCHES, needed, RECOMMENDED_ACCOUNT_SWITCHES,
-               RECOMMENDED_ACCOUNT_SWITCHES, needed))
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def _switch_limit_note(largest_group_keys: int, gemini_group_keys: int = 0):
+    """提示换号上限不足的分组；不需要提示时返回 None。
+
+    Sub2API 的 GATEWAY_MAX_ACCOUNT_SWITCHES 是单次请求内的账号切换总数，候选范围是
+    一个分组里的启用账号，不是同一上游主机上的账号。先按分组统计启用账号，再按 1 个
+    目标账号 + 每个失败账号一次切换预留 2 次余量。部署环境把当前值传进来时不再重复提示。
+    """
+    notes = []
+    generic_limit = _configured_switch_limit("SUB2API_MAX_ACCOUNT_SWITCHES")
+    needed = largest_group_keys + 2
+    if needed > RECOMMENDED_ACCOUNT_SWITCHES and (
+            generic_limit is None or generic_limit < needed):
+        current = ("当前环境变量值 %d 仍不足" % generic_limit) if generic_limit is not None else (
+            "未读到 SUB2API_MAX_ACCOUNT_SWITCHES，按默认建议值 %d 判断" % RECOMMENDED_ACCOUNT_SWITCHES)
+        notes.append(
+            "[提示] 同一个分组最多有 %d 个启用账号，加 2 是 %d；%s。"
+            "Sub2API 一次请求内最多换 GATEWAY_MAX_ACCOUNT_SWITCHES 个账号，请调到 %d 以上，"
+            "否则该分组整体故障时第一个请求换不到后面的账号。"
+            "compose 写法为 GATEWAY_MAX_ACCOUNT_SWITCHES=${SUB2API_MAX_ACCOUNT_SWITCHES:-%d} 时，"
+            "改 .env 的 SUB2API_MAX_ACCOUNT_SWITCHES 并重建 Sub2API。"
+            % (largest_group_keys, needed, current, needed, RECOMMENDED_ACCOUNT_SWITCHES))
+    gemini_limit = _configured_switch_limit("SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI")
+    gemini_needed = gemini_group_keys + 2
+    if gemini_needed > 8 and (gemini_limit is None or gemini_limit < gemini_needed):
+        current = ("当前环境变量值 %d 仍不足" % gemini_limit) if gemini_limit is not None else (
+            "未读到 SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI，按 compose 默认值 8 判断")
+        notes.append(
+            "[提示] Gemini 分组最多有 %d 个启用账号，加 2 是 %d；%s。"
+            "请把 .env 的 SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI 调到 %d 以上并重建 Sub2API。"
+            % (gemini_group_keys, gemini_needed, current, gemini_needed))
+    return "\n".join(notes) if notes else None
 
 
 def main(argv=None) -> int:
@@ -3100,6 +3131,15 @@ def main(argv=None) -> int:
         for item in plan:
             host = item["account"]["credentials"]["base_url"].split("//", 1)[-1].split("/", 1)[0]
             largest[(item["section"], host)] = largest.get((item["section"], host), 0) + 1
+        active_groups: dict = {}
+        for item in plan:
+            if item["account"]["extra"].get("cpa2sub2api_desired_status") == "inactive":
+                continue
+            group = item["group"]
+            active_groups[group] = active_groups.get(group, 0) + 1
+        largest_group = max((count for group, count in active_groups.items() if group != "Gemini"),
+                            default=0)
+        largest_gemini_group = active_groups.get("Gemini", 0)
         receipt = {"accounts": len(import_accounts), "source_accounts": len(plan),
                    "full_accounts": len(plan), "full_output": full_output or args.output, "mode": "direct", **report,
                    # online：核对用的线上内容都取到了（本次下载，或 5 分钟内刚下载过）。
@@ -3113,6 +3153,8 @@ def main(argv=None) -> int:
                                 "cached_sources": contract.get("cached_sources", 0),
                                 "oldest_cached_at": contract.get("oldest_cached_at")},
                    "largest_site_keys": max(largest.values()) if largest else 0}
+        receipt["largest_group_keys"] = largest_group
+        receipt["largest_gemini_group_keys"] = largest_gemini_group
         for note in contract["notes"]:
             print("[提示] " + note)
         if report["skipped_empty_credentials"]:
@@ -3147,7 +3189,8 @@ def main(argv=None) -> int:
                   "Sub2API 的 DataAccount 没有 status 字段，上传停用账号会强制 active；"
                   "停用账号用 [18] 同步创建，工具会在创建后调用 update 设为 inactive。"
                   % (len(plan), full_output, len(import_accounts)))
-        switch_note = _switch_limit_note(receipt["largest_site_keys"])
+        switch_note = _switch_limit_note(receipt["largest_group_keys"],
+                                         receipt["largest_gemini_group_keys"])
         if switch_note:
             print(switch_note)
 
@@ -3196,7 +3239,7 @@ def main(argv=None) -> int:
             # bundle just built is the only way out.  Retry until the runtime
             # has replaced its consumer and reports this exact generation.
             official_cpa_runtime.activate_bundle(runtime_bundle)
-            deadline = time.monotonic() + 60
+            deadline = time.monotonic() + 90
             last_error = None
             while time.monotonic() < deadline:
                 try:
@@ -3210,8 +3253,11 @@ def main(argv=None) -> int:
 
     if args.all_targets and client is not None:
         completed = sync_targets(targets, plan, args, contract, empty_credential_scopes, output_dir)
-        if args.sync and runtime_bundle:
-            official_cpa_runtime.activate_bundle(runtime_bundle)
+        # Do not activate again after the targets were synced.  The batch was
+        # already activated by the readiness check above.  If config.yaml changed
+        # while the targets were being synced, STAGED now belongs to the next
+        # generation; failing here used to report a false sync failure and
+        # forced the watcher to regenerate the same batch.
         return completed
 
     if client is not None:
@@ -3239,8 +3285,7 @@ def main(argv=None) -> int:
             return 1
         if args.sync_report and not report_written:
             return 1          # 明确要了报告却没写出来：让调用方能从退出码看出来
-        if args.sync and runtime_bundle:
-            official_cpa_runtime.activate_bundle(runtime_bundle)
+        # See the --all-targets branch: activation belongs before Sub2API sync.
     return 0
 
 

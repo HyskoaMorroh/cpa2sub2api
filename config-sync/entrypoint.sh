@@ -22,6 +22,9 @@ REGISTRY_STATUS=waiting
 STABLE_SHA=""
 LAST_SYNCED_SHA=""
 BACKOFF=10
+AUTO_SYNC=${CPA2SUB2API_AUTO_SYNC:-0}
+EXPECTED_TARGETS=${CPA2SUB2API_EXPECTED_TARGETS:-}
+export CPA2SUB2API_AUTO_SYNC="$AUTO_SYNC" CPA2SUB2API_EXPECTED_TARGETS="$EXPECTED_TARGETS"
 
 mkdir -p "$STATE_DIR" /app/out 2>/dev/null || true
 
@@ -34,7 +37,9 @@ write_status() {
   python - "$STATUS" "$status" "$sha" "$error" "$AUDIT" <<'PY' 2>/dev/null || true
 import json, os, sys, time
 path, status, sha, error, audit_path = sys.argv[1:6]
-data = {"status": status, "sha": sha, "updated": time.time()}
+data = {"status": status, "sha": sha, "updated": time.time(),
+        "auto_sync": os.environ.get("CPA2SUB2API_AUTO_SYNC") == "1",
+        "targets_synced": status == "ready" and os.environ.get("CPA2SUB2API_AUTO_SYNC") == "1"}
 if error:
     data["last_error"] = error
 try:
@@ -78,13 +83,18 @@ audit_config() {
 
 write_status waiting "" ""
 log "started; config=$CONFIG interval=${INTERVAL}s"
+if [ -d "$CONFIG" ]; then
+  log "config path $CONFIG is a directory, not a file; if this is /app/config.yaml, the host ./config.yaml bind source is probably missing and Docker created a directory. Remove that host directory and upload the real config.yaml."
+elif [ ! -f "$CONFIG" ]; then
+  log "config file $CONFIG is missing; upload the host ./config.yaml and wait for the next poll."
+fi
 
 # Build a per-run settings file for multi-target Sub2API sync.  Both targets
 # use environment variables so no secret is written into the image.
 SETTINGS_FILE=${CPA2SUB2API_SETTINGS_PATH:-/app/state/settings.json}
 
 write_settings() {
-  python - "$SETTINGS_FILE" <<'PY' || true
+  python - "$SETTINGS_FILE" <<'PY'
 import json, os, sys
 path = sys.argv[1]
 targets = []
@@ -95,8 +105,18 @@ if os.environ.get("SUB2API_SIFFCITY_ADMIN_KEY", "").strip():
     targets.append({"name": "TARGET-B",
                     "base_url_env": "SUB2API_SIFFCITY_BASE_URL",
                     "admin_key_env": "SUB2API_SIFFCITY_ADMIN_KEY"})
+enabled = os.environ["CPA2SUB2API_AUTO_SYNC"]
+expected = os.environ["CPA2SUB2API_EXPECTED_TARGETS"]
+if enabled not in ("0", "1"):
+    raise SystemExit("invalid auto-sync setting")
+if enabled == "1":
+    if not targets or (expected and expected != str(len(targets))):
+        raise SystemExit("incomplete active sync targets")
+    origins = [os.environ.get(t["base_url_env"], "").strip().rstrip("/") for t in targets]
+    if not all(origins) or len(set(origins)) != len(origins):
+        raise SystemExit("missing or repeated sync destination")
 if targets:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     data = {"sub2api_targets": targets}
     for key, env in (("cpa_source_ref", "CPA_SOURCE_REF"),
                      ("cpamp_source_ref", "CPAMP_SOURCE_REF")):
@@ -155,10 +175,15 @@ PY
 }
 
 export SETTINGS_PATH="$SETTINGS_FILE"
-probe_runtime_pin
 
 while :; do
-  probe_runtime_pin
+  if ! probe_runtime_pin; then
+    REGISTRY_STATUS=failed
+    write_status settings_failed "" "cannot prepare sync targets"
+    log "target settings failed; skip build, activation and sync"
+    sleep "$INTERVAL"
+    continue
+  fi
   current=$(config_sha || true)
   sleep_for=$INTERVAL
   if [ -n "$current" ] && [ "$current" = "$STABLE_SHA" ] && [ "$current" != "$LAST_SYNCED_SHA" ]; then
@@ -174,65 +199,49 @@ while :; do
       log "stable config detected $current"
       sync_ok=0
       sync_error=""
-      if python /app/build_sub2api_release.py --direct \
-        --keep-forced-alias-plain \
-        --config "$CONFIG" \
-        --output /app/out/generated-release.json; then
-        sync_ok=1
-        sync_error="Sub2API sync failed"
-        # Activate the staged runtime BEFORE syncing Sub2API.  The old order
-        # called require_ready() while the runtime had no CURRENT generation,
-        # which returns 503 forever on a fresh state volume.
-        if ! python /app/official_cpa_runtime.py --activate-staged; then
-          sync_ok=0
-          sync_error="staged runtime activation failed"
-        else
+      if [ "$AUTO_SYNC" = 1 ]; then
+        # Build once.  The sync command activates this exact batch before it
+        # touches either Sub2API target; no second build or post-sync activation
+        # is allowed to race the runtime/config-sync generation files.
+        if python /app/build_sub2api_release.py --direct --sync --yes \
+          --all-targets --mirror-upstreams \
+          --keep-forced-alias-plain \
+          --config "$CONFIG" \
+          --output /app/out/generated-release.json; then
           sync_ok=1
+        else
+          sync_error="Sub2API target sync failed"
         fi
-        if [ "$sync_ok" = 1 ] && { [ -n "${SUB2API_ADMIN_KEY:-}" ] || [ -n "${SUB2API_SIFFCITY_ADMIN_KEY:-}" ]; }; then
-          # Wait for the activated generation to become ready.  Syncing while
-          # the runtime is still rebuilding makes require_ready() abort.
-          python - <<'PY' || { sync_ok=0; sync_error="runtime health not ready"; }
-import json, os, time, urllib.request
-origin = os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN", "http://official-cpa-runtime:8381").rstrip("/")
-deadline = time.time() + 90
-while time.time() < deadline:
-    try:
-        with urllib.request.urlopen(origin + "/health", timeout=5) as response:
-            health = json.loads(response.read(65536))
-        if health.get("status") == "ready" and (health.get("consumer") or {}).get("pin_protocol") == 1:
-            raise SystemExit(0)
-    except Exception:
-        pass
-    time.sleep(2)
-raise SystemExit(1)
-PY
-          if [ "$sync_ok" = 1 ]; then
-            python /app/build_sub2api_release.py --direct --sync --yes \
-              --all-targets --mirror-upstreams \
-              --keep-forced-alias-plain \
-              --config "$CONFIG" \
-              --output /app/out/generated-release.json || {
-                sync_ok=0
-                sync_error="Sub2API target sync failed"
-              }
+      else
+        if python /app/build_sub2api_release.py --direct \
+          --keep-forced-alias-plain \
+          --config "$CONFIG" \
+          --output /app/out/generated-release.json; then
+          # AUTO_SYNC=0 only prepares/activates the local runtime batch.  It
+          # must not touch a Sub2API target.
+          if ! python /app/official_cpa_runtime.py --activate-staged; then
+            sync_error="staged runtime activation failed"
+          else
+            sync_ok=1
           fi
+        else
+          sync_error="release build failed"
         fi
-        if [ "$sync_ok" = 1 ]; then
+      fi
+      if [ "$sync_ok" = 1 ]; then
           LAST_SYNCED_SHA="$current"
           REGISTRY_STATUS=ready
           BACKOFF=10
           write_status ready "$current" ""
           log "release ready $current"
-        else
-          REGISTRY_STATUS=failed
-          write_status sync_failed "$current" "$sync_error"
-          log "$sync_error; will retry"
-        fi
       else
         REGISTRY_STATUS=failed
-        write_status build_failed "$current" "release build failed"
-        log "release build failed; keep old release and retry"
+        if [ "$sync_error" = "release build failed" ]; then
+          write_status build_failed "$current" "$sync_error"
+        else
+          write_status sync_failed "$current" "$sync_error"
+        fi
+        log "$sync_error; will retry"
       fi
       if [ "$sync_ok" != 1 ]; then
         sleep_for=$BACKOFF

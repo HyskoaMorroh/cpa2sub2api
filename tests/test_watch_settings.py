@@ -1,0 +1,57 @@
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch, mock_open
+import build_sub2api_release as release
+
+
+class WatchSettings(unittest.TestCase):
+    def setUp(self):
+        self.script = (Path(__file__).resolve().parents[1] / "config-sync/entrypoint.sh").read_text(encoding="utf8")
+        self.code = self.script.split("write_settings() {", 1)[1].split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+
+    def execute(self, mode, count, sites, repeated=False):
+        env = {"CPA2SUB2API_AUTO_SYNC": mode, "CPA2SUB2API_EXPECTED_TARGETS": count}
+        for prefix in ("SUB2API_", "SUB2API_SIFFCITY_")[:sites]:
+            env[prefix+"ADMIN_KEY"] = "test-only-secret"
+            env[prefix+"BASE_URL"] = "https://" + ("fixture" if repeated else prefix.lower().replace("_", "")) + ".invalid"
+        with patch.dict(os.environ, env, clear=True), patch("sys.argv", ["python", "settings.json"]), patch("os.makedirs"), patch("os.replace") as replace, patch("builtins.open", mock_open()) as output:
+            exec(self.code, {})
+            replace.assert_called_once()
+            text = "".join(x.args[0] for x in output().write.call_args_list)
+            self.assertNotIn("test-only-secret", text)
+            return json.loads(text)
+
+    def test_off_by_default(self):
+        self.assertIn('CPA2SUB2API_AUTO_SYNC:-0', self.script)
+        self.assertIn('if [ "$AUTO_SYNC" = 1 ]; then', self.script)
+        # AUTO_SYNC=1 must build/activate/sync in one command; a second build or
+        # a post-sync activation races the shared generation files.
+        self.assertEqual(self.script.count("build_sub2api_release.py --direct --sync"), 1)
+        self.assertIn('if ! probe_runtime_pin; then', self.script)
+        self.assertNotIn("<<'PY' || true", self.script.split('write_settings() {',1)[1].split('\nPY\n',1)[0])
+        self.assertEqual(len(self.execute('0', '2', 1)['sub2api_targets']), 1)
+
+    def test_dual(self):
+        self.assertEqual(len(self.execute('1', '2', 2)['sub2api_targets']), 2)
+        self.assertEqual(len(self.execute('1', '1', 1)['sub2api_targets']), 1)
+
+    def test_partial_or_bad(self):
+        for arg in [('1','2',0),('1','2',1),('1','2',2,True),('invalid','1',1)]:
+            with self.subTest(arg=arg), self.assertRaises(SystemExit):
+                self.execute(*arg)
+
+    def test_no_legacy_fallback(self):
+        args = SimpleNamespace(all_targets=True,target_url=None,admin_key_file=None)
+        for env,targets in [({'CPA2SUB2API_AUTO_SYNC':'1'}, []), ({'CPA2SUB2API_EXPECTED_TARGETS':'2'}, [{}])]:
+            with patch.dict(os.environ,env,clear=True), patch.object(release, '_resolve_target') as legacy, self.assertRaises(release.SyncError):
+                release.resolve_target_specs(args, {'sub2api_targets':targets})
+            legacy.assert_not_called()
+
+    def test_build_activates_before_target_sync_only(self):
+        source = (Path(__file__).resolve().parents[1] / "build_sub2api_release.py").read_text(encoding="utf8")
+        self.assertEqual(source.count("activate_bundle(runtime_bundle)"), 1)
+        self.assertLess(source.index("activate_bundle(runtime_bundle)"),
+                        source.index("sync_targets(targets, plan, args"))

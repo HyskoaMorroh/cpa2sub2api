@@ -83,6 +83,15 @@ class RuntimePinningTests(unittest.TestCase):
             with self.assertRaises(release.ContractError):
                 release._pinned_source_ref('cpa')
 
+    def test_source_watch_is_opt_out_for_config_sync_owner(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(runtime.OfficialRuntime._source_watch_enabled())
+        for value in ('0', 'false', 'no', 'off'):
+            with patch.dict(os.environ, {'CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH': value}):
+                self.assertFalse(runtime.OfficialRuntime._source_watch_enabled())
+        with patch.dict(os.environ, {'CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH': '1'}):
+            self.assertTrue(runtime.OfficialRuntime._source_watch_enabled())
+
     def test_commit_mismatch_is_reported_before_waiting_for_active_streams(self):
         runtime_state = runtime.OfficialRuntime('.', consumer_binary='/bin/false')
         runtime_state.active = 1

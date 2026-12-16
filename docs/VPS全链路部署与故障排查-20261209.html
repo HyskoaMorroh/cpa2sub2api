@@ -2235,6 +2235,20 @@ message:
 </section>
 
 
+
+<section class="card" id="log677-analysis-20261217">
+<h2>33. 677 日志复盘：并发写入、config.yaml 目录与换号上限</h2>
+<p>2026-12-16/17 的 677.txt 覆盖 config-sync、runtime 与 image-updater 预检。主要问题不是上游契约不兼容，而是同一 release state 被多个进程写入，以及部署侧 config.yaml 路径失效。</p>
+<h3>33.1 反复 503 / staged_generation_changed</h3>
+<p>runtime 的源监听、config-sync 的两次构建、以及 image-updater 预检共享同一个 <code>/app/state/official-cpa-runtime</code>；预检也会写 STAGED。它们在构建与激活之间互相覆盖，导致 <code>official_runtime_staged_generation_changed</code>、runtime health not ready 和 HTTP 503。修复：config-sync 改为单次 <code>--direct --sync --all-targets</code>，删除目标同步后的再次激活；runtime 在 config-sync 部署中设 <code>CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH=0</code>；updater 预检使用隔离的 /tmp state 目录。</p>
+<h3>33.2 config.yaml 是目录</h3>
+<pre><code>config.yaml 读不了（这是一个目录，不是文件）：/app/config.yaml</code></pre>
+<p>宿主机 bind source 缺失时 Docker 会创建同名目录；运行中的旧容器可能仍挂载旧文件，而预检新容器看到目录。日志同时出现 <code>cpa2sub2api-config-sync-1</code> 与 <code>deploy-cpa2sub2api-config-sync-run-*</code>，表明可能有两个 Compose project。新 compose 使用 <code>create_host_path:false</code>，updater 预检前检查文件类型；VPS 上仍需移走目录、上传真实 config.yaml，并只保留一个 stack。</p>
+<h3>33.3 priority 与换号上限</h3>
+<p><code>priority 不一致</code> 是配置更新中间快照违反同类型同主机同档位约束，cpa-injector 会按设计拒绝；当前 canonical config 通过检查。旧换号提示把官方 runtime 的全部路由当成一个站、并计入 disabled；改为按分组的启用账号统计后为 generic 96（需 98）、Gemini 29（需 31）。.env 现设 <code>SUB2API_MAX_ACCOUNT_SWITCHES=120</code>、<code>SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI=40</code> 并传入 config-sync/release。</p>
+<h3>33.4 最新上游核对</h3>
+<p>当前配置对 CLIProxyAPI b2b8f86、CPAMP latest release ef83c08（dev e799b41）、Sub2API 3e37083 的契约核对和生成均通过，支持 261 个源账号。完整记录见 <a href="677日志分析与修复-20261217.md">677 日志分析与修复</a>。</p>
+</section>
 </main></div></div>
 <script>
 document.querySelectorAll('pre').forEach(function(pre){var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='复制';b.onclick=function(){var t=pre.innerText.replace(/^复制\s*/,'');navigator.clipboard.writeText(t).then(function(){b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1200)}).catch(function(){b.textContent='复制失败'})};pre.appendChild(b)})
