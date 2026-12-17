@@ -584,6 +584,18 @@ runtime/config-sync 均 healthy
 
 自动更新链路：Watchtower 更新 updater 镜像，updater 预检并成对更新 runtime/config-sync，config-sync 自动监听 config.yaml 并同步两个目标。另提交 `94e5189`：验收窗口最低 1800 秒，同步期间每 30 秒刷新 `updated`，避免长同步误报 unhealthy。完整时间线和实际命令见 [docs/677日志分析与修复-20261217.md](docs/677日志分析与修复-20261217.md)。
 
+## 0.18 配置生成器：独立只新增上游模式（2026-12-17）
+
+配置生成器（cpa-injector）新增独立模式 `--add-new-upstreams`：只把 `accounts.txt` 有、原 `config.yaml` 没有的上游补进一份独立配置，既有条目原文保留，原 `config.yaml` 与常规生成文件不覆盖。该功能只生成配置文件，**不改变 cpa2sub2api 的全量镜像同步行为**，也不是 Sub2API 的增量同步。
+
+```powershell
+python cpa_account_injector.py --add-new-upstreams --target official `
+  --config config.yaml --accounts accounts.txt --sites custom_models.yaml `
+  --offline --allow-cached-contracts --no-vendor-sources
+```
+
+默认输出 `out/config.official.add-only.yaml`，没有新上游时不写文件；GUI 新增“只新增上游（独立文件）”按钮。细节见 cpa-injector 的 `docs/独立只新增上游配置生成-20261217.md`。
+
 ## 1. 五类证据
 
 | 标记 | 含义 | 来源 |

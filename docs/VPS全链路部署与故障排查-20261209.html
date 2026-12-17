@@ -2277,6 +2277,21 @@ updater: promoted latest successfully</code></pre>
 <p>之后自动更新链路为：Watchtower 自动更新 updater 镜像 → updater 拉取 runtime/config-sync 并预检、成对切换、失败回滚 → config-sync 自动监听 config.yaml 并同步 TARGET-A/TARGET-B。日常只改 config.yaml，不需要手动 pull/recreate 这两个镜像。</p>
 <p>提交 <code>94e5189</code> 进一步把 updater 验收窗口最低钳到 1800 秒，并让 config-sync 同步期间每 30 秒刷新 <code>status.updated</code>，避免长同步时 Docker healthcheck 在 120 秒后误报 unhealthy。完整命令和记录见 <a href="677日志分析与修复-20261217.md">677 日志分析与修复</a>。</p>
 </section>
+
+<section class="card" id="add-only-upstreams-20261217">
+<h2>35. 独立只新增上游配置生成（2026-12-17）</h2>
+<figure><img src="images/add-new-upstreams-isolated.png" alt="原 config.yaml、accounts.txt 与新独立输出 out/config.official.add-only.yaml 的关系示意图" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 35-1：只新增原配置没有的上游；旧条目、原 config.yaml 与常规生成文件不变。</figcaption></figure>
+<h3>35.1 独立模式，不改既有生成流程</h3>
+<p>配置生成器新增 <code>--add-new-upstreams</code>。它只从 <code>accounts.txt</code> 中找出原 <code>config.yaml</code> 没有的上游，把新条目补到一份独立完整配置；原 <code>config.yaml</code> 字节不变，<code>out/config.official.yaml</code> 等常规生成文件不覆盖，既有条目 URL、Key、请求头、模型、优先级、停用状态和注释均不改写。</p>
+<pre><code>python cpa_account_injector.py --add-new-upstreams --target official ^
+  --config config.yaml --accounts accounts.txt --sites custom_models.yaml ^
+  --offline --allow-cached-contracts --no-vendor-sources</code></pre>
+<p>默认输出 <code>out/config.official.add-only.yaml</code>。没有新上游时不写文件；不发送上游探活请求，不运行生成后实时模型核对，不改写全局运行时策略。第一次可加 <code>--dry-run</code> 查看计划。</p>
+<h3>35.2 GUI 与边界</h3>
+<p>图形界面新增独立按钮 <strong>“只新增上游（独立文件）”</strong>，与“生成配置文件”并存；它要求勾选官方服务器配置且不能选 V8。模式只支持已有 legacy 配置的 <code>--target official</code>，拒绝 <code>--in-place</code>、native、V8、probe/update/browser/刷新类选项以及常规输出文件路径冲突。</p>
+<p><strong>这不是 Sub2API 增量同步。</strong> 它只生成 CPA 配置文件，不改变 cpa2sub2api 的全量镜像规则；若把新文件交给原 config-sync，Sub2API 端仍按原逻辑镜像。原有 <code>--no-update-existing</code> 仍走正常流水线，行为不变。</p>
+<p>定向测试 9 项通过；完整规则、命令和验证范围见<a href="独立只新增上游配置生成-20261217.md">独立只新增上游配置生成</a>。本地源码、GUI 源与 dist 中两个 EXE 已重建；已验证 console EXE 的 --help 包含 --add-new-upstreams。cpa-injector 为本地工程，未推送发布仓库。</p>
+</section>
 </main></div></div>
 <script>
 document.querySelectorAll('pre').forEach(function(pre){var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='复制';b.onclick=function(){var t=pre.innerText.replace(/^复制\s*/,'');navigator.clipboard.writeText(t).then(function(){b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1200)}).catch(function(){b.textContent='复制失败'})};pre.appendChild(b)})
