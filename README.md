@@ -593,7 +593,7 @@ python cpa_account_injector.py --add-new-upstreams --target official `
   --config config.yaml --accounts accounts.txt --sites custom_models.yaml
 ```
 
-默认独立输出 `out/config.official.add-only.yaml`。该模式会**只对新增上游逐类型在线检测**，只把检测通过、可用的类型写入；原有上游不探活、不更新。`openai-compatibility` 只允许使用 Claude/Codex/Grok/DeepSeek/Gemini/Kimi 六系列，其他型号不写入。必须在线，不能用 `--offline`/`--dry-run`；拒绝 `--in-place`、native、V8、站点抓取/刷新和常规输出路径冲突。无新增上游或检测失败时不写文件；GUI 对应“只新增上游（独立文件）”按钮。完整规则见[独立只新增上游配置生成](docs/独立只新增上游配置生成-20261217.md)。
+默认独立输出 `out/config.official.add-only.yaml`（V8 时 `out/config.official.add-only.v8.yaml`）。该模式会**只对新增上游逐类型在线检测**，只把检测通过、可用的类型写入；原有上游不探活、不更新。`openai-compatibility` 只允许使用 Claude/Codex/Grok/DeepSeek/Gemini/Kimi 六系列，其他型号不写入。**legacy 与 V8 都支持**，沿用原项目的 `--output-format auto|legacy|v8` 规则（V8 输入 auto 输出 V8）。必须在线，不能用 `--offline`/`--dry-run`；拒绝 `--in-place`、native、站点抓取/刷新和常规输出路径冲突。无新增上游或检测失败时不写文件；GUI 对应“只新增上游（独立文件）”按钮。完整规则见[独立只新增上游配置生成](docs/独立只新增上游配置生成-20261217.md)。
 
 ## 1. 五类证据
 

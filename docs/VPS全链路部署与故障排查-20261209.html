@@ -2280,12 +2280,17 @@ updater: promoted latest successfully</code></pre>
 
 <section class="card" id="add-only-upstreams-20261217">
 <h2>35. 独立只新增上游配置生成（2026-12-17）</h2>
-<figure><img src="images/add-new-upstreams-isolated.png" alt="原 config.yaml、accounts.txt、只检测新增上游类型与独立输出 out/config.official.add-only.yaml 的关系示意图" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 35-1：只新增原配置没有的上游；旧条目、原 config.yaml 与常规生成文件不变。</figcaption></figure>
+<figure><img src="images/add-new-upstreams-isolated.png" alt="原 config.yaml、accounts.txt、只检测新增上游类型与独立输出 out/config.official.add-only.yaml 的关系示意图" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 35-1：只新增原配置没有的上游；旧条目和原 config.yaml 不变；legacy 与 V8 都支持。</figcaption></figure>
 <h3>35.1 独立模式，不改既有生成流程</h3>
-<p>配置生成器新增 <code>--add-new-upstreams</code>。它只从 <code>accounts.txt</code> 中找出原 <code>config.yaml</code> 没有的上游，对新增上游逐种类型执行在线目录检测，只把检测通过、确认可用的类型补到一份独立完整配置；原 <code>config.yaml</code> 字节不变，<code>out/config.official.yaml</code> 等常规生成文件不覆盖，既有条目 URL、Key、请求头、模型、优先级、停用状态和注释均不改写。</p>
+<p>配置生成器新增 <code>--add-new-upstreams</code>。它只从 <code>accounts.txt</code> 中找出原 <code>config.yaml</code> 没有的上游，对新增上游逐种类型执行在线目录检测，只把检测通过、确认可用的类型补到一份独立完整配置；原 <code>config.yaml</code> 字节不变，<code>out/config.official.yaml</code>、<code>out/config.official.v8.yaml</code> 等常规生成文件不覆盖，既有条目 URL、Key、请求头、模型、优先级、停用状态和注释不进入更新。</p>
 <pre><code>python cpa_account_injector.py --add-new-upstreams --target official ^
-  --config config.yaml --accounts accounts.txt --sites custom_models.yaml</code></pre>
-<p>默认输出 <code>out/config.official.add-only.yaml</code>。没有新增上游或没有检测通过的新增类型时不写文件；不探测既有上游，不执行生成后全量实时模型审计。该模式必须联网检测，不能用 <code>--offline</code> / <code>--dry-run</code>。</p>
+  --config config.yaml --accounts accounts.txt --sites custom_models.yaml
+
+rem legacy 输入 → V8 输出（同样支持 --out 指定独立路径）
+python cpa_account_injector.py --add-new-upstreams --target official ^
+  --config config.yaml --accounts accounts.txt --sites custom_models.yaml ^
+  --output-format v8</code></pre>
+<p><strong>布局支持与原项目一致：legacy 和 V8 都支持</strong>，沿用 <code>--output-format auto|legacy|v8</code>：默认 auto 时 legacy 输入输出 legacy、V8 输入输出 V8。默认独立名是 <code>out/config.official.add-only.yaml</code>（legacy）或 <code>out/config.official.add-only.v8.yaml</code>（V8）。V8 输出使用原项目的官方 V8 转换器；源 config 不变。没有新增上游或没有检测通过的新增类型时不写文件；不探测既有上游，不执行生成后全量实时模型审计。该模式必须联网检测，不能用 <code>--offline</code> / <code>--dry-run</code>。</p>
 <h3>35.2 按原项目类型规则检测，只写可用类型</h3>
 <ul>
 <li>上游新旧按 <code>(配置段, API Key, 归一化 base-url)</code> 判断；既有上游不进入探活路由，不重新检测。</li>
@@ -2295,8 +2300,8 @@ updater: promoted latest successfully</code></pre>
 <li><code>--probe-all</code> 可以沿用，但范围仍严格限制为新增上游，不会变成全量检测；<code>--probe</code>、<code>--probe-site</code>、<code>--update-site</code>、浏览器抓取/刷新、<code>--offline</code>、<code>--dry-run</code> 与新模式冲突。</li>
 </ul>
 <h3>35.3 GUI、边界与验证</h3>
-<p>图形界面新增独立按钮 <strong>“只新增上游（独立文件）”</strong>，与“生成配置文件”并存；它要求勾选官方服务器配置、取消 V8、取消“不联网”和“只预览”后使用。仅支持已有 legacy 配置的 <code>--target official</code>，拒绝 <code>--in-place</code>、native、常规输出文件路径冲突等。原地生成和普通 <code>--no-update-existing</code> 流程保持原行为。</p>
-<p><strong>这不是 Sub2API 增量同步。</strong> 它只生成 CPA 配置文件，不改变 cpa2sub2api 的全量镜像规则。定向测试 13 项通过，覆盖旧条目字节保留、只探新增、探活失败不写、多类型只写成功类型、OpenAI 六系列与 Mistral 排除等。完整规则、命令见<a href="独立只新增上游配置生成-20261217.md">独立只新增上游配置生成</a>。本地源码、GUI 与 dist EXE 已用 PyInstaller 重建；console EXE 的 --help 已确认包含 --add-new-upstreams。</p>
+<p>图形界面新增独立按钮 <strong>“只新增上游（独立文件）”</strong>，与“生成配置文件”并存；它要求勾选官方服务器配置、确认“不联网”和“只预览”未勾选后使用。V8 布局可按需选择或取消，和原项目一样受支持。支持已有 legacy 或 V8 配置的 <code>--target official</code>；拒绝 <code>--in-place</code>、native、常规输出文件路径冲突等。原地生成和普通 <code>--no-update-existing</code> 流程保持原行为。</p>
+<p><strong>这不是 Sub2API 增量同步。</strong> 它只生成 CPA 配置文件，不改变 cpa2sub2api 的全量镜像规则。定向测试 15 项通过，覆盖旧条目字节保留、只探新增、探活失败不写、多类型只写成功类型、OpenAI 六系列与 Mistral 排除、legacy→V8、V8 输入 auto→V8 等。完整规则、命令见<a href="独立只新增上游配置生成-20261217.md">独立只新增上游配置生成</a>。本地源码、GUI 与 dist EXE 已用 PyInstaller 重建；console EXE 的 --help 已确认包含 --add-new-upstreams。</p>
 </section>
 </main></div></div>
 <script>
