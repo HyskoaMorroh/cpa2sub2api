@@ -345,7 +345,7 @@ docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
 
 ## 2026-12-17 677 日志修复部署要求
 
-- 只保留一个 Compose project；日志里的 `cpa2sub2api-config-sync-1` 与 `deploy-cpa2sub2api-config-sync-run-*` 不能同时存在。
+- 2026-12-17 现场核对只有 `deploy` project；日志里的 `cpa2sub2api-config-sync-1` 是旧容器历史日志。
 - `/opt/deploy/config.yaml` 必须是普通文件；若它是目录，先移走目录再上传真实文件。Compose 的 config.yaml 绑定已加 `create_host_path:false`，updater 预检也会先检查文件类型。
 - config-sync 传入 `CPA2SUB2API_AUTO_SYNC=1` 与 `CPA2SUB2API_EXPECTED_TARGETS=2`；runtime 传入 `CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH=0`，由 config-sync 单独构建和激活。
 - `.env` 使用 `SUB2API_MAX_ACCOUNT_SWITCHES=120`、`SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI=40`，并传给 config-sync/release；改后重建 Sub2API。
