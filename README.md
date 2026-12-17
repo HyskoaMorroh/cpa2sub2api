@@ -565,6 +565,25 @@ Codex 请输入 /compact 压缩上下文后继续，或输入 /new 新开会话�
 - 长同步时序修正：双目标 193+193 账号同步实测约 8 分 23 秒；updater 的验收窗口默认改为 1800 秒且下限钳到 1800，config-sync 在同步期间每 30 秒刷新 `updated` 心跳，避免 healthcheck 120 秒后误报 unhealthy。
 - 最新上游核对通过：CLIProxyAPI `b2b8f86`、CPAMP release `ef83c08`（dev `e799b41`）、Sub2API `3e37083`；cpa-injector 侧未发现需要改的业务逻辑。
 
+## 0.17 自动更新恢复与最终验收（2026-12-17）
+
+![自动更新恢复与最终验收](docs/images/auto-update-success-20261217.png)
+
+最终根因是 updater 在容器内以 `/deploy/docker-compose.yml` 调用 Compose，相对 `./config.yaml` 被解析成宿主机 `/deploy/config.yaml` 并被 Docker 创建成目录；生产文件实际在 `/opt/deploy/config.yaml`。修复为 `.env` 的 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 和 compose 的绝对 bind source。
+
+VPS 实际升级成功：
+
+```text
+05:43:06Z preflight passed, promoting candidate images
+05:51:24Z config-sync release ready b1b965...
+05:51:29Z updater promoted latest successfully
+TARGET-A/B 各更新 193、读回一致
+config-sync ready, auto_sync=true, targets_synced=true
+runtime/config-sync 均 healthy
+```
+
+自动更新链路：Watchtower 更新 updater 镜像，updater 预检并成对更新 runtime/config-sync，config-sync 自动监听 config.yaml 并同步两个目标。另提交 `94e5189`：验收窗口最低 1800 秒，同步期间每 30 秒刷新 `updated`，避免长同步误报 unhealthy。完整时间线和实际命令见 [docs/677日志分析与修复-20261217.md](docs/677日志分析与修复-20261217.md)。
+
 ## 1. 五类证据
 
 | 标记 | 含义 | 来源 |

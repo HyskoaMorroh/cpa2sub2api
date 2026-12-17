@@ -2249,6 +2249,34 @@ message:
 <h3>33.4 最新上游核对</h3>
 <p>当前配置对 CLIProxyAPI b2b8f86、CPAMP latest release ef83c08（dev e799b41）、Sub2API 3e37083 的契约核对和生成均通过，支持 261 个源账号。完整记录见 <a href="677日志分析与修复-20261217.md">677 日志分析与修复</a>。</p>
 </section>
+
+<section class="card" id="auto-update-success-20261217">
+<h2>34. 自动更新恢复与最终验收（2026-12-17）</h2>
+<figure><img src="images/auto-update-success-20261217.png" alt="代码修复、Watchtower/updater 自动更新链路、2026-12-17 05:42–05:51 实际切换时间线与最终验收状态" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 34-1：路径根因、自动更新链路、实际切换时间线和最终状态。</figcaption></figure>
+<h3>34.1 最终根因与修复</h3>
+<p>updater 容器把宿主机 <code>/opt/deploy</code> 挂在容器 <code>/deploy</code>，并在容器内执行 <code>docker compose -f /deploy/docker-compose.yml run</code>。compose 里的相对 <code>./config.yaml</code> 最终被 Docker daemon 解析成宿主机 <code>/deploy/config.yaml</code>，该路径不存在时被创建成目录。生产文件实际在 <code>/opt/deploy/config.yaml</code>，所以运行中的 config-sync 一直正常，预检容器却看到目录。</p>
+<p>修复：compose 的 config.yaml bind source 使用 <code>${CONFIG_YAML_PATH:-./config.yaml}</code>；<code>.env</code> 设置 <code>CONFIG_YAML_PATH=/opt/deploy/config.yaml</code>，updater 服务也传入同一值。一次性执行 <code>docker compose --profile official-cpa up -d --force-recreate --no-deps watchtower cpa2sub2api-image-updater</code> 后，预检通过。</p>
+<h3>34.2 实际切换时间线</h3>
+<pre><code>05:42:53Z updater checking remote latest；拉取 runtime / config-sync
+05:42:55Z candidate images pulled；运行 config-sync release preflight
+05:43:06Z preflight passed；promoting candidate images
+05:43:17Z config-sync started
+05:43:33Z runtime binary pin 到 b2b8f86
+05:43:36Z stable config b1b965...
+05:44:04Z TARGET-A 开始更新 193 个账号
+05:47:34Z TARGET-A complete；TARGET-B 开始 193 个账号
+05:51:24Z config-sync release ready
+05:51:29Z updater promoted latest successfully</code></pre>
+<h3>34.3 验收结果与自动更新链路</h3>
+<pre><code>config-sync: ready, auto_sync=true, targets_synced=true
+runtime: healthy
+config-sync: healthy
+TARGET-A: 更新 193、读回一致
+TARGET-B: 更新 193、读回一致
+updater: promoted latest successfully</code></pre>
+<p>之后自动更新链路为：Watchtower 自动更新 updater 镜像 → updater 拉取 runtime/config-sync 并预检、成对切换、失败回滚 → config-sync 自动监听 config.yaml 并同步 TARGET-A/TARGET-B。日常只改 config.yaml，不需要手动 pull/recreate 这两个镜像。</p>
+<p>提交 <code>94e5189</code> 进一步把 updater 验收窗口最低钳到 1800 秒，并让 config-sync 同步期间每 30 秒刷新 <code>status.updated</code>，避免长同步时 Docker healthcheck 在 120 秒后误报 unhealthy。完整命令和记录见 <a href="677日志分析与修复-20261217.md">677 日志分析与修复</a>。</p>
+</section>
 </main></div></div>
 <script>
 document.querySelectorAll('pre').forEach(function(pre){var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='复制';b.onclick=function(){var t=pre.innerText.replace(/^复制\s*/,'');navigator.clipboard.writeText(t).then(function(){b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1200)}).catch(function(){b.textContent='复制失败'})};pre.appendChild(b)})

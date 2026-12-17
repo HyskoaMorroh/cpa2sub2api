@@ -389,3 +389,7 @@ Sub2API 的临时目录预览只接收平台、账号类型、URL、密钥和可
 ## 2026-12-17 目录范围与重开核对
 
 带凭据的选型按协议及完整路径核对。终检与本批目录检查共用冷却。声明未排除全部型号但最终仍停用的条目见 inactive_after_declaration，实际重开数查 reopened_final。安装版离线预演通过。G 批仍为旧程序生成的候选，暂缓同步。版本、验证限制和差异见[G 批复核第 7 节](docs/G批双站回读与目录复核-20261217.md)。本地改动，尚未远程更新。
+
+## 2026-12-17 自动更新最终验收
+
+updater 在容器内以 `/deploy/docker-compose.yml` 调用 Compose，相对 `./config.yaml` 被解析成宿主机 `/deploy/config.yaml`。修复为 `.env` 的 `CONFIG_YAML_PATH=/opt/deploy/config.yaml`，compose 的 config bind 使用该绝对路径；一次性重建 watchtower + updater 后，预检通过。2026-12-17 实际结果：preflight passed → runtime/config-sync recreated → TARGET-A/B 各更新 193 个账号 → config-sync ready、targets_synced=true；runtime/config-sync healthy；updater 05:51:29Z 记录 `promoted latest successfully`。自动更新链路：Watchtower 更新 updater 镜像，updater 预检并成对更新 runtime/config-sync，config-sync 自动同步双站；日常只需上传 config.yaml。提交 `94e5189` 增加 1800 秒验收窗口下限和 30 秒状态心跳。完整时间线、命令见[677 日志分析与修复](docs/677日志分析与修复-20261217.md)，图示见 [HTML 第 34 章](docs/VPS全链路部署与故障排查-20261209.html#auto-update-success-20261217)。
