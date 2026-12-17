@@ -584,17 +584,16 @@ runtime/config-sync 均 healthy
 
 自动更新链路：Watchtower 更新 updater 镜像，updater 预检并成对更新 runtime/config-sync，config-sync 自动监听 config.yaml 并同步两个目标。另提交 `94e5189`：验收窗口最低 1800 秒，同步期间每 30 秒刷新 `updated`，避免长同步误报 unhealthy。完整时间线和实际命令见 [docs/677日志分析与修复-20261217.md](docs/677日志分析与修复-20261217.md)。
 
-## 0.18 配置生成器：独立只新增上游模式（2026-12-17）
+## 0.18 独立只新增上游配置（2026-12-17）
 
-配置生成器（cpa-injector）新增独立模式 `--add-new-upstreams`：只把 `accounts.txt` 有、原 `config.yaml` 没有的上游补进一份独立配置，既有条目原文保留，原 `config.yaml` 与常规生成文件不覆盖。该功能只生成配置文件，**不改变 cpa2sub2api 的全量镜像同步行为**，也不是 Sub2API 的增量同步。
+配置生成器新增独立模式 `--add-new-upstreams`：只把 `accounts.txt` 有、原 `config.yaml` 没有的上游补进新文件，旧条目原文保留；原 `config.yaml`、常规 `out/config.official.yaml` 等生成文件都不改写。**它不是 Sub2API 增量同步**，产物仍交给原 config-sync 流程。
 
 ```powershell
 python cpa_account_injector.py --add-new-upstreams --target official `
-  --config config.yaml --accounts accounts.txt --sites custom_models.yaml `
-  --offline --allow-cached-contracts --no-vendor-sources
+  --config config.yaml --accounts accounts.txt --sites custom_models.yaml
 ```
 
-默认输出 `out/config.official.add-only.yaml`，没有新上游时不写文件；GUI 新增“只新增上游（独立文件）”按钮。细节见 cpa-injector 的 `docs/独立只新增上游配置生成-20261217.md`。
+默认独立输出 `out/config.official.add-only.yaml`。该模式会**只对新增上游逐类型在线检测**，只把检测通过、可用的类型写入；原有上游不探活、不更新。`openai-compatibility` 只允许使用 Claude/Codex/Grok/DeepSeek/Gemini/Kimi 六系列，其他型号不写入。必须在线，不能用 `--offline`/`--dry-run`；拒绝 `--in-place`、native、V8、站点抓取/刷新和常规输出路径冲突。无新增上游或检测失败时不写文件；GUI 对应“只新增上游（独立文件）”按钮。完整规则见[独立只新增上游配置生成](docs/独立只新增上游配置生成-20261217.md)。
 
 ## 1. 五类证据
 
@@ -760,7 +759,7 @@ image / vision / embedding / audio / video / transcribe / content-safety
 | Codex | astra/sol/terra/luna/vega/新后缀 | 每系列最新两代 | generic 同主代；-agt/-any 双名 |
 | Claude | opus/sonnet/haiku/mythos/fable | 每家族最新两代 | 旧代下限；haiku 不是低档 |
 | Gemini | argon/carbon/hydrogen/neon/pro | 每系列最新两代 | flash 只保留最高等级 |
-| OpenAI 兼容 | OpenAI/Claude/Gemini 家族 | 按家族分别两代 | 一站一条，多 Key 在 api-key-entries |
+| OpenAI 兼容 | Claude/Codex/Grok/DeepSeek/Gemini/Kimi 六系列 | 按家族分别两代 | 一站一条，多 Key 在 api-key-entries；六系列以外不写 |
 
 证据对应：
 
