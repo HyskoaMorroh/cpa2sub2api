@@ -551,7 +551,7 @@ Codex 请输入 /compact 压缩上下文后继续，或输入 /new 新开会话�
 
 - `677.txt` 中多数失败是同一状态目录被多个进程同时写入：runtime 的 `_watch_source`、config-sync 的两次构建，以及 image-updater 的预检——预检也会写生产 `STAGED/CURRENT`。日志因此反复出现 `official_runtime_staged_generation_changed`、`official_cpa_runtime 健康检查返回 HTTP 503`、`runtime health not ready`。修复：config-sync 成为唯一构建/激活者，runtime 在配置了 config-sync 的栈里关闭源监听（`CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH=0`）；config-sync 只构建一次，删除同步后的二次激活；updater 预检使用隔离的 `/tmp` 状态目录。
 - `priority 不一致`（`codex-api-key / api.xingchiapi.com`、`codex-api-key / jarvisai.to`）是配置快照本身在更新过程中出现同类型同主机多档位；cpa-injector 已显式拒绝输入不一致，当前 canonical 配置无此问题，不是需要放宽的运行时错误。
-- 日志末尾的 `config.yaml 读不了（这是一个目录）` 是宿主机绑定源缺失时 Docker 自动创建同名目录；与代码目录无关。新 compose 对 config.yaml 使用 `create_host_path:false`，updater 在预检前先检查文件类型；仍需在 VPS 删除旧目录并上传真实文件。
+- 日志末尾的 `config.yaml 读不了（这是一个目录）` 是历史状态：宿主机绑定源缺失时 Docker 会创建同名目录。2026-12-17 13:10 核对 `/opt/deploy/config.yaml` 已是普通文件（532341 字节，SHA `b1b965...`），容器内同 SHA，config-sync 状态 `ready`；新 compose 另加 `create_host_path:false` 和 updater 文件类型检查防复发。
 - 2026-12-17 现场核对：VPS 只有 project `deploy` 下的 config-sync/runtime/image-updater 三个服务，挂载源是 `/opt/deploy/config.yaml`；日志中的 `cpa2sub2api-config-sync-1` 是旧容器历史日志，不存在并行 stack。
 - 切换上限提示原来按 `站×类型` 统计全部账号（且把 disabled 算进去）；改为按分组的**启用**账号统计后当前为 generic 96（需要 98）、Gemini 29（需要 31）。`.env` 已设 `SUB2API_MAX_ACCOUNT_SWITCHES=120`、`SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI=40` 并传入 config-sync/release。
 - 最新上游核对通过：CLIProxyAPI `b2b8f86`、CPAMP release `ef83c08`（dev `e799b41`）、Sub2API `3e37083`；cpa-injector 侧未发现需要改的业务逻辑。
