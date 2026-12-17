@@ -84,7 +84,7 @@ model_evidence.json
 {
   "evidence": [
     {
-      "host": "UPSTREAM-11",
+      "host": "runanytime.hxi.me",
       "section": "codex-api-key",
       "models": ["gpt-6.2-sol"],
       "source": "manual"
@@ -110,6 +110,10 @@ M 文件补充后：
 → 不删除上游
 → 不删除 Key
 ```
+
+上面的 24 小时用于目录探测。Sub2API 处理实际请求时，启用的官方路由导出默认 3 分钟的模型级 404 冷却。匹配 model_not_found 等规则时，仅暂停该账号上的该模型。停用路由不导出冷却规则。
+
+官方运行时激活前逐字节核对暂存 source.yaml 与发布包。出现 official_runtime_staged_source_changed 时，重新导出同一份已审核发布包，再激活。
 
 ## 7. 低档与 flash
 
@@ -181,17 +185,17 @@ login_method: linuxdo
 
 ```text
 OPERATOR_LISTING_DIR=人工截图目录
-OPERATOR_LISTING_SITES=UPSTREAM-11,UPSTREAM-12
+OPERATOR_LISTING_SITES=runanytime.hxi.me,api.facai.cloudns.org
 ```
 
 截图目录：
 
 ```text
 operator-listings/
-  UPSTREAM-11/
+  runanytime.hxi.me/
     codex-api-key/
       screenshot.png
-  UPSTREAM-12/
+  api.facai.cloudns.org/
     claude-api-key/
       screenshot.png
 ```
@@ -222,26 +226,26 @@ A/A′/B 出现
 
 | 站点/段 | 账号 | 证据/状态 | 处理 |
 |---|---:|---|---|
-| UPSTREAM-02/codex | 19 | B=1 `gpt-6.1-sol` | 全段共用 |
-| UPSTREAM-06/codex | 7 | B=2 | 用 B；低优先级 |
-| UPSTREAM-06/claude | 7 | 当前无效 | H/M 或 placeholder |
-| UPSTREAM-07/codex | 5 | B=1，503 | H/B，低优先级 |
-| UPSTREAM-07/claude | 5 | B 失败 | H/M 或 placeholder |
-| UPSTREAM-01/codex | 5 | 停站，H=4 | 历史过滤 + 停用 |
-| UPSTREAM-05/codex | 1 | 带头 200 | 用 B |
-| UPSTREAM-05/claude | 1 | 用 B | 正常 |
-| UPSTREAM-05/gemini | 1 | 用 B | 正常 |
-| UPSTREAM-03/codex | 5 | B=2 | 用 B |
-| UPSTREAM-03/claude | 5 | B=9/10 | 用 B |
-| UPSTREAM-03/gemini | 5 | 目录有，/v1beta 503 | 保留目录、低优先级，等账号 |
-| UPSTREAM-08/codex | 3 | B=4，429 | H/B，低优先级 |
-| UPSTREAM-08/claude | 6 | B=6，403/429 | H/B，低优先级 |
-| UPSTREAM-04/codex | 1 | B=1 | 用 B |
-| UPSTREAM-04/claude | 1 | 429 | H/M 或 placeholder |
-| UPSTREAM-09/codex | 5 | B=2 | 用 B |
-| UPSTREAM-10/codex | 3 | B=2 | 用 B |
-| UPSTREAM-11 | — | A′ LinuxDo | 运营清单 + B |
-| UPSTREAM-12 | — | A′ LinuxDo | 运营截图 + B |
+| freegg.app/codex | 19 | B=1 `gpt-6.1-sol` | 全段共用 |
+| ai.chatflowsai.com/codex | 7 | B=2 | 用 B；低优先级 |
+| ai.chatflowsai.com/claude | 7 | 当前无效 | H/M 或 placeholder |
+| api.xingchiapi.com/codex | 5 | B=1，503 | H/B，低优先级 |
+| api.xingchiapi.com/claude | 5 | B 失败 | H/M 或 placeholder |
+| api666.zzzcoding.org/codex | 5 | 停站，H=4 | 历史过滤 + 停用 |
+| apikey.casa/codex | 1 | 带头 200 | 用 B |
+| apikey.casa/claude | 1 | 用 B | 正常 |
+| apikey.casa/gemini | 1 | 用 B | 正常 |
+| gogo.aiqingxiang.xyz/codex | 5 | B=2 | 用 B |
+| gogo.aiqingxiang.xyz/claude | 5 | B=9/10 | 用 B |
+| gogo.aiqingxiang.xyz/gemini | 5 | 目录有，/v1beta 503 | 保留目录、低优先级，等账号 |
+| k40.shengqainbang.cn/codex | 3 | B=4，429 | H/B，低优先级 |
+| k40.shengqainbang.cn/claude | 6 | B=6，403/429 | H/B，低优先级 |
+| keyruo.com/codex | 1 | B=1 | 用 B |
+| keyruo.com/claude | 1 | 429 | H/M 或 placeholder |
+| openminds.one/codex | 5 | B=2 | 用 B |
+| sub.omniai.cc/codex | 3 | B=2 | 用 B |
+| runanytime.hxi.me | — | A′ LinuxDo | 运营清单 + B |
+| api.facai.cloudns.org | — | A′ LinuxDo | 运营截图 + B |
 
 ## 12. 最终显示链路
 
@@ -276,21 +280,26 @@ custom_models 全量兜底
 
 人工截图 A′ 只作为最后兜底：在线检测 B 或网站清单 A/历史 H 存在时不读取截图；以后在线检测到新模型时截图自动失效，不会旧图污染新配置。
 
-## 配置更新命令（通用）
+## 部署检查
 
-```powershell
-cd <cpa-injector>
-python cpa_account_injector.py --config config.yaml --accounts accounts.txt --sites custom_models.yaml --target official --out out/config.official.yaml --probe-all --refresh-site-inventory --browser-inventory --no-live-model-audit -y
-scp out/config.official.yaml root@<VPS>:/opt/deploy/config.yaml
+- 仓内 Compose 样例的 `cpa2sub2api-release` 一次性生成并激活。手动管理员导入使用显式 `--sync --yes`。常驻 watcher 仅在配置 `CPA2SUB2API_AUTO_SYNC=1` 和管理凭据后自动同步。同步失败写入 `/app/state/config-sync-status.json`。
+- 见 [Compose、后端、反代和健康检查步骤](docs/VPS全链路部署与故障排查-20261209.html#audit-remediation-20261211)。
+
+## 配置同步命令
+
+完整命令见：
+
+```text
+配置同步命令.md
 ```
 
-只改 config.yaml 不需要 pull/recreate；更新镜像时才执行：
+只改 config.yaml：
 
 ```bash
-cd /opt/deploy
-docker compose pull official-cpa-runtime cpa2sub2api-config-sync
-docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime cpa2sub2api-config-sync
+scp <本地>/config.official.yaml root@<VPS>:/opt/deploy/config.yaml
 ```
+
+config-sync 自动同步；只有更新镜像时才执行 runtime + config-sync 成对 pull/recreate。
 
 ## runtime 版本自动对齐
 
@@ -329,10 +338,10 @@ docker compose --profile official-cpa up -d --force-recreate \
 验证：
 
 ```bash
-docker exec -it official-cpa-runtime \
+docker exec -it deploy-official-cpa-runtime-1 \
   /CLIProxyAPI/CLIProxyAPI -h | head -1
 
-docker exec -it official-cpa-runtime python -c '
+docker exec -it deploy-official-cpa-runtime-1 python -c '
 import json, urllib.request
 print(json.load(urllib.request.urlopen("http://127.0.0.1:8381/health", timeout=10)))
 '
@@ -343,10 +352,40 @@ docker compose --profile official-cpa exec -T cpa2sub2api-config-sync \
 
 只改 config.yaml 时不要执行 pull/recreate。
 
+
+
+## 核对 ARM1 共享路由的本机监听（2026-12-13）
+
+首次启动或 Runtime 状态卷为空时，release、config-sync 与 `official-cpa-runtime` 要传入同一 `CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL`，指向两站可访问的 HTTPS 根地址。Runtime 的健康检查使用容器内地址 `http://official-cpa-runtime:8381`，通过 `CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN` 设置。
+
+ARM1 的 Nginx 将 /r/ 转到 127.0.0.1:8381。部署目录 fsdownload 中的 Compose 在 official-cpa-runtime 服务上将 8381 仅发布到宿主机回环。管理员可先用 docker compose --profile official-cpa config --quiet 校验文件，再以 docker compose port official-cpa-runtime 8381 核对已部署容器。应返回 127.0.0.1:8381。
+
+Sub2API 的临时目录预览只接收平台、账号类型、URL、密钥和可选模型映射。需要自定义请求头的账号，须从获准的服务端按实际账号参数另验目录。两台站点各自的真实推理、模型输出与承接账号另行记录。
+
+
+## 2026-12-17 目录与凭据复核
+
+常驻同步默认关闭。启用需显式设置 CPA2SUB2API_AUTO_SYNC=1，双站数量校验使用 CPA2SUB2API_EXPECTED_TARGETS=2。一次性服务另行核对。详见[本地复核记录](docs/目录与凭据复核-20261217.md)。本地改动，尚未远程更新。
+
 ## 2026-12-17 677 日志修复部署要求
 
 - 2026-12-17 现场核对只有 `deploy` project；日志里的 `cpa2sub2api-config-sync-1` 是旧容器历史日志。
-- `/opt/deploy/config.yaml` 当前已核对为普通文件（532341 字节，SHA b1b965...），保持该状态；若以后变成目录，先移走目录再上传真实文件。Compose 的 config.yaml 绑定已加 `create_host_path:false`，updater 预检也会先检查文件类型。
+- `/opt/deploy/config.yaml` 是普通文件（532341 字节，SHA b1b965...）。updater 容器内以 `/deploy/docker-compose.yml` 调用 Compose，必须通过 `.env` 的 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 使用绝对路径；相对 `./config.yaml` 会被解析到宿主机 `/deploy/config.yaml`。Compose 的 config.yaml 绑定已加 `create_host_path:false`，updater 预检也会先检查文件类型。
 - config-sync 传入 `CPA2SUB2API_AUTO_SYNC=1` 与 `CPA2SUB2API_EXPECTED_TARGETS=2`；runtime 传入 `CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH=0`，由 config-sync 单独构建和激活。
 - `.env` 使用 `SUB2API_MAX_ACCOUNT_SWITCHES=120`、`SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI=40`，并传给 config-sync/release；改后重建 Sub2API。
 - 完整复盘：[docs/677日志分析与修复-20261217.md](docs/677日志分析与修复-20261217.md)。
+
+
+## 2026-12-17 F 批新源复核
+
+正式源前缀 b1b965abe9dc，候选前缀 56fb171d7865。277 条中 104 条通过终检，173 条未核。本地业务 Compose 已接入同步开关，运行前核对实际环境。详见[F 批新源与双站复核](docs/F批新源与双站复核-20261217.md)。本地改动，尚未远程更新。
+
+
+## 2026-12-17 G 批双站回读
+
+其他凭据无共同型号时，受限条件下保留原启用凭据的自身历史。G 批终检通过 116 条，161 条未核。两站只读各 261 条，1 条分组不同。候选仍拟停用 26 条，暂缓同步。独立目录检查只选启用线路。明确账号受限的响应进入待核。AnyRouter 无痕独立复核 19 项与历史网页截图转录相同，未回填原批。详见[G 批与双站差异](docs/G批双站回读与目录复核-20261217.md)。本地改动，尚未远程更新。
+
+
+## 2026-12-17 目录范围与重开核对
+
+带凭据的选型按协议及完整路径核对。终检与本批目录检查共用冷却。声明未排除全部型号但最终仍停用的条目见 inactive_after_declaration，实际重开数查 reopened_final。安装版离线预演通过。G 批仍为旧程序生成的候选，暂缓同步。版本、验证限制和差异见[G 批复核第 7 节](docs/G批双站回读与目录复核-20261217.md)。本地改动，尚未远程更新。

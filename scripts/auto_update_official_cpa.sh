@@ -10,7 +10,14 @@ compose() {
 SERVICES="official-cpa-runtime cpa2sub2api-config-sync"
 INTERVAL="${UPDATE_INTERVAL:-3600}"
 PREFLIGHT_TIMEOUT="${PREFLIGHT_TIMEOUT:-300}"
-PROMOTE_TIMEOUT="${PROMOTE_TIMEOUT:-600}"
+PROMOTE_TIMEOUT="${PROMOTE_TIMEOUT:-1800}"
+# Two Sub2API targets can each take several minutes for 193+ account updates.
+# A 600s promotion window is too close to the real sync duration. Keep the
+# operator-configurable value but never let it fall below this safety floor.
+case "$PROMOTE_TIMEOUT" in
+  ''|*[!0-9]*) PROMOTE_TIMEOUT=1800 ;;
+  *) if [ "$PROMOTE_TIMEOUT" -lt 1800 ]; then PROMOTE_TIMEOUT=1800; fi ;;
+esac
 
 log() { printf '%s [cpa-updater] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 

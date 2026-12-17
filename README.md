@@ -190,6 +190,14 @@ VPS 不需要放脚本，不需要创建 `/opt/deploy/scripts`。更新器已经
 swhesong/cpa2sub2api-updater:latest
 ```
 
+updater 自身镜像由 Watchtower 自动更新；runtime/config-sync 这一对仍由 updater 预检、切换、回滚。首次切换到该配置时，需要上传 compose 后执行一次：
+
+```bash
+docker compose --profile official-cpa up -d --force-recreate --no-deps watchtower cpa2sub2api-image-updater
+```
+
+此后不再需要手工为每次发版停止 updater 或手动 pull/recreate runtime/config-sync。updater 容器内通过 `.env` 的绝对路径 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 调用 Compose，避免相对 `./config.yaml` 被解析到宿主机错误目录 `/deploy`。
+
 VPS 只保留：
 
 ```text
@@ -551,9 +559,10 @@ Codex 请输入 /compact 压缩上下文后继续，或输入 /new 新开会话�
 
 - `677.txt` 中多数失败是同一状态目录被多个进程同时写入：runtime 的 `_watch_source`、config-sync 的两次构建，以及 image-updater 的预检——预检也会写生产 `STAGED/CURRENT`。日志因此反复出现 `official_runtime_staged_generation_changed`、`official_cpa_runtime 健康检查返回 HTTP 503`、`runtime health not ready`。修复：config-sync 成为唯一构建/激活者，runtime 在配置了 config-sync 的栈里关闭源监听（`CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH=0`）；config-sync 只构建一次，删除同步后的二次激活；updater 预检使用隔离的 `/tmp` 状态目录。
 - `priority 不一致`（`codex-api-key / api.xingchiapi.com`、`codex-api-key / jarvisai.to`）是配置快照本身在更新过程中出现同类型同主机多档位；cpa-injector 已显式拒绝输入不一致，当前 canonical 配置无此问题，不是需要放宽的运行时错误。
-- 日志末尾的 `config.yaml 读不了（这是一个目录）` 是历史状态：宿主机绑定源缺失时 Docker 会创建同名目录。2026-12-17 13:10 核对 `/opt/deploy/config.yaml` 已是普通文件（532341 字节，SHA `b1b965...`），容器内同 SHA，config-sync 状态 `ready`；新 compose 另加 `create_host_path:false` 和 updater 文件类型检查防复发。
+- 日志末尾 `config.yaml 读不了（这是一个目录）` 的最终根因：updater 容器内以 `/deploy/docker-compose.yml` 调用 Compose，相对 `./config.yaml` 被解析到宿主机 `/deploy/config.yaml`，Docker 因此创建了同名目录；生产实际文件在 `/opt/deploy/config.yaml`（普通文件，532341 字节，SHA `b1b965...`，容器内同 SHA，config-sync 状态 ready）。修复：compose 的 config.yaml 源改为 `${CONFIG_YAML_PATH:-./config.yaml}`，`.env` 设置 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 并传入 updater 环境；另加 `create_host_path:false`。
 - 2026-12-17 现场核对：VPS 只有 project `deploy` 下的 config-sync/runtime/image-updater 三个服务，挂载源是 `/opt/deploy/config.yaml`；日志中的 `cpa2sub2api-config-sync-1` 是旧容器历史日志，不存在并行 stack。
 - 切换上限提示原来按 `站×类型` 统计全部账号（且把 disabled 算进去）；改为按分组的**启用**账号统计后当前为 generic 96（需要 98）、Gemini 29（需要 31）。`.env` 已设 `SUB2API_MAX_ACCOUNT_SWITCHES=120`、`SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI=40` 并传入 config-sync/release。
+- 长同步时序修正：双目标 193+193 账号同步实测约 8 分 23 秒；updater 的验收窗口默认改为 1800 秒且下限钳到 1800，config-sync 在同步期间每 30 秒刷新 `updated` 心跳，避免 healthcheck 120 秒后误报 unhealthy。
 - 最新上游核对通过：CLIProxyAPI `b2b8f86`、CPAMP release `ef83c08`（dev `e799b41`）、Sub2API `3e37083`；cpa-injector 侧未发现需要改的业务逻辑。
 
 ## 1. 五类证据
@@ -1026,3 +1035,36 @@ docker compose --profile official-cpa up -d --force-recreate official-cpa-runtim
 ## 文档同步约定
 
 凡是从沟通中确认的事实、修复、配置格式、排障方法和运维步骤，都必须同步更新 README、`docs/` 主题文档和图文 HTML；涉及两个项目时两边一起更新。完整规则见 [AGENTS.md](AGENTS.md)。
+
+
+## 2026-12-16 目录采集与核对
+
+Facai 使用 GitHub 与 Passkey 登录网页，保留 API 禁探。见[目录与登录核验](docs/目录与登录核验-20261216-r6.md)。第六批仅为本地候选，尚未远程更新。
+
+## 2026-12-16 第七批目录复核
+
+Venlacy、Windhub 归入 LinuxDo，仅检测接口。RunAnytime 可用指定截图。Facai 只经 GitHub 和 Passkey 登录网页，API 禁探。双站运行时显式入口优先于旧绑定。第七批未启用网页登录，112 条凭据通过，162 条未核。详见[判型矩阵、命令与差异](docs/上游判型与目录偏差-20261216-r7.md)。本地改动，尚未远程更新。
+
+## 2026-12-17 无痕窗口与目录复核
+
+可见采集窗口在导航前后和翻页时核实最大化状态。CCLL 已单独核对公开页 6 项，可免登录。第七批原始结果保留。详见[窗口与目录复核记录](docs/Chrome窗口与目录复核-20261217.md)。本地改动，尚未远程更新。
+
+
+## 2026-12-17 目录与凭据复核
+
+常驻同步默认关闭。启用需显式设置 CPA2SUB2API_AUTO_SYNC=1，双站数量校验使用 CPA2SUB2API_EXPECTED_TARGETS=2。一次性服务另行核对。详见[本地复核记录](docs/目录与凭据复核-20261217.md)。本地改动，尚未远程更新。
+
+
+## 2026-12-17 F 批新源复核
+
+正式源前缀 b1b965abe9dc，候选前缀 56fb171d7865。277 条中 104 条通过终检，173 条未核。本地业务 Compose 已接入同步开关，运行前核对实际环境。详见[F 批新源与双站复核](docs/F批新源与双站复核-20261217.md)。本地改动，尚未远程更新。
+
+
+## 2026-12-17 G 批双站回读
+
+其他凭据无共同型号时，受限条件下保留原启用凭据的自身历史。G 批终检通过 116 条，161 条未核。两站只读各 261 条，1 条分组不同。候选仍拟停用 26 条，暂缓同步。独立目录检查只选启用线路。明确账号受限的响应进入待核。AnyRouter 无痕独立复核 19 项与历史网页截图转录相同，未回填原批。详见[G 批与双站差异](docs/G批双站回读与目录复核-20261217.md)。本地改动，尚未远程更新。
+
+
+## 2026-12-17 目录范围与重开核对
+
+带凭据的选型按协议及完整路径核对。终检与本批目录检查共用冷却。声明未排除全部型号但最终仍停用的条目见 inactive_after_declaration，实际重开数查 reopened_final。安装版离线预演通过。G 批仍为旧程序生成的候选，暂缓同步。版本、验证限制和差异见[G 批复核第 7 节](docs/G批双站回读与目录复核-20261217.md)。本地改动，尚未远程更新。

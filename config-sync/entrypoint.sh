@@ -56,6 +56,23 @@ except OSError:
 PY
 }
 
+HEARTBEAT_PID=""
+start_heartbeat() {
+  # Long target syncs used to leave status.updated at the initial value,
+  # making the Docker healthcheck report unhealthy after 120s even though the
+  # sync was still progressing. Refresh status while the blocking command runs.
+  ( while :; do sleep 30; write_status syncing "$current" ""; done ) &
+  HEARTBEAT_PID=$!
+}
+stop_heartbeat() {
+  if [ -n "$HEARTBEAT_PID" ]; then
+    kill "$HEARTBEAT_PID" 2>/dev/null || true
+    wait "$HEARTBEAT_PID" 2>/dev/null || true
+    HEARTBEAT_PID=""
+  fi
+}
+trap stop_heartbeat EXIT
+
 config_sha() {
   python - "$CONFIG" <<'PY' 2>/dev/null
 import hashlib, pathlib, sys
@@ -197,6 +214,7 @@ while :; do
       audit_config
       write_status syncing "$current" ""
       log "stable config detected $current"
+      start_heartbeat
       sync_ok=0
       sync_error=""
       if [ "$AUTO_SYNC" = 1 ]; then
@@ -228,6 +246,7 @@ while :; do
           sync_error="release build failed"
         fi
       fi
+      stop_heartbeat
       if [ "$sync_ok" = 1 ]; then
           LAST_SYNCED_SHA="$current"
           REGISTRY_STATUS=ready
