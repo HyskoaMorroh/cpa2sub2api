@@ -61,6 +61,40 @@ def _image_limit_from_error(body: bytes) -> int | None:
         return None
     return limit if limit > 0 else None
 
+
+def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = None) -> bytes | None:
+    """Translate Codex GPT-6.3 Persistent for an upstream that rejects it.
+
+    Codex sends reasoning.effort="disabled" (and may include
+    reasoning.experimental.persistent) for its Persistent mode.  Supporting
+    upstreams receive that body untouched.  Only when the upstream explicitly
+    rejects effort "disabled" do we retry this request with the highest level
+    it lists (max), dropping only the experimental Persistent block.
+    """
+    if error_body is not None:
+        text = error_body.decode("utf-8", "replace").lower()
+        if "disabled" not in text or "not supported" not in text:
+            return None
+    try:
+        value = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    model = str(value.get("model") or "").lower()
+    if "gpt63" not in model.replace(".", "").replace("-", ""):
+        return None
+    reasoning = value.get("reasoning")
+    if not isinstance(reasoning, dict) or str(reasoning.get("effort") or "").strip().lower() != "disabled":
+        return None
+    reasoning["effort"] = "max"
+    experimental = reasoning.get("experimental")
+    if isinstance(experimental, dict):
+        experimental.pop("persistent", None)
+        if not experimental:
+            reasoning.pop("experimental", None)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
 AUTH_HEADERS = frozenset({"authorization", "x-api-key", "x-goog-api-key"})
 
 
@@ -460,6 +494,17 @@ def _headers(headers, *, request=False, preserve_auth=False, preserve_scope=Fals
     return [(key, value) for key, value in headers.items() if key.lower() not in blocked]
 
 
+async def _stream_response(request, upstream):
+    from aiohttp import web
+
+    response = web.StreamResponse(status=upstream.status, headers=_headers(upstream.headers))
+    await response.prepare(request)
+    async for chunk in upstream.content.iter_any():
+        await response.write(chunk)
+    await response.write_eof()
+    return response
+
+
 def _path(path):
     decoded = unquote(path)
     if (any(part in {".", ".."} for part in decoded.split("/")) or "\\" in decoded
@@ -514,6 +559,8 @@ class OfficialRuntime:
         except (TypeError, ValueError):
             self.consumer_drain_timeout = 15.0
         self.active = 0
+        # (bundle hash, route, registered model): upstream rejected Persistent.
+        self._persistent_downgrades = set()
 
     def _source_document(self, bundle):
         import build_sub2api_release as release
@@ -945,6 +992,10 @@ class OfficialRuntime:
                     else:
                         value["model"] = registered
                         body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                if (bundle["sha256"], route_id, registered) in self._persistent_downgrades:
+                    fallback_body = _persistent_effort_fallback_body(body)
+                    if fallback_body is not None:
+                        body = fallback_body
             query = "&".join(part for part in request.rel_url.raw_query_string.split("&")
                              if unquote(part.split("=", 1)[0]).lower() not in {"key", "api_key", "api-key"})
             target = URL(bundle["binding"]["cpa_base_url"] + path + ("?" + query if query else ""), encoded=True)
@@ -984,6 +1035,24 @@ class OfficialRuntime:
                     if response.status >= 400:
                         status = response.status
                         response_body = await response.read()
+                        # Mixed-upstream compatibility: first send the request
+                        # exactly as Codex wrote it.  Only if this selected
+                        # upstream rejects Persistent "disabled" do we retry
+                        # this single request at max.  Compatible routes keep
+                        # native Persistent and are never rewritten.
+                        if response.status == 400 and route is not None and body:
+                            fallback_body = _persistent_effort_fallback_body(body, response_body)
+                            if fallback_body is not None:
+                                self._persistent_downgrades.add((bundle["sha256"], route_id, registered))
+                                print(f"[runtime] route {route_id[:12]} rejected Persistent effort=disabled; retrying this request with effort=max", file=sys.stderr)
+                                async with self.client.request(request.method, target, data=fallback_body,
+                                                               headers=headers, allow_redirects=False) as retried:
+                                    if retried.status < 400:
+                                        return await _stream_response(request, retried)
+                                    response_headers = _headers(retried.headers)
+                                    response_body = await retried.read()
+                                    status = retried.status
+                                    body = fallback_body
                         if response.status in (400, 413) and image_normalize is not None and body:
                             limit = _image_limit_from_error(response_body)
                             retry_body = None
@@ -1015,12 +1084,7 @@ class OfficialRuntime:
                         if scope_key is not None and status in {429, 500, 502, 503, 504, 524}:
                             self.errors[scope_key] = (time.monotonic() + 3600, status, response_headers, response_body)
                         return web.Response(status=status, headers=response_headers, body=response_body)
-                    result = web.StreamResponse(status=response.status, headers=response_headers)
-                    await result.prepare(request)
-                    async for chunk in response.content.iter_any():
-                        await result.write(chunk)
-                    await result.write_eof()
-                    return result
+                    return await _stream_response(request, response)
             finally:
                 event = self.pending.pop(scope_key, None)
                 if event is not None:
