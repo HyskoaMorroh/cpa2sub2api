@@ -60,7 +60,15 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
             if self.image_limit is not None:
                 images = [base64.b64decode(item["image_url"].split(",", 1)[1]) for item in body["input"][0]["content"]]
                 self.image_attempts.append(images)
-                if any(len(raw) > self.image_limit for raw in images):
+                oversized = [len(raw) for raw in images if len(raw) > self.image_limit]
+                if oversized and getattr(self, "image_limit_sse", False):
+                    message = (f'model "{MODEL}" rejects images larger than {self.image_limit} bytes '
+                               f'(got {max(oversized)} bytes)')
+                    failed = {"type": "response.failed", "response": {"status": "failed", "error": {
+                        "message": message, "param": "input", "type": "invalid_request_error"}}}
+                    return web.Response(text="event: response.failed\ndata: " + json.dumps(failed) + "\n\n",
+                                        content_type="text/event-stream")
+                if oversized:
                     return web.json_response({"error": {"message": f"Image file is larger than {self.image_limit} bytes",
                                                         "type": "invalid_request_error", "code": "image_too_large"}}, status=413)
             if self.finish_retry_stream is None:
@@ -95,6 +103,7 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
 
         self.upstream_calls = []
         self.image_limit = None
+        self.image_limit_sse = False
         self.image_attempts = []
         self.finish_retry_stream = None
         upstreams = {label: await self.upstream(label) for label in ("a", "b")}
@@ -210,6 +219,26 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(self.image_attempts[1][0]), self.image_limit)
         self.assertEqual(self.image_attempts[1][1], small)
         self.assertEqual([call[0] for call in self.upstream_calls], ["a", "a"])
+
+    async def test_preflight_image_normalization_survives_streaming_only_limit_errors(self):
+        # Regression for the live 1.4 MiB custom_tool_call_output image that was
+        # rejected by a streaming 200 response.failed (no HTTP 400 to react to).
+        self.image_limit = 1024 * 1024
+        self.image_limit_sse = True
+        raw = sample_png(768)
+        self.assertGreater(len(raw), self.image_limit)
+        content = [{"type": "input_image",
+                    "image_url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}]
+        payload = {"model": MODEL, "stream": True, "input": [{"role": "user", "content": content}]}
+        endpoint, headers = self.scoped("a")
+        async with self.client.post(endpoint, json=payload, headers=headers) as result:
+            self.assertEqual(result.status, 200)
+            self.assertEqual(result.content_type, "text/event-stream")
+            text = (await result.read()).decode("utf-8", "replace")
+        self.assertNotIn("response.failed", text)
+        self.assertIn("response.completed", text)
+        self.assertEqual(len(self.image_attempts), 1, "preflight must satisfy the cap on the first attempt")
+        self.assertLessEqual(len(self.image_attempts[0][0]), self.image_limit)
 
     async def test_successful_image_retry_streams_before_the_consumer_finishes(self):
         self.image_limit = 16384

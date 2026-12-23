@@ -289,17 +289,21 @@ status.sha == sha256sum config.yaml
 
 ![图片超限处理流程](docs/images/image-compression-flow.png)
 
-当前不是预先压缩，而是：
+2026-12-24 起是“首轮前预压缩 + 上游拒绝后再重试”两层：
 
 ```text
-先原图转发
-→ 上游 400/413
-→ 从错误里解析 <number> bytes
-→ 只压缩超限的 JSON 内联图片
-→ 重试一次
+首轮请求前：只对 >1MiB 的 JSON 内联图片降采样（默认 1048576 字节；
+  CPA2SUB2API_IMAGE_PREFLIGHT_LIMIT=0 可关闭）
+→ 首轮仍被拒绝时：上游 400/413 → 解析 <number> bytes
+→ 再压缩超限图片 → 重试一次
 ```
 
-如果上游没有限制，或者原图没超限：
+这样做的原因：部分上游账号以 **HTTP 200 SSE `response.failed`** 返回图片超限，
+不会进入原来的 HTTP 400/413 分支。2026-12-24 01:19 的请求 92 因此失败（1,424,578
+字节 PNG 在 `custom_tool_call_output.output` 中），而下一次请求 95 恰好收到 400，
+runtime 才在 01:19:45 降采样并重试成功。首轮预压缩覆盖这两种响应形态。
+
+如果原图都不超过 1MiB：
 
 ```text
 不压缩，直接成功

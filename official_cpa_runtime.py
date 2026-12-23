@@ -46,6 +46,21 @@ _IMAGE_LIMIT_RE = re.compile(
     r"|(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
     r"[^0-9.!?\n]{0,100}(\d+)\s*bytes?[^.!?\n]{0,40}(?:per[- ]image|per image|image)", re.I)
 
+# Compress oversized inline images before the first upstream attempt. Some
+# upstreams report the image-size rejection after opening a streaming 200 SSE
+# response, which never reaches the reactive HTTP 400/413 retry path below.
+# The default cap is the common 1 MiB per-image limit; set this variable to 0
+# to disable preflight compression (the reactive retry remains active).
+def _image_preflight_limit_from_env() -> int:
+    try:
+        limit = int(os.environ.get("CPA2SUB2API_IMAGE_PREFLIGHT_LIMIT", str(1024 * 1024)))
+    except (TypeError, ValueError):
+        return 1024 * 1024
+    return limit if limit >= 0 else 1024 * 1024
+
+
+IMAGE_PREFLIGHT_LIMIT = _image_preflight_limit_from_env()
+
 
 def _image_limit_from_error(body: bytes) -> int | None:
     """Read the real per-image byte cap from an upstream 400/413 body."""
@@ -61,6 +76,22 @@ def _image_limit_from_error(body: bytes) -> int | None:
     except ValueError:
         return None
     return limit if limit > 0 else None
+
+
+def _preflight_inline_images(body: bytes, limit: int | None = None) -> tuple[bytes, int]:
+    """Shrink >limit inline images before the first attempt; fail open on any error."""
+    max_bytes = IMAGE_PREFLIGHT_LIMIT if limit is None else limit
+    if image_normalize is None or not body or max_bytes <= 0:
+        return body, 0
+    try:
+        value = json.loads(body)
+        value, changed = image_normalize.normalize(value, max_bytes)
+        if not changed:
+            return body, 0
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), changed
+    except Exception:
+        # Never break a request because an optional image optimization failed.
+        return body, 0
 
 
 def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = None) -> bytes | None:
@@ -1115,6 +1146,12 @@ class OfficialRuntime:
                     fallback_body = _persistent_effort_fallback_body(body)
                     if fallback_body is not None:
                         body = fallback_body
+            if body and not websocket:
+                preflight_body, preflight_changed = _preflight_inline_images(body)
+                if preflight_changed:
+                    body = preflight_body
+                    print(f"[runtime] proactive image normalization: downscaled {preflight_changed} "
+                          f"inline image(s) before first upstream attempt", file=sys.stderr)
             query = "&".join(part for part in request.rel_url.raw_query_string.split("&")
                              if unquote(part.split("=", 1)[0]).lower() not in {"key", "api_key", "api-key"})
             target = URL(bundle["binding"]["cpa_base_url"] + path + ("?" + query if query else ""), encoded=True)
