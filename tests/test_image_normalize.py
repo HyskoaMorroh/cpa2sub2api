@@ -1,13 +1,12 @@
 import base64
 import io
-import json
 import random
 import unittest
 
 from PIL import Image
 
 import image_normalize
-from official_cpa_runtime import IMAGE_PREFLIGHT_LIMIT, _image_limit_from_error, _preflight_inline_images
+from official_cpa_runtime import _image_limit_from_error
 
 
 def sample_png(size, mode="RGB"):
@@ -58,29 +57,3 @@ class ImageNormalizeTests(unittest.TestCase):
         result, changed = image_normalize.normalize({"image_url": source}, 1024)
         self.assertEqual(changed, 0)
         self.assertEqual(result["image_url"], source)
-
-    def test_preflight_shrinks_custom_tool_output_image_before_upstream_attempt(self):
-        raw = sample_png(768)
-        self.assertGreater(len(raw), IMAGE_PREFLIGHT_LIMIT)
-        url = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
-        body = {
-            "model": "gpt-6.3-astra",
-            "input": [
-                {"type": "custom_tool_call_output", "call_id": "call_1", "output": [
-                    {"type": "input_text", "text": "Script completed"},
-                    {"type": "input_image", "image_url": url, "detail": "original"},
-                ]},
-            ],
-        }
-        normalized, changed = _preflight_inline_images(json.dumps(body).encode("utf-8"))
-        self.assertEqual(changed, 1)
-        value = json.loads(normalized)
-        new_url = value["input"][0]["output"][1]["image_url"]
-        self.assertNotEqual(new_url, url)
-        new_raw = base64.b64decode(new_url.split(",", 1)[1])
-        self.assertLessEqual(len(new_raw), IMAGE_PREFLIGHT_LIMIT)
-
-    def test_preflight_leaves_a_small_or_invalid_body_byte_identical(self):
-        small = json.dumps({"model": "gpt-6.3-astra", "input": [{"role": "user", "content": "hello"}]}).encode()
-        self.assertEqual(_preflight_inline_images(small), (small, 0))
-        self.assertEqual(_preflight_inline_images(b"not-json", 1048576), (b"not-json", 0))

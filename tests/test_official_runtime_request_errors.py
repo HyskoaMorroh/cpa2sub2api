@@ -353,6 +353,154 @@ class InvalidRuntimeRequestTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(service.pending_refs, {})
             self.assertEqual(service.active, 0)
 
+    async def test_streaming_only_image_limit_error_is_downscaled_to_the_reported_cap_and_retried_once(self):
+        import base64
+        import io
+        import random
+
+        from PIL import Image
+
+        pixels = random.Random(7).randbytes(768 * 768 * 3)
+        image = Image.frombytes("RGB", (768, 768), pixels)
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        raw_image = buffer.getvalue()
+        self.assertGreater(len(raw_image), 1024 * 1024)
+        data_url = "data:image/png;base64," + base64.b64encode(raw_image).decode("ascii")
+        payload = {"model": "gpt-5.4", "stream": True, "input": [
+            {"role": "user", "content": [{"type": "input_image", "image_url": data_url}]}]}
+        body = json.dumps(payload).encode("utf-8")
+        message = f'model "gpt-5.4" rejects images larger than 1048576 bytes (got {len(raw_image)} bytes)'
+        failed = {"type": "response.failed", "response": {"status": "failed", "error": {
+            "message": message, "param": "input", "type": "invalid_request_error"}}}
+        error_event = ("event: response.failed\ndata: " + json.dumps(failed) + "\n\n").encode("utf-8")
+        success_chunks = [
+            b'data: {"type":"response.created","response":{"status":"in_progress"}}\n\n',
+            b'data: {"type":"response.output_text.delta","delta":"ok"}\n\n',
+            b'data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n',
+        ]
+
+        class FakeContent:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+
+            async def iter_any(self):
+                for chunk in self.chunks:
+                    yield chunk
+
+        class UpstreamResponse:
+            def __init__(self, status, chunks):
+                self.status = status
+                self.headers = {"content-type": "text/event-stream", "X-CPA-Route-ID": "c" * 40}
+                self.content = FakeContent(chunks)
+                self.chunks = chunks
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return None
+
+            async def read(self):
+                return b"".join(self.chunks)
+
+            def close(self):
+                return None
+
+        calls = []
+
+        class UpstreamClient:
+            def request(_self, method, target, **kwargs):
+                calls.append(kwargs.get("data") or b"")
+                if len(calls) == 1:
+                    # Break the SSE events across arbitrary chunk boundaries.
+                    first = b'data: {"type":"response.created","response":{"status":"in_progress"}}\n\n'
+                    return UpstreamResponse(200, [first, error_event[:47], error_event[47:]])
+                return UpstreamResponse(200, success_chunks)
+
+        with tempfile.TemporaryDirectory(prefix="cpa-runtime-stream-image-") as state_dir:
+            service = runtime.OfficialRuntime(state_dir)
+            route_id = "a" * 40
+            bundle = {
+                "sha256": "b" * 64,
+                "binding": {"cpa_base_url": "https://fixture.invalid"},
+                "source_document": {"access": {"api-keys": []}},
+                "routes": {route_id: {
+                    "token": "fixture-route-token", "disabled": False,
+                    "pin": {"header_names": [], "headers_sha256": "c" * 64},
+                    "identity": ["codex", "https://fixture.invalid", "d" * 64],
+                    "models": ["gpt-5.4"], "model_mapping": {},
+                }},
+            }
+            service.bound_bundle = lambda: bundle
+
+            async def ensure_consumer(_bundle):
+                return None
+
+            service._ensure_consumer = ensure_consumer
+            service.consumer_generation = bundle["sha256"]
+            service.consumer_pin = b"fixture-pin"
+            service.consumer_routes = {route_id: "fixture-auth"}
+            service.client = UpstreamClient()
+            streamed = []
+
+            async def fake_stream(_request, upstream, *, route_id=None, prefix=b""):
+                rest = b"".join([chunk async for chunk in upstream.content.iter_any()])
+                streamed.append(prefix + rest)
+                return SimpleNamespace(status=upstream.status, body=prefix + rest)
+
+            request = SimpleNamespace(
+                method="POST",
+                headers={"Authorization": "Bearer fixture-route-token"},
+                rel_url=SimpleNamespace(raw_path=f"/r/{route_id}/v1/responses", raw_query_string=""),
+                read=lambda: self._read_body(body),
+            )
+            with patch.object(runtime, "_pin_header", return_value="fixture-signed-pin"), \
+                    patch.object(runtime, "_stream_response", side_effect=fake_stream):
+                result = await service.forward(request)
+
+            self.assertEqual(len(calls), 2, "a streaming image limit must trigger one rewritten retry")
+            first = json.loads(calls[0])
+            second = json.loads(calls[1])
+            first_url = first["input"][0]["content"][0]["image_url"]
+            second_url = second["input"][0]["content"][0]["image_url"]
+            self.assertEqual(base64.b64decode(first_url.split(",", 1)[1]), raw_image)
+            self.assertLessEqual(len(base64.b64decode(second_url.split(",", 1)[1])), 1048576)
+            self.assertEqual(result.status, 200)
+            self.assertEqual(len(streamed), 1)
+            self.assertIn(b"response.completed", streamed[0])
+            self.assertNotIn(b"response.failed", streamed[0])
+            self.assertEqual(service.active, 0)
+
+    async def test_normal_sse_prefix_is_forwarded_without_retry(self):
+        class FakeContent:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+
+            async def iter_any(self):
+                for chunk in self.chunks:
+                    yield chunk
+
+        class UpstreamResponse:
+            status = 200
+            headers = {"content-type": "text/event-stream"}
+
+            def __init__(self):
+                self.content = FakeContent([
+                    b'data: {"type":"response.created","response":{"status":"in_progress"}}\n\n',
+                    b'data: {"type":"response.output_text.delta","delta":"hello"}\n\n',
+                    b'data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n',
+                ])
+
+        upstream = UpstreamResponse()
+        limit, prefix = await runtime._peek_sse_image_limit(upstream)
+        self.assertIsNone(limit)
+        rest = b"".join([chunk async for chunk in upstream.content.iter_any()])
+        combined = prefix + rest
+        self.assertIn(b"response.created", combined)
+        self.assertIn(b"response.output_text.delta", combined)
+        self.assertIn(b"response.completed", combined)
+
     @staticmethod
     async def _read_body(body):
         return body
@@ -512,6 +660,10 @@ class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 async def __aenter__(self): return self
                 async def __aexit__(self, *_args): return None
                 async def read(self): return self.body
+                class content:
+                    @staticmethod
+                    async def iter_any():
+                        yield b"native persistent response"
             calls = []
             class UpstreamClient:
                 def request(_self, method, target, **kwargs):
@@ -520,7 +672,8 @@ class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             body = json.dumps({"model": "gpt-6.3-astra", "input": "hi", "reasoning": {"effort": "disabled", "experimental": {"persistent": {"scope": "turn"}}}}).encode()
             request = SimpleNamespace(method="POST", headers={"Authorization": "Bearer fixture-route-token"},
                 rel_url=SimpleNamespace(raw_path=f"/r/{route_id}/v1/responses", raw_query_string=""), read=lambda: self._read_body(body))
-            async def stream_response(_request, upstream): return SimpleNamespace(status=upstream.status, body=await upstream.read())
+            async def stream_response(_request, upstream, *, route_id=None, prefix=b""):
+                return SimpleNamespace(status=upstream.status, body=prefix + await upstream.read())
             with patch.object(runtime, "_pin_header", return_value="fixture-signed-pin"), \
                     patch.object(runtime, "_stream_response", side_effect=stream_response):
                 response = await service.forward(request)

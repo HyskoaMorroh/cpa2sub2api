@@ -1658,9 +1658,9 @@ sha256sum /opt/deploy/config.yaml</code></pre>
 <section class="card" id="image-compression">
 <h2 class="tutorial-part" id="part-3"><span class="tp-kicker">阅读分区</span><b>第三部分 · 稳定性与专项治理</b><small>图片压缩 · 地区策略 · 模型与上下文限制 · 稳定性复盘</small></h2>
 <h3>21. 图片超限：压缩原理与真实边界</h3>
-<p>2026-12-24 起改为两层：<b>首轮请求前</b>只对 &gt;1MiB 的 JSON 内联图片预降采样；<b>首轮仍被拒绝时</b>再按上游 400/413 的错误字节数压缩重试。原因是部分上游账号以 <b>HTTP 200 SSE <code>response.failed</code></b> 返回图片超限，不会进入原来的 400/413 分支：01:19 的请求 92 带着 <code>custom_tool_call_output.output</code> 中 1,424,578 字节的 PNG 因此失败，稍后请求 95 恰好收到 400，runtime 才在 01:19:45 降采样并重试成功。首轮预压缩可覆盖两种形态；下面的原 400/413 流程保留为第二层。预压缩上限默认 1048576，<code>CPA2SUB2API_IMAGE_PREFLIGHT_LIMIT=0</code> 可关闭。</p>
+<p>不同上游站能力不同：<b>只有捕获到上游明确的图片字节上限时才压缩</b>；没有限制或原图未超限时请求体保持原样，不做统一预压缩。2026-12-24 起把 <b>HTTP 200 SSE <code>response.failed</code></b> 也纳入同一原则：在尚未交付输出内容前解析错误里的 &lt;number&gt; bytes，只压缩超过该限值的内联图片并用新 Pin 重试一次。此前只处理 HTTP 400/413，导致 01:19 请求 92（<code>custom_tool_call_output.output</code> 中 1,424,578 字节 PNG）的 200 SSE 图片超限直接失败；同内容请求 95 恰好收到 400，runtime 才在 01:19:45 降采样并重试成功。下面保留 400/413 流程；SSE 路径共用相同的限值解析与图片压缩规则。</p>
 
-<figure><img src="images/image-compression-flow.png" alt="图片超限处理：无限制直接通过、错误含字节数时压缩重试、错误无字节数时停止" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 22-1：第一层在首轮前预压缩 &gt;1MiB 内联图片；第二层在上游 400/413 错误含明确字节数时再压缩重试。</figcaption></figure>
+<figure><img src="images/image-compression-flow.png" alt="图片超限处理：无限制直接通过、错误含字节数时压缩重试、错误无字节数时停止" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 22-1：只有上游错误（HTTP 400/413 或内容交付前的 200 SSE 失败事件）明确给出字节上限时，runtime 才按该限值压缩并重试一次。</figcaption></figure>
 
 <h4>21.1 核心流程</h4>
 <pre><code>客户端请求

@@ -46,22 +46,6 @@ _IMAGE_LIMIT_RE = re.compile(
     r"|(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
     r"[^0-9.!?\n]{0,100}(\d+)\s*bytes?[^.!?\n]{0,40}(?:per[- ]image|per image|image)", re.I)
 
-# Compress oversized inline images before the first upstream attempt. Some
-# upstreams report the image-size rejection after opening a streaming 200 SSE
-# response, which never reaches the reactive HTTP 400/413 retry path below.
-# The default cap is the common 1 MiB per-image limit; set this variable to 0
-# to disable preflight compression (the reactive retry remains active).
-def _image_preflight_limit_from_env() -> int:
-    try:
-        limit = int(os.environ.get("CPA2SUB2API_IMAGE_PREFLIGHT_LIMIT", str(1024 * 1024)))
-    except (TypeError, ValueError):
-        return 1024 * 1024
-    return limit if limit >= 0 else 1024 * 1024
-
-
-IMAGE_PREFLIGHT_LIMIT = _image_preflight_limit_from_env()
-
-
 def _image_limit_from_error(body: bytes) -> int | None:
     """Read the real per-image byte cap from an upstream 400/413 body."""
     try:
@@ -76,22 +60,6 @@ def _image_limit_from_error(body: bytes) -> int | None:
     except ValueError:
         return None
     return limit if limit > 0 else None
-
-
-def _preflight_inline_images(body: bytes, limit: int | None = None) -> tuple[bytes, int]:
-    """Shrink >limit inline images before the first attempt; fail open on any error."""
-    max_bytes = IMAGE_PREFLIGHT_LIMIT if limit is None else limit
-    if image_normalize is None or not body or max_bytes <= 0:
-        return body, 0
-    try:
-        value = json.loads(body)
-        value, changed = image_normalize.normalize(value, max_bytes)
-        if not changed:
-            return body, 0
-        return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), changed
-    except Exception:
-        # Never break a request because an optional image optimization failed.
-        return body, 0
 
 
 def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = None) -> bytes | None:
@@ -540,7 +508,83 @@ def _append_route_id(headers, route_id):
     return filtered
 
 
-async def _stream_response(request, upstream, *, route_id=None):
+_SSE_LIFECYCLE_EVENTS = frozenset({"response.created", "response.in_progress", "response.queued"})
+_SSE_PREFIX_LIMIT = 64 * 1024
+
+
+def _sse_event_parts(event_bytes: bytes) -> tuple[str, bytes, str]:
+    text = event_bytes.decode("utf-8", "replace")
+    event_name = ""
+    data_lines = []
+    for line in text.splitlines():
+        if line.startswith("event:"):
+            event_name = line[len("event:"):].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[len("data:"):].lstrip())
+    return event_name, "\n".join(data_lines).encode("utf-8"), text
+
+
+async def _peek_sse_image_limit(upstream) -> tuple[int | None, bytes]:
+    """Read only the pre-content SSE prefix; return (image_limit, bytes_to_forward).
+
+    A streaming-only image rejection arrives as a 200 SSE response.failed.  We
+    buffer lifecycle events until either an error or real output content is
+    seen, so a retry never replays bytes the client already received.  On a
+    normal stream the complete prefix is returned and forwarded unchanged.
+    """
+    buffered = bytearray()
+    handled = 0
+    async for chunk in upstream.content.iter_any():
+        buffered.extend(chunk)
+        while True:
+            # SSE event boundary is a blank line (CRLF or LF).
+            match = re.search(rb"\r?\n\r?\n", buffered[handled:])
+            if match is None:
+                break
+            end = handled + match.end()
+            event_bytes = bytes(buffered[handled:end])
+            handled = end
+            event_name, data_bytes, text = _sse_event_parts(event_bytes)
+            if not data_bytes and not event_name:
+                continue
+            value = None
+            try:
+                value = json.loads(data_bytes) if data_bytes else None
+            except (ValueError, TypeError, UnicodeError):
+                pass
+            value_type = value.get("type") if isinstance(value, dict) else ""
+            is_error = (event_name in {"response.failed", "error"}
+                        or value_type in {"response.failed", "error"}
+                        or (isinstance(value, dict) and value.get("status") == "failed"))
+            if is_error:
+                limit = _image_limit_from_error(data_bytes) or _image_limit_from_error(text.encode("utf-8"))
+                if limit:
+                    return limit, bytes(buffered)
+                return None, bytes(buffered)
+            if value_type and value_type not in _SSE_LIFECYCLE_EVENTS:
+                # First real output/status event; stop peeking and stream on.
+                return None, bytes(buffered)
+            if value is None and not event_name:
+                return None, bytes(buffered)
+        if len(buffered) >= _SSE_PREFIX_LIMIT:
+            return None, bytes(buffered)
+    return None, bytes(buffered)
+
+
+def _image_retry_body(body: bytes, limit: int) -> tuple[bytes | None, int]:
+    if image_normalize is None or not body or limit <= 0:
+        return None, 0
+    try:
+        value = json.loads(body)
+        value, changed = image_normalize.normalize(value, limit)
+        if not changed:
+            return None, 0
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), changed
+    except Exception:
+        return None, 0
+
+
+async def _stream_response(request, upstream, *, route_id=None, prefix=b""):
     import aiohttp
     from aiohttp import web
 
@@ -557,6 +601,8 @@ async def _stream_response(request, upstream, *, route_id=None):
     response = web.StreamResponse(status=upstream.status, headers=response_headers)
     await response.prepare(request)
     try:
+        if prefix:
+            await response.write(prefix)
         async for chunk in upstream.content.iter_any():
             await response.write(chunk)
     except (asyncio.TimeoutError, aiohttp.ClientError, OSError) as exc:
@@ -1146,12 +1192,6 @@ class OfficialRuntime:
                     fallback_body = _persistent_effort_fallback_body(body)
                     if fallback_body is not None:
                         body = fallback_body
-            if body and not websocket:
-                preflight_body, preflight_changed = _preflight_inline_images(body)
-                if preflight_changed:
-                    body = preflight_body
-                    print(f"[runtime] proactive image normalization: downscaled {preflight_changed} "
-                          f"inline image(s) before first upstream attempt", file=sys.stderr)
             query = "&".join(part for part in request.rel_url.raw_query_string.split("&")
                              if unquote(part.split("=", 1)[0]).lower() not in {"key", "api_key", "api-key"})
             target = URL(bundle["binding"]["cpa_base_url"] + path + ("?" + query if query else ""), encoded=True)
@@ -1238,7 +1278,27 @@ class OfficialRuntime:
                         # session scope, or a later valid request would inherit
                         # the previous failure for an hour.
                         return web.Response(status=status, headers=response_headers, body=response_body)
-                    return await _stream_response(request, response)
+                content_type = str(response.headers.get("Content-Type")
+                                   or response.headers.get("content-type") or "").lower()
+                if (response.status < 300 and route is not None and body and image_normalize is not None
+                        and not websocket and "text/event-stream" in content_type):
+                    limit, prefix = await _peek_sse_image_limit(response)
+                    if limit:
+                        retry_body, changed = _image_retry_body(body, limit)
+                        if retry_body is not None:
+                            response.close()
+                            print(f"[runtime] upstream image limit {limit} bytes; "
+                                  f"downscaled {changed} inline image(s) and retrying", file=sys.stderr)
+                            async with self.client.request(request.method, target, data=retry_body,
+                                                           headers=attempt_headers(),
+                                                           allow_redirects=False) as retried:
+                                if retried.status < 400:
+                                    return await _stream_response(request, retried)
+                                retry_headers = _append_route_id(_headers(retried.headers), route_id)
+                                return web.Response(status=retried.status, headers=retry_headers,
+                                                    body=await retried.read())
+                    return await _stream_response(request, response, prefix=prefix)
+                return await _stream_response(request, response)
 
 
             finally:

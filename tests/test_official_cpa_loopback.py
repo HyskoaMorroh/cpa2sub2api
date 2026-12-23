@@ -220,7 +220,7 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.image_attempts[1][1], small)
         self.assertEqual([call[0] for call in self.upstream_calls], ["a", "a"])
 
-    async def test_preflight_image_normalization_survives_streaming_only_limit_errors(self):
+    async def test_streaming_only_image_limit_error_is_downscaled_and_retried(self):
         # Regression for the live 1.4 MiB custom_tool_call_output image that was
         # rejected by a streaming 200 response.failed (no HTTP 400 to react to).
         self.image_limit = 1024 * 1024
@@ -237,8 +237,9 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
             text = (await result.read()).decode("utf-8", "replace")
         self.assertNotIn("response.failed", text)
         self.assertIn("response.completed", text)
-        self.assertEqual(len(self.image_attempts), 1, "preflight must satisfy the cap on the first attempt")
-        self.assertLessEqual(len(self.image_attempts[0][0]), self.image_limit)
+        self.assertEqual(len(self.image_attempts), 2, "the streaming image error must be compressed and retried once")
+        self.assertGreater(len(self.image_attempts[0][0]), self.image_limit)
+        self.assertLessEqual(len(self.image_attempts[1][0]), self.image_limit)
 
     async def test_successful_image_retry_streams_before_the_consumer_finishes(self):
         self.image_limit = 16384
