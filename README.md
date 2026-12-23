@@ -1267,7 +1267,7 @@ official runtime 现在对 `/r/<40位route_id>/...` 路由的上游响应统一�
 
 ## 2026-12-23 发布与 VPS 更新记录
 
-- GitHub `master` 镜像构建点：`b733dd89c66f607e7f2a37325b2b5fff1939b977`（前一提交 `6363e5a373f4b313d3161af6bb2fbb1895978851`）；当前 HEAD `79fe4f7f0ccc4b98da7d19a145d2d0da1beb9c23` 是 docs-only 发布记录提交。
+- GitHub `master` 镜像构建点：`b733dd89c66f607e7f2a37325b2b5fff1939b977`（前一提交 `6363e5a373f4b313d3161af6bb2fbb1895978851`）；其后仅有 docs-only 发布记录提交，当前 HEAD 以 `git log -1` 为准。
 - CI run [`51347354009`](https://github.com/HyskoaMorroh/cpa2sub2api/actions/runs/51347354009) 全绿（resolve、Python 3.9/3.12/3.13 测试、build、config-sync、updater）。
 - Docker Hub（`swhesong`，`linux/amd64` + `linux/arm64`）已推送 `latest` 与 `sha-b733dd89c66f607e7f2a37325b2b5fff1939b977`：
   - `cpa2sub2api` digest `sha256:1f79b2f8c9a41887d9b6aad94b7e68144710a90dc7813697815e47918edd31f6`
