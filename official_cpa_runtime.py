@@ -1278,27 +1278,27 @@ class OfficialRuntime:
                         # session scope, or a later valid request would inherit
                         # the previous failure for an hour.
                         return web.Response(status=status, headers=response_headers, body=response_body)
-                content_type = str(response.headers.get("Content-Type")
-                                   or response.headers.get("content-type") or "").lower()
-                if (response.status < 300 and route is not None and body and image_normalize is not None
-                        and not websocket and "text/event-stream" in content_type):
-                    limit, prefix = await _peek_sse_image_limit(response)
-                    if limit:
-                        retry_body, changed = _image_retry_body(body, limit)
-                        if retry_body is not None:
-                            response.close()
-                            print(f"[runtime] upstream image limit {limit} bytes; "
-                                  f"downscaled {changed} inline image(s) and retrying", file=sys.stderr)
-                            async with self.client.request(request.method, target, data=retry_body,
-                                                           headers=attempt_headers(),
-                                                           allow_redirects=False) as retried:
-                                if retried.status < 400:
-                                    return await _stream_response(request, retried)
-                                retry_headers = _append_route_id(_headers(retried.headers), route_id)
-                                return web.Response(status=retried.status, headers=retry_headers,
-                                                    body=await retried.read())
-                    return await _stream_response(request, response, prefix=prefix)
-                return await _stream_response(request, response)
+                    content_type = str(response.headers.get("Content-Type")
+                                       or response.headers.get("content-type") or "").lower()
+                    if (response.status < 300 and route is not None and body and image_normalize is not None
+                            and not websocket and "text/event-stream" in content_type):
+                        limit, prefix = await _peek_sse_image_limit(response)
+                        if limit:
+                            retry_body, changed = _image_retry_body(body, limit)
+                            if retry_body is not None:
+                                response.close()
+                                print(f"[runtime] upstream image limit {limit} bytes; "
+                                      f"downscaled {changed} inline image(s) and retrying", file=sys.stderr)
+                                async with self.client.request(request.method, target, data=retry_body,
+                                                               headers=attempt_headers(),
+                                                               allow_redirects=False) as retried:
+                                    if retried.status < 400:
+                                        return await _stream_response(request, retried)
+                                    retry_headers = _append_route_id(_headers(retried.headers), route_id)
+                                    return web.Response(status=retried.status, headers=retry_headers,
+                                                        body=await retried.read())
+                        return await _stream_response(request, response, prefix=prefix)
+                    return await _stream_response(request, response)
 
 
             finally:
