@@ -1264,3 +1264,14 @@ official runtime 现在对 `/r/<40位route_id>/...` 路由的上游响应统一�
 - **状态可观测性**：`config-sync-status.json` 在 `ready` 且本轮回执的 `source_file_sha256` 与当前原始 config `sha` 一致时新增 canonical `source_sha256`；不改变成功条件、`LAST_SYNCED_SHA` 或 `targets_synced` 的语义。
 
 本地改动，尚未推送、构建镜像或部署 VPS；未修改 `.env`、生产配置或 `cpa-injector`。`account_parity.py` 当前不在 Docker 镜像 COPY 列表内，属于仓库/运维侧只读工具；`config-sync/entrypoint.sh` 的状态字段也需下次重建 config-sync 镜像后生效。旧 mapping 只是 compaction 被固定到 4170 的路径条件，不是 `invalid_prompt` 的充分原因；清掉快照后仍需复测。
+
+## 2026-12-23 发布与 VPS 更新记录
+
+- GitHub `master` 发布点：`b733dd89c66f607e7f2a37325b2b5fff1939b977`（前一提交 `6363e5a373f4b313d3161af6bb2fbb1895978851`）。
+- CI run [`51347354009`](https://github.com/HyskoaMorroh/cpa2sub2api/actions/runs/51347354009) 全绿（resolve、Python 3.9/3.12/3.13 测试、build、config-sync、updater）。
+- Docker Hub（`swhesong`，`linux/amd64` + `linux/arm64`）已推送 `latest` 与 `sha-b733dd89c66f607e7f2a37325b2b5fff1939b977`：
+  - `cpa2sub2api` digest `sha256:1f79b2f8c9a41887d9b6aad94b7e68144710a90dc7813697815e47918edd31f6`
+  - `cpa2sub2api-config-sync` digest `sha256:79cd49c6235bd5f9c7dbe1da278d25b3a64f77e1d3a030f6678195281e5e555b`
+  - `cpa2sub2api-updater` digest `sha256:59f4ee58a5fda12100bbf0978d7e5ee98c0d454cec8846c6abe3d6f5228f6e4f`
+- 首次 CI run `51346448695` 在 resolve 步骤因 `python scripts/*.py` 的 `sys.path` 不含仓库根而 `ModuleNotFoundError`；`b733dd8` 已修复并加 clean-cwd 回归。
+- VPS 建议通过既有 `cpa2sub2api-image-updater` 立即预检/切换（会成对更新 runtime/config-sync，失败自动回滚）；完整只读验收、手动兜底、回滚与账号审计命令见 [发布与VPS更新-20261223.md](docs/发布与VPS更新-20261223.md)。本次未登录 VPS、未执行 VPS 更新。
