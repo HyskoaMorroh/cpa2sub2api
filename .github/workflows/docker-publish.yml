@@ -57,6 +57,7 @@ on:
       - "README.md"
       - "DOCKER_DEPLOY.md"
       - "配置同步命令.md"
+      - "tutorial.html"
   pull_request:
     branches: [master, main]
     paths-ignore:
@@ -65,6 +66,7 @@ on:
       - "README.md"
       - "DOCKER_DEPLOY.md"
       - "配置同步命令.md"
+      - "tutorial.html"
   workflow_dispatch:
     inputs:
       platforms:
@@ -98,12 +100,20 @@ jobs:
         id: resolve
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUB2API_REPO: ${{ vars.SUB2API_REPO }}
+          CPA_REPO: ${{ vars.CPA_REPO }}
+          CPAMP_REPO: ${{ vars.CPAMP_REPO }}
         run: python scripts/resolve_upstreams.py
 
-      - name: 检查 Sub2API 模型列表契约
+      - name: 检查 Sub2API 上游配置与请求契约
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CPA_COMMIT: ${{ steps.resolve.outputs.cpa_commit }}
+          CPAMP_COMMIT: ${{ steps.resolve.outputs.cpamp_commit }}
           SUB2API_COMMIT: ${{ steps.resolve.outputs.sub2api_commit }}
+          SUB2API_REPO: ${{ vars.SUB2API_REPO }}
+          CPA_REPO: ${{ vars.CPA_REPO }}
+          CPAMP_REPO: ${{ vars.CPAMP_REPO }}
         run: python scripts/check_upstream_contract.py
 
   # ── 先测再构建。测试失败就不该产出镜像 ────────────────────────────
@@ -639,5 +649,3 @@ jobs:
           labels: ${{ steps.updater_meta.outputs.labels }}
           cache-from: type=gha,scope=cpa2sub2api-updater
           cache-to: type=gha,scope=cpa2sub2api-updater,mode=max
-
-

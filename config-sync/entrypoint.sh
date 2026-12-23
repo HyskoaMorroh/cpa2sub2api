@@ -16,6 +16,7 @@ CONFIG=${CONFIG_PATH:-/app/config.yaml}
 STATE_DIR=${CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR:-/app/state}
 STATUS=${STATE_DIR}/config-sync-status.json
 AUDIT=${STATE_DIR}/config-audit.json
+RECEIPT=${CPA2SUB2API_RELEASE_RECEIPT:-/app/out/generated-release.receipt.json}
 INTERVAL=${CONFIG_SYNC_INTERVAL:-10}
 MAX_BACKOFF=${CONFIG_SYNC_MAX_BACKOFF:-300}
 REGISTRY_STATUS=waiting
@@ -34,25 +35,44 @@ write_status() {
   status=$1
   sha=${2:-}
   error=${3:-}
-  python - "$STATUS" "$status" "$sha" "$error" "$AUDIT" <<'PY' 2>/dev/null || true
+  python - "$STATUS" "$status" "$sha" "$error" "$AUDIT" "$RECEIPT" <<'PY' 2>/dev/null || true
 import json, os, sys, time
 path, status, sha, error, audit_path = sys.argv[1:6]
+receipt_path = sys.argv[6] if len(sys.argv) > 6 else ""
+tmp_path = path + ".tmp." + str(os.getpid())
 data = {"status": status, "sha": sha, "updated": time.time(),
         "auto_sync": os.environ.get("CPA2SUB2API_AUTO_SYNC") == "1",
         "targets_synced": status == "ready" and os.environ.get("CPA2SUB2API_AUTO_SYNC") == "1"}
 if error:
     data["last_error"] = error
+# ready 只说明本轮构建/同步返回成功；附上该轮生成的 canonical source_sha256，
+# 便于把状态与账号上的 extra.cpa2sub2api_official_runtime.source_sha256 对照。
+# 仅当回执的 source_file_sha256 与当前原始配置 sha 相同才写入，避免沿用上一轮旧回执。
+if status == "ready" and receipt_path and sha:
+    try:
+        with open(receipt_path, encoding="utf-8") as handle:
+            receipt = json.load(handle)
+        source_sha = receipt.get("source_sha256")
+        if (isinstance(source_sha, str) and len(source_sha) == 64
+                and all(ch in "0123456789abcdef" for ch in source_sha)
+                and receipt.get("source_file_sha256") == sha):
+            data["source_sha256"] = source_sha
+    except (OSError, ValueError, AttributeError):
+        pass
 try:
     with open(audit_path, encoding="utf-8") as handle:
         data["audit"] = json.load(handle).get("summary")
 except (OSError, ValueError, AttributeError):
     pass
 try:
-    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+    with open(tmp_path, "w", encoding="utf-8") as handle:
         json.dump(data, handle, ensure_ascii=False)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp_path, path)
 except OSError:
-    pass
+    try:
+        os.unlink(tmp_path)
+    except OSError:
+        pass
 PY
 }
 
@@ -186,7 +206,11 @@ PY
     # Keep the previous pin during a transient health outage. Clearing it
     # would fall back to resolving HEAD precisely when the runtime is least
     # observable, which can create a binary/contract mismatch later.
-    :
+    if [ -z "${LAST_RUNTIME_PIN:-}" ]; then
+      # A fresh config-sync process must not build a contract from HEAD until
+      # the runtime exposes the commit embedded in its immutable binary.
+      return 2
+    fi
   fi
   write_settings
 }
@@ -194,10 +218,19 @@ PY
 export SETTINGS_PATH="$SETTINGS_FILE"
 
 while :; do
-  if ! probe_runtime_pin; then
-    REGISTRY_STATUS=failed
-    write_status settings_failed "" "cannot prepare sync targets"
-    log "target settings failed; skip build, activation and sync"
+  if probe_runtime_pin; then
+    :
+  else
+    pin_result=$?
+    if [ "$pin_result" -eq 2 ]; then
+      REGISTRY_STATUS=waiting
+      write_status waiting "" "waiting for a verifiable runtime binary commit"
+      log "runtime binary commit unavailable; skip source resolution, build and sync"
+    else
+      REGISTRY_STATUS=failed
+      write_status settings_failed "" "cannot prepare sync targets"
+      log "target settings failed; skip build, activation and sync"
+    fi
     sleep "$INTERVAL"
     continue
   fi

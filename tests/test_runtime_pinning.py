@@ -2,6 +2,7 @@ import base64
 import asyncio
 import hashlib
 import hmac
+import io
 import json
 import os
 import unittest
@@ -103,3 +104,50 @@ class RuntimePinningTests(unittest.TestCase):
             with self.assertRaises(runtime.OfficialRuntimeError) as raised:
                 asyncio.run(runtime_state._ensure_consumer(bundle))
         self.assertEqual(str(raised.exception), 'official_cpa_binary_commit_mismatch')
+
+    def test_drain_warning_timeout_rejects_non_finite_values(self):
+        for value in ('nan', 'inf', '-inf', 'invalid'):
+            with self.subTest(value=value), patch.dict(os.environ, {
+                    'CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT': value}):
+                runtime_state = runtime.OfficialRuntime('.')
+                self.assertEqual(runtime_state.consumer_drain_timeout, 15.0)
+        with patch.dict(os.environ, {'CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT': '0'}):
+            self.assertEqual(runtime.OfficialRuntime('.').consumer_drain_timeout, 0.0)
+
+    def test_drain_warning_never_terminates_an_active_consumer(self):
+        runtime_state = runtime.OfficialRuntime('.')
+        runtime_state.active = 1
+        runtime_state.consumer_drain_timeout = 0
+        output = io.StringIO()
+
+        async def exercise():
+            task = asyncio.create_task(runtime_state._wait_for_active_requests())
+            await asyncio.sleep(0.03)
+            self.assertFalse(task.done())
+            self.assertEqual(runtime_state.active, 1)
+            runtime_state.active = 0
+            await asyncio.wait_for(task, timeout=1)
+
+        with patch.object(runtime.sys, 'stderr', output):
+            asyncio.run(exercise())
+        self.assertIn('keeping the current consumer', output.getvalue())
+
+    def test_health_reports_pending_generation_without_switching_active_consumer(self):
+        runtime_state = runtime.OfficialRuntime('.', consumer_binary='/unused/cpa')
+        runtime_state.active = 2
+        runtime_state.consumer = SimpleNamespace(returncode=None)
+        runtime_state.consumer_generation = 'a' * 64
+        runtime_state.consumer_proof = {'pin_protocol': 1, 'bound_routes': 1}
+        runtime_state.bound_bundle = lambda: {'sha256': 'b' * 64}
+
+        async def unexpected_switch(_bundle):
+            raise AssertionError('health must not wait for or switch an active consumer')
+
+        runtime_state._ensure_consumer = unexpected_switch
+        response = asyncio.run(runtime_state.health(None))
+        value = json.loads(response.text)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(value['status'], 'draining')
+        self.assertEqual(value['active_requests'], 2)
+        self.assertEqual(value['generation'], 'a' * 64)
+        self.assertEqual(value['pending_generation'], 'b' * 64)

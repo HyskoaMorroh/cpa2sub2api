@@ -69,16 +69,20 @@ def _record(
     merged = dict(inherited or {})
     merged.update(entry)
     weight = _weight(merged.get("weight"))
-    models = merged.get("models") or []
+    models = merged.get("models")
+    model_count = len(models) if isinstance(models, list) else 0
     reasons: list[str] = []
 
+    credential = merged.get("api-key")
+    if not isinstance(credential, str) or not credential.strip():
+        reasons.append("api-key=missing")
     if merged.get("disabled") is True:
         reasons.append("disabled")
     if strategy == "weighted-round-robin" and (weight is None or weight <= 0):
         reasons.append("weight<=0")
     if _excluded_all(merged):
         reasons.append("excluded-models=*")
-    if not models:
+    if model_count == 0:
         reasons.append("models=empty")
 
     return {
@@ -86,10 +90,9 @@ def _record(
         "index": index,
         "key_index": key_index,
         "host": _host(merged.get("base-url")),
-        "name": str(merged.get("name") or merged.get("prefix") or "")[:120],
         "priority": merged.get("priority"),
         "weight": weight,
-        "models": len(models),
+        "models": model_count,
         "reasons": reasons,
     }
 
@@ -102,11 +105,16 @@ def _flat_rows(document: dict, strategy: str) -> Iterable[dict]:
         for index, entry in enumerate(entries):
             if not isinstance(entry, dict):
                 continue
+            nested = entry.get("api-key-entries")
+            if isinstance(nested, list):
+                # In OpenAI-compatibility, the parent is a provider group.
+                # Only child api-key-entries are routable credentials.
+                for key_index, key in enumerate(nested):
+                    if isinstance(key, dict):
+                        yield _record(section, index, key, strategy,
+                                      key_index=key_index, inherited=entry)
+                continue
             yield _record(section, index, entry, strategy)
-            for key_index, key in enumerate(entry.get("api-key-entries") or ()):
-                if isinstance(key, dict):
-                    yield _record(section, index, key, strategy,
-                                   key_index=key_index, inherited=entry)
 
 
 def _v8_rows(document: dict, strategy: str) -> Iterable[dict]:
@@ -151,7 +159,27 @@ def audit_document(document: dict) -> dict:
 
 
 def audit_file(path: str) -> dict:
-    document = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    class UniqueSourceLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            seen = set()
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    continue
+                key = self.construct_object(key_node, deep=deep)
+                try:
+                    if key in seen:
+                        raise ValueError("source configuration contains duplicate YAML fields")
+                    seen.add(key)
+                except TypeError:
+                    raise ValueError("source configuration contains an invalid YAML mapping key") from None
+            return super().construct_mapping(node, deep=deep)
+
+    try:
+        document = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=UniqueSourceLoader)
+    except ValueError:
+        raise ValueError("config contains duplicate or invalid YAML mapping keys") from None
+    except yaml.YAMLError:
+        raise ValueError("config YAML is invalid") from None
     if not isinstance(document, dict):
         raise ValueError("config root must be a mapping")
     return audit_document(document)

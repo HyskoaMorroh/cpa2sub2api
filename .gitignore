@@ -153,3 +153,9 @@ native-supported-sync-*/
 
 # 本机 Docker 端到端验证的运行时目录（含一次性测试口令与日志）
 e2e/.work/
+
+# 本地便携 OCR 二进制（体积大，不属于源码/镜像构建输入）
+tools/tesseract/
+
+# 文档历史快照（保留在维护者本机，不进版本库）
+*.history-*

@@ -370,6 +370,10 @@ downscaled 1 inline image(s) and retrying
 
 详细原理：[图文教程第 22 章](docs/VPS全链路部署与故障排查-20261209.html#image-compression)。
 
+2026-12-20 回归补充：每次上游尝试会重新签发一次性路由 PIN，图片缩放后的请求不会复用已消费的 nonce。第二次响应若为 SSE，runtime 会按事件流及时转发，不等到 <code>response.completed</code> 才发送首帧。已经向客户端输出内容后的断流仍不重放。
+
+本地测试覆盖 <code>/r/&lt;route_id&gt;/v1/responses</code>、重试前后 PIN 不同、上游尚未结束时首帧已到达。当前完整 unittest 为 49 项通过、5 项因缺少本机 CPA 适配器跳过；这不证明生产 CPA、VPS 或真实上游已验收。
+
 ## 0.5 非美国出口与地区优先级（2026-12-14）
 
 受限站点使用站点级 `proxy-url`，不使用全局代理。当前 `sub.omniai.cc` 的 Codex 条目和 OpenAI Compatibility key 使用：
@@ -584,6 +588,14 @@ runtime/config-sync 均 healthy
 
 自动更新链路：Watchtower 更新 updater 镜像，updater 预检并成对更新 runtime/config-sync，config-sync 自动监听 config.yaml 并同步两个目标。另提交 `94e5189`：验收窗口最低 1800 秒，同步期间每 30 秒刷新 `updated`，避免长同步误报 unhealthy。完整时间线和实际命令见 [docs/677日志分析与修复-20261217.md](docs/677日志分析与修复-20261217.md)。
 
+
+### 2026-12-18 只新增实测修复（同步说明）
+
+- 本说明同步自 `cpa-injector`：只新增模式改为逐凭据判定可用，自动探测新 Key 的未声明类型，只写本次目录实际返回有效模型的类型。
+- 只新增请求不受常规 24 小时冷却误拦；502/503/504 最多 2 轮有界重试；403/429 立即停止。
+- Gemini `/v1beta/models` 返回 400/401/403/404/405 时回退通用 `/v1/models`，实际 URL 记录在 `models_source`。
+- 完整记录见 `C:/Users/devin/Desktop/cpa-injector/docs/只新增上游实测与未声明类型修复-20261218.md`。
+
 ## 0.18 独立只新增上游配置（2026-12-17）
 
 配置生成器新增独立模式 `--add-new-upstreams`：只把 `accounts.txt` 有、原 `config.yaml` 没有的上游补进新文件，旧条目原文保留；原 `config.yaml`、常规 `out/config.official.yaml` 等生成文件都不改写。**它不是 Sub2API 增量同步**，产物仍交给原 config-sync 流程。
@@ -610,7 +622,7 @@ python cpa_account_injector.py --add-new-upstreams --target official `
 ```text
 A / A′ / B / H / M 取并集
 → 按 host + section 对应类型过滤
-→ 按系列/家族取最新两代
+→ 按产品系列取最新两代
 → 低档词过滤
 → flash 每站/每类型只保留最高等级
 → 404 只做 Key-模型 TTL
@@ -756,10 +768,10 @@ image / vision / embedding / audio / video / transcribe / content-safety
 
 | 类型 | 系列/家族 | 保留 | 特殊 |
 |---|---|---|---|
-| Codex | astra/sol/terra/luna/vega/新后缀 | 每系列最新两代 | generic 同主代；-agt/-any 双名 |
-| Claude | opus/sonnet/haiku/mythos/fable | 每家族最新两代 | 旧代下限；haiku 不是低档 |
-| Gemini | argon/carbon/hydrogen/neon/pro | 每系列最新两代 | flash 只保留最高等级 |
-| OpenAI 兼容 | Claude/Codex/Grok/DeepSeek/Gemini/Kimi 六系列 | 按家族分别两代 | 一站一条，多 Key 在 api-key-entries；六系列以外不写 |
+| Codex | astra/sol/terra/luna/vega/generic/新后缀 | **按产品系列**各留最新两代（不设跨系列下限） | generic 是独立线；-agt/-any 双名 |
+| Claude | opus/sonnet/haiku/mythos/fable | **按产品系列**各留最新两代（不设全局 family 下限） | haiku 不是低档 |
+| Gemini | argon/carbon/hydrogen/neon/pro/flash | **按产品系列**各留最新两代（不设跨系列下限） | flash 只保留最高等级 |
+| OpenAI 兼容 | Claude/Codex/Grok/DeepSeek/Gemini/Kimi 六系列 | 每一系列内再**按产品系列**分别两代 | 一站一条，多 Key 在 api-key-entries；六系列以外不写 |
 
 证据对应：
 
@@ -854,7 +866,7 @@ A/A′/B 出现
 A / A′ / B / H / M
 → 并集
 → 类型过滤
-→ 系列/家族两代
+→ 产品系列两代
 → 低档/flash
 → 404 TTL
 → config.yaml models
@@ -1098,3 +1110,157 @@ Venlacy、Windhub 归入 LinuxDo，仅检测接口。RunAnytime 可用指定截�
 ## 2026-12-17 目录范围与重开核对
 
 带凭据的选型按协议及完整路径核对。终检与本批目录检查共用冷却。声明未排除全部型号但最终仍停用的条目见 inactive_after_declaration，实际重开数查 reopened_final。安装版离线预演通过。G 批仍为旧程序生成的候选，暂缓同步。版本、验证限制和差异见[G 批复核第 7 节](docs/G批双站回读与目录复核-20261217.md)。本地改动，尚未远程更新。
+
+## 2026-12-18 保存密码弹窗与会话分类修复
+
+AnyRouter 的 Too many active login sessions 归类为 session_limit，停止该账号重试并保留队列，不触发 IP 轮换。只有明确 IP 拒绝、Cloudflare 1020/1034 或地区不可用才进入跨国低延迟健康节点选择，并对当前账号最多重试一次。
+
+保存密码登录流程现在区分前台短暂丢失与字段确实不可用。lost_foreground、lost_omnibox_focus、timeout 等传输故障会记录 password_picker_deferred，保持弹窗状态未完成并在下一轮重试，不再误记为 field_unavailable。共享 GUI 在停止任务前先处理子进程输出队列，再写中断快照，快照中的成功/失败计数与账号结果保持一致。
+
+验证记录：agentrouter-checkin/tests/run-tests.ps1 -NoUi 通过 65 项门禁，保存密码回归 977 项。真实站点登录仍需单独使用可见 Chrome 无痕窗口取得运行日志证据。
+
+## 0.21 与本地上下文守卫/CC Switch 的边界（2026-12-19）
+
+本项目的 Sub2API/runtime 负责上游账户路由；Codex 的 105 轮、1000 输入项上限已由 cpa-injector 本机过滤器（agentrouter-codex-filter）的 context guard 在请求离开本机前处理：在下一次成功 response.completed 中只把 usage.total_tokens 改为当前 Codex 自动压缩阈值+1，触发 Codex 原生压缩。该守卫在 Sub2API 之前，因此 CC Switch 无论选择 Sub2API、官方 CPA 还是其它合规 HTTPS/本机 provider，只要 Codex 经过 127.0.0.1:18181，守卫都生效；Sub2API 不需要识别或重写这个 usage。不要在本项目侧再叠加同一计数，避免双计数。详见 cpa-injector/docs/上下文守卫-自动压缩-20261219.md。
+
+## 0.22 上下文守卫与上游自动轮换协作（2026-12-20）
+
+本轮未修改本仓库调度代码：`remap_priority`/`domain_buckets` 的严格优先级分桶是同域名多 Key 冗余的原有设计（`tool.py` 的注释说明）。Sub2API 只调度最小 priority 桶，同桶失败/冷却后才降桶；输出后 `stream_failed_after_output` 不能重放。cpa-injector 使用两级缓冲：历史 `bufferModels` 依据最小轮次选择模式；重新发生输出后断流的模型升级到 `bufferAlwaysModels`，缓冲请求在内容交付前失败才重试。CCR 持久 store 与 retrieve MCP 的实现属于本机 cpa-injector。本轮没有修改本仓库调度代码、部署配置或 VPS。详见 [上下文守卫与上游自动轮换协作](docs/上下文守卫与上游自动轮换-协作说明-20261220.html)。如需改本仓库代码，必须 GitHub push + Docker Hub 镜像 + VPS 重建容器后生效。
+
+### 2026-12-20 过滤器资源保护衔接
+
+`cpa-injector` 的完整缓冲模式现在会在响应超过 `CPA_FILTER_RESPONSE_SPOOL_THRESHOLD_BYTES`（默认 8 MiB）后落到本机 0600 临时文件，并在完成、重试、取消或异常时清理。Sub2API/runtime 不读取该文件，也不改变账号调度、priority 分桶、session sticky 或输出后不重放规则。
+
+该改动只发生在 Codex → cpa-injector → CC Switch 的本机前置层。当前仓库没有修改、没有生成新镜像，也没有部署 VPS。
+
+### 2026-12-20 本机过滤器续做回执
+
+09:38 UTC 再读过滤器 HTTP health 为 filterVersion=20、state=filtering、activeRequests=4、contextGuardSignals=2、原生压缩请求/完成=2/1。仍有在途请求，不能把未完成的压缩计作成功。本回执仍只代表本机过滤器。
+
+2026-12-20 08:24 UTC 本机过滤器 CLI 与 HTTP health 均报告 filterVersion=20、state=filtering、守卫启用、bufferMinTurns=60，当时有 6 个活动请求。此前的自动重载流程已完成，本轮没有手工重启。完整本机 Node 回归通过 113/113，Windows PowerShell 5.1 工具箱写回回归通过。有效 overflowAt=95，overflowModel 为空，真实上游切模尚未验收。这是 cpa-injector 本机证据，不代表本仓库代码已修改或 VPS 已部署。本轮未改 Sub2API 调度逻辑、部署配置或线上容器。
+
+## 2026-12-20 CPA 证据与 ARM2 路由边界
+
+本轮 CPA 证据使用 A/A′/B 并集，H/M 仅用于审计。26 个凭据在线检测成功，257 个未核验，5 个站点网页登录未完成。ARM2 的 Invalid OpenAI base URL 根因是默认 http://official-cpa-runtime:8381/r/<route-id> 只在 ARM1 Docker 网络内可解析。详见 docs/CPA与Sub2API本轮证据及双站路由-20261220.md。本轮未上传、未重启、未部署、未上线。
+
+
+## 2026-12-20 17:27 UTC 全项目收尾审计
+
+- 过滤器菜单 12 已改为运行与 npm test 相同的完整 Node 回归，覆盖 filter、retry、dashboard、context guard、compression/CCR 和动态 GitHub 上游同步测试。旧菜单 1–18 行为保留，新增菜单 19–24 不变。
+- 本轮验证：npm run check 通过，npm test 117/117 通过；Windows PowerShell 5.1 工具箱写回测试通过；python -B -m unittest discover -s tests -v 48 项通过、5 项按环境跳过。跳过项需要本地 CPA 适配器二进制，不能写成端到端通过。
+- 当前本机过滤器：filterVersion=20、state=filtering、contextGuard.enabled=true、turnLimit=90、inputItemLimit=800、bufferMinTurns=60、bufferModels=gpt-6.3-astra、bufferAlwaysModels=gpt-6.3-astra、compression.enabled=true、CCR 开关为 true、activeRequests=2。仍有在途请求时不手工重启，待守护进程在 activeRequests=0 后安全重载。
+- 当前限制：overflowModel 为空，只有离线 mock 切模验证，没有真实上游切模回执。Sub2API 未发送可关联账号指纹头，accountPolicies 为空，当前学习只能按模型/窗口证据工作。真实 Codex 新会话尚未观察到带 omniroute_ccr_retrieve 工具声明的请求，CCR 现场命中仍待观察。
+- 在线核对的官方仓库 main HEAD 为 cpamp 4e38f377599b303cf08af63d6d2a98ea0c67a1cc、CLIProxyAPI eaa493953b0e41801e6db03d7deda2367e3f0bab、Sub2API fd2cd2e02eb9d99059b4f32a175a044f060eb21f。这些只作审查快照，未写成运行时硬编码依赖。Magpie 两个仓库当前缓存与远端 HEAD 一致。
+- 本轮未修改 Sub2API/CPA 服务端、VPS 配置、Docker 镜像或远程仓库，也未把本地合成测试当作真实上游长期恢复证明。
+
+
+## 2026-12-21 AgentRouter Gemini 协议与请求头修复
+
+针对 `agentrouter.org` 的 Gemini 模型，实测：`GET /v1/models` 可列模型（Codex 页能拉取），`GET /v1beta/models` 为 404（CPAMP Gemini Picker 必然失败），`POST /v1/responses` 返回 503「无可用渠道」；换用**完整 Codex CLI 请求头**（user-agent / originator / version / accept）走 Gemini 原生 `v1beta/models/...:generateContent` / `:streamGenerateContent` 返回 200。旧的 GeminiCLI 头返回 401。`base-url` 用裸 `https://agentrouter.org`，不要加 `/v1beta`；`x-goog-api-key` 由 CPA Gemini executor 自动设置。模型元数据、`priority: 20`、`weight: 1`、`request-scoped-errors` 原样保留；21 个 AgentRouter Gemini 条目的 headers 全部同步为手改模板，**Codex/Claude/OpenAI 及其他参数不动**（Codex 上游 117 条，AgentRouter Codex 21 条 priority 15）。
+
+生成器新增 `apply_agentrouter_gemini_headers()` 仅在最终写出前同步 AgentRouter Gemini headers；不是一次性手改。完整离线生成验证输出有日志 `[AgentRouter Gemini] 仅同步 Gemini 类型请求头...`。旧的会删 Codex 模型/换账号的 `apply_agentrouter_gemini_native` 已删除。21 条账号中实际仅 2 条返回 200，其余 19 条为上游分组无渠道（按用户要求保留账号，不擅自删）。完整图文教程见同文档《VPS全链路部署与故障排查》第 45 章：`docs/VPS全链路部署与故障排查-20261209.html#agentrouter-gemini-20261221`。
+
+边界：正常联网生成才会刷新动态契约；本次验证用了 `--offline --allow-cached-contracts`，不宣称已与最新 GitHub 全部参数对齐。VPS 自动更新只覆盖镜像与 config-sync，不改 `/opt/deploy/config.yaml`；源配置文件由所有者手动上传，本次未自动动 VPS。此前擅自改 Codex/VPS 的操作已全部回滚。
+
+## 2026-12-21 GPT-6.3 Astra Persistent 多上游兼容（official runtime）
+
+本轮针对 `gpt-6.3-astra` 的 Persistent 请求返回 400 做了跨上游兼容。Sub2API 错误 #55239、#55232 显示 `CPA-Codex` group70 的 apifuli 账号返回：
+
+```text
+level "disabled" not supported, valid levels: low, medium, high, xhigh, max
+```
+
+根因是 Codex UI 的 Persistent 在 Responses 线上使用 `reasoning.effort="disabled"`（可能同时带 `reasoning.experimental.persistent`）；apifuli 不接受该 wire value。Sub2API 的 `openai_reasoning_effort_policy.go` 只有在分组设置 `max_reasoning_effort` 后才对 GPT-6.3 的 `disabled` 做上限转换；当时 group70 的该字段为空，于是原值透传到 apifuli。不能为了 apifuli 把整个分组的上限设为 max，否则其他支持 Persistent 的上游也会被一起降档。因此修改只放在本仓库自己的 official runtime，不改 Sub2API、CLIProxyAPI、CPAMP 的源码。
+
+### 修复：按固定账号 route 的兼容回退
+
+已推送 `master`，提交：[925867b feat(runtime): support mixed GPT-6.3 Persistent upstreams](https://github.com/HyskoaMorroh/cpa2sub2api/commit/925867b6b2ad7825aaf60ea13813b6af1f4016c5)。
+
+修改文件：
+
+- `official_cpa_runtime.py`
+  - 新增 `_persistent_effort_fallback_body(body, error_body)`：仅当 HTTP 400、错误正文同时含 `disabled` / `not supported`、模型名含 `gpt63`（在去掉 `.` 和 `-` 后判断）、顶层 `reasoning.effort` 为 `disabled` 时，将 `effort` 设为 `max` 并移除 `reasoning.experimental.persistent`；其它情况返回 `None`。
+  - `OfficialRuntime.__init__` 增加 `_persistent_downgrades` 集合，key 为 `(bundle["sha256"], route_id, registered)`。
+  - `forward()` 第一次**原样发送**请求；仅在收到符合条件 400 后，针对当前请求重试一次并把该 route/model 记入缓存；后续相同 route/model 预先转换。bundle 重载产生新 sha 后缓存自动失效。
+  - 提取共用 `_stream_response(request, upstream)`，普通成功和兼容重试都走原流式返回语义，不把 SSE 缓冲成整包。
+  - 成功重试日志：`[runtime] route <route_id前12位> rejected Persistent effort=disabled; retrying this request with effort=max`。
+- `tests/test_persistent_effort_fallback.py`
+  - 覆盖“兼容上游收到原始 `disabled` + `experimental.persistent` 且只调用一次”；
+  - 覆盖“不支持上游返回指定 400 后用 max 重试成功，同 route 后续直接兼容，不重复撞 400”。
+
+行为边界：
+
+- 支持 Persistent 的上游：请求与以前完全一致，原生能力保留；
+- 不支持的上游：以前必然 400，现在同一请求用 max 重试恢复可用；
+- 其它模型、其它上游、普通 effort、账号、priority、weight、headers 和 `config.yaml` 不变；
+- runtime 不会修改分组上限；没有删账号或全局降档。`Ultra` 仍由 Codex 客户端解析（本机模型目录 `multi_agent_reasoning_effort=xhigh`，实际发送 `xhigh`），不因 max 上限失效；
+- 该方案是兼容回退，不是让 apifuli 原生支持 Persistent，也不是调度器级的“只选支持账号”。严格持久原生仍需要上游支持或 Sub2API 调度器账号级能力过滤。
+
+### 测试、发布与自动更新实测
+
+- 本地：新回归 2 项通过；runtime pinning/watch 8 项通过。
+- GitHub Actions [run 50774955542](https://github.com/HyskoaMorroh/cpa2sub2api/actions/runs/50774955542) 全绿：Python 3.9/3.12/3.13、resolve、build、config-sync 全部 success。
+- Docker Hub：`swhesong/cpa2sub2api:latest` 已更新，image label `org.opencontainers.image.revision=925867b6b2ad7825aaf60ea13813b6af1f4016c5`，amd64/arm64 均构建；`swhesong/cpa2sub2api-config-sync:latest` 也更新。提交基于干净发布分支，没有混入旧工作目录的未提交改动。
+- VPS 自动更新（CST）：17:56–18:07 GitHub 推送/构建/推送完成；18:35:07 updater `candidate images pulled; running config-sync release preflight`；18:35:19 `preflight passed; promoting candidate images`；runtime/config-sync 自动 Recreated/Started；18:36:44 `promoted latest successfully; release ready for 2cc087cd786472ea07682a5128520a055d2534158a6d14ee7e9a5b15631fe36f`；18:36:58 只读复核容器 running/healthy、两个容器 revision 均为 `925867b…`、config-sync `status=ready`。
+
+这次更新由 VPS 上既有的 `deploy-cpa2sub2api-image-updater-1` 自动完成，**没有手动 pull/restart**。该容器 `UPDATE_INTERVAL=3600`、`RestartPolicy=unless-stopped`，挂载 Docker socket；它只管理 `official-cpa-runtime` 与 `cpa2sub2api-config-sync`。流程为 pull → 比较 image ID → 用当前 `/opt/deploy/config.yaml` 做隔离预检 → 重建 → 等配置同步 ready/runtime healthy → 成功，失败则保持或回滚。它不管理 `sub2api`、`cli-proxy-api`，也不生成源配置。
+
+只读检验命令：
+
+```bash
+docker inspect deploy-official-cpa-runtime-1 --format '{{.State.Status}} {{.State.Health.Status}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
+docker inspect deploy-cpa2sub2api-config-sync-1 --format '{{.State.Status}} {{.State.Health.Status}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
+docker logs --since 2026-12-21T10:30:00Z deploy-cpa2sub2api-image-updater-1 2>&1 | grep -E 'checking remote latest|candidate images pulled|preflight passed|promoted latest successfully|rolling back'
+docker exec deploy-cpa2sub2api-config-sync-1 sh -c 'cat /app/state/config-sync-status.json'
+```
+
+当前前提：Sub2API 的 `CPA-Codex` group70「推理强度上限」保持 `不限制（跟随请求）`，不能设为 max；18:22 CST 只读 SQL 核对 group70 `max_reasoning_effort` 为空、`max_reasoning_effort_over_limit=downgrade`，28 个 active OpenAI 分组全部不限制。若设为 max，Sub2API 会在到达 runtime 前把 Persistent 改为 max，runtime 无法看到原始值。
+
+范围：已验证代码、Actions、镜像自动发布和容器健康；未在本轮另发真实 Codex Persistent 请求做端到端业务验收。cpa-injector 本轮无代码变更，其 `thinking.levels` 仍不含 disabled；问题不在生成配置。
+
+完整图文见同文档《VPS全链路部署与故障排查》[第 46 章](./docs/VPS全链路部署与故障排查-20261209.html#gpt63-persistent-20261221)。
+
+本轮相关的 **CPA-SmartFilter 不需要修改或重新打包**：它是独立的 Windows 本机过滤器入口，只做前置过滤、上下文守卫和流重试，不包含 cpa2sub2api 的 official runtime，也不负责把 `reasoning.effort="disabled"` 改写为 max。按固定账号 route 的兼容在服务器 runtime；继续使用当前 EXE 即可，模型刷新、配置修复、上下文守卫等既有功能不受影响。
+
+
+## 2026-12-21 上游源码提交一致性
+
+发布工作流的 resolve job 选择 CPA 最新正式 release、Sub2API HEAD 和 CPAMP HEAD，并输出各自的 40 位 commit。契约检查现在把这三项提交作为显式 ref 传入 `verify_contract(current=True)`，检查报告中三项 refs 必须与 resolve 输出逐项一致。运行时 CPA 二进制与 config-sync 的 CPA/CPAMP pin 因此由同一份解析结果验收。
+
+`tutorial.html` 已加入 push 与 pull-request 的文档路径忽略清单。文档单独变化不会触发运行镜像工作流，代码同批变化仍会触发。tag、定时和手动触发行为保持原状。
+
+在线版本核对快照（2026-12-21）：[CLIProxyAPI v8.1.35](https://github.com/router-for-me/CLIProxyAPI/releases/tag/v8.1.35)、[Sub2API v0.2.31](https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.31)、[CPAMP 稳定版 v1.14.14](https://github.com/cpamp-hq/cpamp/releases/tag/v1.14.14)。运行和构建仍动态解析提交，不把这些版本写成固定运行依赖。
+
+本地回归代码已加入三源提交对齐、陈旧 ref 拒绝与 tutorial 文档路径过滤测试。本地改动，尚未推送或部署。
+
+## 2026-12-21 official runtime 上游超时与不完整流保护
+
+`official_cpa_runtime` 的上游 HTTP 客户端现有有界连接和读空闲超时，同时保留无限制的总响应时长，避免合法长生成被总时长阈值截断。默认连接超时为 30 秒，默认读空闲超时为 300 秒。可在 runtime 环境配置 `CPA2SUB2API_UPSTREAM_CONNECT_TIMEOUT` 与 `CPA2SUB2API_UPSTREAM_READ_TIMEOUT`，单位为秒，最大值为 3600 秒；非法、非有限或非正值回退各自默认值。
+
+连接失败或响应头到达前超时返回 503，并通过 `finally` 释放活动请求租约。响应头已发出后发生读超时或传输中断时，runtime 关闭不完整流并记录脱敏错误类别，不发送第二个 HTTP 状态，也不重放已开始输出的内容。消费者应将缺少完成事件视为流失败并按已有有限重试策略处理。
+
+`.env.example` 与 `docs/official-cpa.compose.example.yml` 给出参数入口。部署用 `.env`、`docker-compose.yml` 和上游配置没有在本轮修改。定向本地测试覆盖参数校验、无总时长限制、首部前连接超时释放租约和首部后不完整流关闭。真实上游、VPS、镜像发布与端到端 Codex 调用未验证。本地改动，尚未推送或部署。
+
+## 2026-12-22 路由错误证据与持续审计补充
+
+official runtime 现在对 `/r/<40位route_id>/...` 路由的上游响应统一保留 `x-cpa-route-id`，包括上游 4xx/5xx、Persistent 兼容重试失败和图片规范化重试失败。该值以已认证的 `/r/<route_id>/` 路径为唯一权威来源，若上游伪造或返回旧的同名响应头，runtime 会先移除再写入正确 route digest。它只用于本机过滤器按窗口/模型关联脱敏限制证据，不包含账号名、API Key、Cookie、管理密钥或令牌。成功流此前已有该响应头，本轮补齐的是错误返回路径。
+
+定向 `tests.test_official_runtime_request_errors` 为 11 项通过，新增断言确认 502 错误仍携带路由摘要。全量 `python -B -m unittest discover -s tests -q` 为 84 项通过、5 项跳过，退出码 0。跳过项属于本机缺少 CPA 适配器等环境限制。
+
+本轮只修改本地 runtime、测试和文档，未推送远程仓库，未构建或发布 Docker 镜像，未修改 VPS/生产配置。
+
+## 2026-12-23 账号快照来源漂移只读审计
+
+2026-12-23 的只读诊断确认 Sub2API 线上 279 个账号仍是旧配置快照：`extra.cpa2sub2api_official_runtime.source_sha256` 全为 `02ab9d5d…`，账号 4170 的 `model_mapping` 仍只有 `{gpt-6.3-astra: gpt-6.3-astra}`；当前 `fsdownload/config.yaml` 已无该模型，canonical source 为 `645435d3…`。VPS 的 config-sync 状态、日志与回执当时没有取得，所以“状态 ready/targets_synced 与旧快照并存”的原因仍需现场核对，不能从本地推断。
+
+- **现有 `--sync` 读回已经覆盖**：`_differences` 会比较 `extra`（含 official runtime 的 source_sha256 / route_id）与 `credentials`（含 model_mapping）；最终读回仍有 `update` 时 `phase=verify_failed`，`sync_targets` 抛错、config-sync 不会据此写 ready。如果 VPS 运行当前代码，旧快照应让同步失败；优先核对 VPS 的 `/opt/deploy/config.yaml`、config-sync 日志、状态文件和 `sync-report.json`，不要把它误判成读回不检查 runtime 字段。已加回归测试固定该检测。
+- **只读审计工具**：扩展 `account_parity.py` 的 `compare`，可比较 `runtime_source_sha256` / `runtime_route_id`，并支持 `--expected-source-sha256`、`--expected-source-config`（按当前 config 计算 canonical digest）或 `--planned`（由生成批次提供预期 source），报告 `runtime_source.A/B` 的 `source_matched` / `source_stale` / `source_missing` / `source_not_matching` 与 `route_identity_mismatch`。CLI 不联网、只读本地 JSON：
+
+  ```bash
+  python -B account_parity.py --left accounts.json --expected-source-config ../config.yaml --fail-on-stale
+  ```
+
+  `--fail-on-stale` 在任一被审计账号没有预期 source 时退出 1；把管理接口的只读账号响应保存成 JSON 即可直接传入。完整字段、单快照/双站用法和证据边界见[账号快照来源漂移只读审计](docs/账号快照来源漂移只读审计-20261223.md)。
+- **状态可观测性**：`config-sync-status.json` 在 `ready` 且本轮回执的 `source_file_sha256` 与当前原始 config `sha` 一致时新增 canonical `source_sha256`；不改变成功条件、`LAST_SYNCED_SHA` 或 `targets_synced` 的语义。
+
+本地改动，尚未推送、构建镜像或部署 VPS；未修改 `.env`、生产配置或 `cpa-injector`。`account_parity.py` 当前不在 Docker 镜像 COPY 列表内，属于仓库/运维侧只读工具；`config-sync/entrypoint.sh` 的状态字段也需下次重建 config-sync 镜像后生效。旧 mapping 只是 compaction 被固定到 4170 的路径条件，不是 `invalid_prompt` 的充分原因；清掉快照后仍需复测。

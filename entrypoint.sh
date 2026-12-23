@@ -13,8 +13,11 @@ APP_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
 start_mihomo() {
     [ -n "${MIHOMO_SUBSCRIPTION_URLS:-${MIHOMO_SUBSCRIPTION_URL:-}}" ] || [ -n "${MIHOMO_PROXY_URLS:-}" ] || return 0
+    MIHOMO_PREVIOUS_UMASK=$(umask)
+    umask 077
     MIHOMO_DIR=/tmp/mihomo
     mkdir -p "$MIHOMO_DIR/providers"
+    chmod 0700 "$MIHOMO_DIR" "$MIHOMO_DIR/providers"
     python - "$MIHOMO_DIR/config.yaml" "$MIHOMO_DIR/priority.json" <<'PY'
 import concurrent.futures, ipaddress, json, os, pathlib, re, socket, sys, urllib.parse, urllib.request, yaml
 config_path, priority_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
@@ -33,20 +36,26 @@ def read_subscription(url):
         text = base64.b64decode(raw).decode("utf-8")
     parsed = yaml.safe_load(text)
     if not isinstance(parsed, dict):
-        raise SystemExit("subscription is not a Clash/Mihomo YAML document: " + url)
+        raise ValueError("subscription document is not a mapping")
     return parsed
 
-for url in subs + direct_urls:
-    parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme not in {"http", "https", "socks5", "socks5h"} or not parsed.hostname:
-        raise SystemExit("invalid proxy URL: " + url)
+for index, url in enumerate(subs + direct_urls, 1):
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        raise SystemExit("invalid proxy endpoint %d" % index) from None
+    if parsed.scheme not in {"http", "https", "socks5", "socks5h"} or not hostname:
+        raise SystemExit("invalid proxy endpoint %d" % index)
 
 proxies, names = [], []
-for url in subs:
+for index, url in enumerate(subs, 1):
     try:
         parsed = read_subscription(url)
     except Exception as exc:
-        print("skip unreadable subscription %s: %s" % (url, exc), file=sys.stderr)
+        print("skip unreadable subscription %d (error_type=%s)" %
+              (index, type(exc).__name__), file=sys.stderr)
         continue
     for item in parsed.get("proxies") or []:
         if not isinstance(item, dict) or not item.get("name"):
@@ -281,8 +290,23 @@ config = {
     "proxy-groups": proxy_groups,
     "rules": rules,
 }
-config_path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
-priority_path.write_text(json.dumps({"groups": groups, "all": names}, ensure_ascii=False), encoding="utf-8")
+def write_private(path, text):
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(str(path), flags, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            descriptor = -1
+            handle.write(text)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+write_private(config_path, yaml.safe_dump(config, sort_keys=False, allow_unicode=True))
+write_private(priority_path, json.dumps({"groups": groups, "all": names}, ensure_ascii=False))
 PY
     mihomo -d "$MIHOMO_DIR" -f "$MIHOMO_DIR/config.yaml" >/tmp/mihomo.log 2>&1 &
     if grep -q 'non-us-http' "$MIHOMO_DIR/config.yaml"; then
@@ -320,6 +344,7 @@ PY
         --history "${MIHOMO_SCORE_SAMPLES:-3}" \
         --interval "${MIHOMO_SWITCH_INTERVAL:-60}" >>/tmp/mihomo-health.log 2>&1 &
     export CPA2SUB2API_OFFICIAL_PROXY_URL="${CPA2SUB2API_OFFICIAL_PROXY_URL:-http://127.0.0.1:7890}"
+    umask "$MIHOMO_PREVIOUS_UMASK"
 }
 
 

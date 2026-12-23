@@ -1,73 +1,93 @@
 #!/usr/bin/env python3
-"""Fail fast when Sub2API adds a model-list endpoint or auth header we do not know.
-
-This is not a substitute for an end-to-end test. It is the guard that turns a
-silent runtime mismatch (the Gemini /v1beta/models incident) into a red CI run
-with an actionable message.
-"""
+"""Fail image publication when the current upstream source contract drifts."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
-import urllib.request
-
-REPO = "Wei-Shaw/sub2api"
-SOURCE = "backend/internal/service/upstream_models.go"
-ACCEPTED_AUTH = {"authorization", "x-api-key", "x-goog-api-key"}
+from typing import Callable, Mapping
 
 
-def fetch(url: str) -> str:
-    request = urllib.request.Request(url, headers={
-        "User-Agent": "cpa2sub2api-contract-check",
-        **({"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"]}
-           if os.environ.get("GITHUB_TOKEN") else {}),
-    })
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return response.read().decode("utf-8")
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+REQUIRED_FIELDS = ("platforms", "header_blocked", "header_platforms", "v8_providers")
 
 
-def latest_commit() -> str:
-    data = json.loads(fetch("https://api.github.com/repos/%s/commits?per_page=1" % REPO))
-    return str(data[0]["sha"])
+def check_contract(
+    sub2api_commit: str,
+    sub2api_repo: str,
+    verify: Callable[..., Mapping[str, object]],
+    *,
+    cpa_commit: str | None = None,
+    cpa_repo: str | None = None,
+    cpamp_commit: str | None = None,
+    cpamp_repo: str | None = None,
+) -> Mapping[str, object]:
+    """Verify the resolved source revisions against one online contract report.
+
+    The optional CPA and CPAMP pairs preserve direct callers that only check a
+    Sub2API revision. Release CI supplies all three pairs so its checked source
+    set is identical to the commits used by the runtime and config-sync images.
+    This checks source contracts and does not claim to test a running VPS.
+    """
+    if not isinstance(sub2api_commit, str) or not COMMIT_RE.fullmatch(sub2api_commit):
+        raise ValueError("SUB2API_COMMIT must be a 40-character lowercase commit SHA")
+    if not isinstance(sub2api_repo, str) or not REPOSITORY_RE.fullmatch(sub2api_repo):
+        raise ValueError("SUB2API_REPO is missing or invalid")
+    expected_refs = {sub2api_repo: sub2api_commit}
+
+    source_pairs = (("CPA_COMMIT", cpa_commit, "CPA_REPO", cpa_repo),
+                    ("CPAMP_COMMIT", cpamp_commit, "CPAMP_REPO", cpamp_repo))
+    supplied = [value is not None for _, value, _, _ in source_pairs]
+    supplied += [repo is not None for _, _, _, repo in source_pairs]
+    if any(supplied) and not all(supplied):
+        raise ValueError("CPA and CPAMP commits and repositories must be supplied together")
+    verify_kwargs = {"sub2api_ref": sub2api_commit, "offline": False, "current": True}
+    if all(supplied):
+        for commit_name, commit, repo_name, repo in source_pairs:
+            if not isinstance(commit, str) or not COMMIT_RE.fullmatch(commit):
+                raise ValueError(commit_name + " must be a 40-character lowercase commit SHA")
+            if not isinstance(repo, str) or not REPOSITORY_RE.fullmatch(repo):
+                raise ValueError(repo_name + " is missing or invalid")
+            expected_refs[repo] = commit
+            verify_kwargs[{"CPA_COMMIT": "cpa_ref", "CPAMP_COMMIT": "cpamp_ref"}[commit_name]] = commit
+        if len(expected_refs) != 3:
+            raise ValueError("CPA, CPAMP, and Sub2API repositories must be distinct")
+
+    report = verify(**verify_kwargs)
+    if not isinstance(report, Mapping):
+        raise ValueError("upstream contract verification returned no report")
+    refs = report.get("refs")
+    if not isinstance(refs, Mapping) or any(refs.get(repo) != commit for repo, commit in expected_refs.items()):
+        raise ValueError("upstream contract report did not bind every resolved source commit")
+    if report.get("all_online") is not True:
+        raise ValueError("upstream source contract was incomplete or used stale evidence")
+    for field in REQUIRED_FIELDS:
+        value = report.get(field)
+        if not isinstance(value, (dict, list, set, tuple)) or not value:
+            raise ValueError("upstream contract did not verify required field: " + field)
+    return report
 
 
 def main() -> int:
-    commit = os.environ.get("SUB2API_COMMIT", "").strip() or latest_commit()
-    source = fetch("https://raw.githubusercontent.com/%s/%s/%s" % (REPO, commit, SOURCE))
+    try:
+        import build_sub2api_release as release
 
-    # Every model-list literal in the current builders must end in /models.
-    # The runtime deliberately handles any authenticated GET path ending in
-    # /models, so a new versioned path is accepted without another hard-coded
-    # pair in official_cpa_runtime.py.
-    paths = sorted(set(re.findall(r'\"(/[^\"]*?/models)\"', source)))
-    headers = sorted(set(re.findall(r'Header\.Set\(\"([^\"]+)\"', source)))
-    auth_headers = {name.lower() for name in headers
-                    if any(part in name.lower() for part in ("authorization", "api-key", "token"))}
-    unknown_auth = sorted(auth_headers - ACCEPTED_AUTH)
-
-    print("Sub2API commit:", commit)
-    print("model-list paths:", ", ".join(paths) if paths else "(none found)")
-    print("auth headers:", ", ".join(sorted(auth_headers)) if auth_headers else "(none found)")
-
-    failed = False
-    if not paths:
-        print("::error::could not find any model-list paths in " + SOURCE, file=sys.stderr)
-        failed = True
-    bad_paths = [path for path in paths if not path.endswith("/models")]
-    if bad_paths:
-        print("::error::unsupported model-list paths: " + ", ".join(bad_paths), file=sys.stderr)
-        failed = True
-    if unknown_auth:
-        print("::error::new auth header(s) require runtime _token support: " + ", ".join(unknown_auth),
-              file=sys.stderr)
-        failed = True
-    if failed:
-        print("Update official_cpa_runtime.py (and its tests) before building.", file=sys.stderr)
-        return 1
-    print("contract check: OK")
-    return 0
+        commit = os.environ.get("SUB2API_COMMIT", "").strip()
+        repo = os.environ.get("SUB2API_REPO", "").strip()
+        cpa_commit = os.environ.get("CPA_COMMIT", "").strip()
+        cpa_repo = os.environ.get("CPA_REPO", "").strip()
+        cpamp_commit = os.environ.get("CPAMP_COMMIT", "").strip()
+        cpamp_repo = os.environ.get("CPAMP_REPO", "").strip()
+        report = check_contract(commit, repo, release.verify_contract,
+                                cpa_commit=cpa_commit, cpa_repo=cpa_repo,
+                                cpamp_commit=cpamp_commit, cpamp_repo=cpamp_repo)
+        print("Upstream source contract verified for %s, %s, and %s (%s source records)."
+              % (cpa_commit[:12], commit[:12], cpamp_commit[:12], report.get("sources", 0)))
+        return 0
+    except Exception as error:
+        print("::error::upstream contract check failed (%s)" % type(error).__name__, file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

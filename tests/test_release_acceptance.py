@@ -1,4 +1,5 @@
 import contextlib
+import copy
 import io
 import json
 import os
@@ -75,6 +76,26 @@ def health_server(state):
 
 
 class ReleaseAcceptanceTests(unittest.TestCase):
+    def test_multi_target_requires_explicit_https_shared_runtime_origin(self):
+        args = SimpleNamespace(all_targets=True, target_url="", admin_key_file="")
+        settings = {
+            "sub2api_targets": [
+                {"name": "ARM1", "base_url": "https://arm1.example.test", "admin_key_env": "KEY1"},
+                {"name": "ARM2", "base_url": "https://arm2.example.test", "admin_key_env": "KEY2"},
+            ],
+        }
+        with patch.dict(os.environ, {"KEY1": "fixture-1", "KEY2": "fixture-2",
+                                     "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": "http://official-cpa-runtime:8381"}, clear=False):
+            with patch.object(release, "AdminClient", side_effect=lambda base, key, user_agent=None: SimpleNamespace(base=base.rstrip("/"), key=key)):
+                with self.assertRaisesRegex(release.SyncError, "HTTPS"):
+                    release.resolve_target_specs(args, settings)
+
+        with patch.dict(os.environ, {"KEY1": "fixture-1", "KEY2": "fixture-2",
+                                     "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": "https://runtime.example.test/"}, clear=False):
+            with patch.object(release, "AdminClient", side_effect=lambda base, key, user_agent=None: SimpleNamespace(base=base.rstrip("/"), key=key)):
+                targets = release.resolve_target_specs(args, settings)
+        self.assertEqual([target["name"] for target in targets], ["ARM1", "ARM2"])
+
     def test_legacy_and_v8_documents_produce_the_same_account_plan(self):
         legacy = {
             "codex-api-key": [
@@ -159,31 +180,62 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(bundle["source_document"], source)
         self.assertEqual(set(official[0]["account"]["credentials"]["header_overrides"]), {runtime.SCOPE_HEADER})
 
-    def test_official_active_route_keeps_targeted_upstream_cooldowns(self):
+    def test_official_active_route_preserves_only_source_model_not_found_cooldown(self):
         active = entry("fixture-1", "one.invalid", 8)
         inactive = entry("fixture-2", "two.invalid", 2, **{"excluded-models": ["*"]})
         plan, _ = plan_for({"codex-api-key": [active, inactive]}, "official")
         enabled, disabled = [row["account"]["credentials"] for row in plan]
         self.assertTrue(enabled["temp_unschedulable_enabled"])
         rules = enabled["temp_unschedulable_rules"]
-        self.assertEqual(len(rules), 3)
-        by_code = {(rule["error_code"], rule["description"]): rule for rule in rules}
+        self.assertEqual(len(rules), 1)
+        by_code = {rule["error_code"]: rule for rule in rules}
         missing = next(rule for rule in rules if rule["error_code"] == 404)
         self.assertEqual((missing["scope"], missing["duration_minutes"]), ("model", 3))
         self.assertIn("model_not_found", missing["keywords"])
         self.assertIn("not available for this group", missing["keywords"])
-        stream = next(rule for rule in rules if rule["error_code"] == 502)
-        self.assertEqual((stream["scope"], stream["duration_minutes"]), ("model", 3))
-        self.assertIn("Upstream HTTP/2 stream failed", stream["keywords"])
-        self.assertIn("Upstream request failed after synthetic prefix", stream["keywords"])
-        disabled_chat = next(rule for rule in rules if rule["error_code"] == 400)
-        self.assertEqual((disabled_chat["scope"], disabled_chat["duration_minutes"]), ("model", 3))
-        self.assertIn("chat_completions_disabled", disabled_chat["keywords"])
-        self.assertEqual(len(by_code), 3)
+        self.assertEqual(set(by_code), {404})
         self.assertFalse(enabled["custom_error_codes_enabled"])
         self.assertEqual(enabled["custom_error_codes"], [])
         self.assertFalse(disabled["temp_unschedulable_enabled"])
         self.assertEqual(disabled["temp_unschedulable_rules"], [])
+
+    def test_classify_detects_stale_official_runtime_source_route_and_mapping(self):
+        source = {"codex-api-key": [entry("fixture-1", "one.invalid", 8)]}
+        plan, _bundle = plan_for(source, "official")
+        item = plan[0]
+        wanted = item["account"]
+        route_id = wanted["extra"]["cpa2sub2api_official_runtime"]["route_id"]
+        target = copy.deepcopy(wanted)
+        target.update(id=4170, group_ids=[10], status="active", schedulable=True)
+        groups = {item["group"]: 10}
+        current = release.classify(plan, [copy.deepcopy(target)], groups)
+        self.assertEqual((len(current["same"]), len(current["update"])), (1, 0))
+
+        # A snapshot-left account whose marker still points at an older config
+        # and whose mapping still contains a model removed from the source.
+        stale = copy.deepcopy(target)
+        stale["credentials"]["model_mapping"] = {"gpt-6.3-astra": "gpt-6.3-astra"}
+        stale["credentials"]["base_url"] = stale["credentials"]["base_url"].replace(route_id, "f" * 40)
+        stale["extra"]["cpa2sub2api_official_runtime"].update(
+            source_sha256="02ab9d5d0222862a729f845246bfecce054597470b4f1929565db3080ba10940",
+            route_id="f" * 40,
+        )
+        changes = release.classify(plan, [stale], groups)
+        self.assertEqual(len(changes["update"]), 1)
+        self.assertTrue({"credentials", "extra"} <= set(changes["update"][0]["fields"]),
+                        changes["update"][0]["fields"])
+
+        # Each stale runtime field alone is already a difference: source_sha256
+        # and route_id live in extra, model_mapping lives in credentials.
+        source_only = copy.deepcopy(target)
+        source_only["extra"]["cpa2sub2api_official_runtime"]["source_sha256"] = "0" * 64
+        self.assertEqual(release._differences(source_only, wanted, 10), ["extra"])
+        route_only = copy.deepcopy(target)
+        route_only["extra"]["cpa2sub2api_official_runtime"]["route_id"] = "f" * 40
+        self.assertEqual(release._differences(route_only, wanted, 10), ["extra"])
+        mapping_only = copy.deepcopy(target)
+        mapping_only["credentials"]["model_mapping"] = {"gpt-6.3-astra": "gpt-6.3-astra"}
+        self.assertEqual(release._differences(mapping_only, wanted, 10), ["credentials"])
 
     def test_activation_rejects_changed_staged_source_bytes(self):
         document = {"codex-api-key": [{"api-key": "synthetic-test-key",

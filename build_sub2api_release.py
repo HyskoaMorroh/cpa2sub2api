@@ -605,15 +605,15 @@ def _pinned_source_ref(kind):
     return ref
 
 
-def _current_revisions(sub2api_ref):
+def _current_revisions(sub2api_ref, cpa_ref=None, cpamp_ref=None):
     import dynamic_source_contract as dynamic
     refs = {}
     try:
         for repo in (CPA_REPO, CPAMP_REPO, SUB2API_REPO):
             if repo == CPA_REPO:
-                ref = _pinned_source_ref("cpa") or "HEAD"
+                ref = cpa_ref or _pinned_source_ref("cpa") or "HEAD"
             elif repo == CPAMP_REPO:
-                ref = _pinned_source_ref("cpamp") or CPAMP_REF
+                ref = cpamp_ref or _pinned_source_ref("cpamp") or CPAMP_REF
             else:
                 ref = "HEAD"
             refs[repo] = dynamic.resolve_revision({"repo": repo, "ref": ref})["commit"]
@@ -623,14 +623,15 @@ def _current_revisions(sub2api_ref):
     return refs, target
 
 
-def verify_contract(*, sub2api_ref: str | None = None, offline: bool = False, current: bool = False) -> dict:
+def verify_contract(*, sub2api_ref: str | None = None, offline: bool = False, current: bool = False,
+                    cpa_ref: str | None = None, cpamp_ref: str | None = None) -> dict:
     if not current:
         return _read_contract(sub2api_ref, offline)
     if offline:
         if os.environ.get("CPA2SUB2API_ALLOW_CACHED_CONTRACTS") == "1":
             return _read_contract(sub2api_ref, True)
         raise ContractError("正式转换需要在线读取 GitHub 源码，离线缓存仅供诊断。")
-    heads, target = _current_revisions(sub2api_ref)
+    heads, target = _current_revisions(sub2api_ref, cpa_ref=cpa_ref, cpamp_ref=cpamp_ref)
     current_contract = _read_contract(None, False, heads, heads[SUB2API_REPO])
     if target == heads[SUB2API_REPO]:
         current_contract["target_ref"] = sub2api_ref
@@ -2710,6 +2711,26 @@ def _target_slug(name: str) -> str:
     return slug
 
 
+def _validate_shared_runtime_origin(target_count: int) -> None:
+    """Require a shared HTTPS runtime origin when syncing more than one target.
+
+    The runtime default is intentionally usable for a single Docker network, but
+    it is unreachable from a second VPS.  Refuse that implicit default before
+    any target write so a dual-site plan cannot publish ARM1-only addresses.
+    """
+    if target_count < 2:
+        return
+    raw = os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL", "").strip()
+    parsed = urllib.parse.urlsplit(raw)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
+        raise SyncError(
+            "双站同步必须显式设置 CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL 为两站均可访问的 HTTPS 根地址；"
+            "拒绝使用 official-cpa-runtime 内网默认地址"
+        )
+    if parsed.query or parsed.fragment or parsed.path.rstrip("/") not in ("",):
+        raise SyncError("CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL 只能填写 HTTPS 根地址，不能包含路径、查询或片段")
+
+
 def resolve_target_specs(args, settings=None) -> list[dict]:
     """Resolve one legacy target or an explicit list of URL/key pairs."""
     if settings is None:
@@ -2841,6 +2862,7 @@ def resolve_target_specs(args, settings=None) -> list[dict]:
     slugs = [target["slug"] for target in targets]
     if len(set(slugs)) != len(slugs):
         raise SyncError("Sub2API 目标名称转换为报告文件名后发生重复")
+    _validate_shared_runtime_origin(len(targets))
     return targets
 
 

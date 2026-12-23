@@ -27,7 +27,7 @@ def unused_port():
 
 
 MODEL = "gpt-5.4"
-SOURCE_COMMIT = "b2e9927fc1f8be7e4c801f1bec58a8fe6c2a3f00"
+SOURCE_COMMIT = "fb3ba1e15de80ffc2465c635ce82f8e4fe70fe0d"
 CPA_BINARY = os.environ.get("CPA2SUB2API_TEST_CPA_BINARY")
 
 
@@ -121,7 +121,9 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         port = unused_port()
         self.origin = "http://127.0.0.1:%d" % port
         self.bundle = {}
-        self.contract = dict(CONTRACT, refs={release.CPA_REPO: SOURCE_COMMIT})
+        refs = dict(CONTRACT.get("refs", {}))
+        refs[release.CPA_REPO] = SOURCE_COMMIT
+        self.contract = dict(CONTRACT, refs=refs)
         with patch.dict(os.environ, {"CPA2SUB2API_OFFICIAL_RUNTIME": "official",
                     "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": self.origin,
                     "CPA2SUB2API_OFFICIAL_CPA_BASE_URL": self.cpa}):
@@ -365,9 +367,106 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         different_generation_origin = "http://127.0.0.1:%d" % unused_port()
         code, log = await asyncio.to_thread(menu_import, different_generation_origin)
         self.assertEqual(code, 1)
-        self.assertIn("已停止同步", log)
+        self.assertIn("未完成，后续目标没有执行", log)
         staged = runtime.load_bundle(self.state, staged=True)
         self.assertEqual(staged["source_sha256"], self.bundle["source_sha256"])
         self.assertNotEqual(staged["sha256"], self.bundle["sha256"])
         self.assertEqual(len(writes), 2)
         self.assertFalse(self.upstream_calls)
+
+
+class OfficialRetryStreamingTests(unittest.IsolatedAsyncioTestCase):
+    async def serve(self, app):
+        from aiohttp import web
+
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        self.addAsyncCleanup(runner.cleanup)
+        return "http://127.0.0.1:%d" % runner.addresses[0][1]
+
+    async def test_successful_image_retry_streams_before_upstream_finishes(self):
+        import aiohttp
+        from aiohttp import web
+
+        self.finish_retry_stream = asyncio.Event()
+        self.upstream_attempts = 0
+        self.upstream_pins = []
+
+        async def upstream(request):
+            self.upstream_attempts += 1
+            self.upstream_pins.append(request.headers.get(runtime.PIN_HEADER))
+            if self.upstream_attempts == 1:
+                return web.json_response({"error": {"message": "Image file is larger than 16384 bytes"}},
+                                         status=413)
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            await response.prepare(request)
+            delta = {"type": "response.output_text.delta", "delta": "first"}
+            await response.write(("event: response.output_text.delta\ndata: "
+                                  + json.dumps(delta) + "\n\n").encode("utf-8"))
+            await self.finish_retry_stream.wait()
+            completed = {"type": "response.completed", "response": {"id": "fixture-response",
+                         "status": "completed", "output": []}}
+            await response.write(("event: response.completed\ndata: "
+                                  + json.dumps(completed) + "\n\n").encode("utf-8"))
+            await response.write_eof()
+            return response
+
+        upstream_app = web.Application(client_max_size=0)
+        upstream_app.router.add_post("/v1/responses", upstream)
+        upstream_origin = await self.serve(upstream_app)
+
+        engine = runtime.OfficialRuntime(Path(tempfile.gettempdir()))
+        route_id = "a" * 40
+        route = {"identity": ["codex", upstream_origin, "b" * 64],
+                 "token": "fixture-route-token", "models": [MODEL], "disabled": False,
+                 "pin": {"headers_sha256": "c" * 64, "header_names": []}}
+        bundle = {"source_document": {"access": {"api-keys": ["fixture-key"]}},
+                  "control_token": "fixture-control", "sha256": "d" * 64, "source_sha256": "e" * 64,
+                  "binding": {"cpa_base_url": upstream_origin}, "routes": {route_id: route}}
+
+        async def no_op(*_args, **_kwargs):
+            return None
+
+        engine.bound_bundle = lambda: bundle
+        engine._ensure_consumer = no_op
+        engine.consumer_generation = bundle["sha256"]
+        engine.consumer_pin = bytes(range(32))
+        engine.consumer_routes = {route_id: "fixture-auth-id"}
+        engine.start = no_op
+        engine.close = no_op
+        engine.client = aiohttp.ClientSession(trust_env=False, auto_decompress=False,
+            cookie_jar=aiohttp.DummyCookieJar(), timeout=aiohttp.ClientTimeout(total=10))
+        self.addAsyncCleanup(engine.client.close)
+        runtime_origin = await self.serve(runtime.create_app(engine))
+        client = aiohttp.ClientSession(trust_env=False, timeout=aiohttp.ClientTimeout(total=10))
+        self.addAsyncCleanup(client.close)
+
+        image = sample_png(128)
+        self.assertGreater(len(image), 16384)
+        payload = {"model": MODEL, "stream": True,
+                   "input": [{"role": "user", "content": [{"type": "input_image",
+                   "image_url": "data:image/png;base64," + base64.b64encode(image).decode("ascii")}]}]}
+        response = None
+        try:
+            response = await asyncio.wait_for(client.post(runtime_origin + "/r/" + route_id + "/v1/responses",
+                json=payload, headers={"Authorization": "Bearer fixture-route-token"}), timeout=5)
+            async with response:
+                self.assertEqual(response.status, 200)
+                first_frame = await asyncio.wait_for(response.content.readuntil(b"\n\n"), timeout=5)
+                self.assertIn(b"response.output_text.delta", first_frame)
+                self.assertFalse(self.finish_retry_stream.is_set(),
+                                 "the retry must stream before the upstream signals completion")
+                self.finish_retry_stream.set()
+                body = await asyncio.wait_for(response.read(), timeout=5)
+                self.assertIn(b"response.completed", body)
+        finally:
+            self.finish_retry_stream.set()
+            if response is not None and not response.closed:
+                response.close()
+        self.assertEqual(self.upstream_attempts, 2)
+        self.assertEqual(len(self.upstream_pins), 2)
+        self.assertTrue(all(self.upstream_pins), "both routed attempts must carry a signed request PIN")
+        self.assertNotEqual(self.upstream_pins[0], self.upstream_pins[1],
+                            "each upstream attempt needs a fresh single-use route PIN")

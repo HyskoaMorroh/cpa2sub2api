@@ -393,3 +393,15 @@ Sub2API 的临时目录预览只接收平台、账号类型、URL、密钥和可
 ## 2026-12-17 自动更新最终验收
 
 updater 在容器内以 `/deploy/docker-compose.yml` 调用 Compose，相对 `./config.yaml` 被解析成宿主机 `/deploy/config.yaml`。修复为 `.env` 的 `CONFIG_YAML_PATH=/opt/deploy/config.yaml`，compose 的 config bind 使用该绝对路径；一次性重建 watchtower + updater 后，预检通过。2026-12-17 实际结果：preflight passed → runtime/config-sync recreated → TARGET-A/B 各更新 193 个账号 → config-sync ready、targets_synced=true；runtime/config-sync healthy；updater 05:51:29Z 记录 `promoted latest successfully`。自动更新链路：Watchtower 更新 updater 镜像，updater 预检并成对更新 runtime/config-sync，config-sync 自动同步双站；日常只需上传 config.yaml。提交 `94e5189` 增加 1800 秒验收窗口下限和 30 秒状态心跳。完整时间线、命令见[677 日志分析与修复](docs/677日志分析与修复-20261217.md)，图示见 [HTML 第 34 章](docs/VPS全链路部署与故障排查-20261209.html#auto-update-success-20261217)。
+
+
+## 2026-12-20 本机 cpa-injector 缓冲资源保护边界
+
+完整缓冲的 Responses SSE 超过 `CPA_FILTER_RESPONSE_SPOOL_THRESHOLD_BYTES`（默认 8 MiB）后写入本机 0600 临时文件，并在完成、重试、取消或异常时清理。落盘失败返回 `response_buffer_spool_failed`，不会让过滤器进程退出。该文件只存在于 Windows 本机 cpa-injector，Sub2API/runtime 不读取它，也不改变本项目的账号调度和 priority 语义。
+
+本地过滤器当前回归为 `npm run check` 通过、`npm test` 122/122。cpa2sub2api Python unittest 执行 52 项，47 项通过，5 项因缺少本机 CPA 适配器二进制跳过。以上均为本地代码证据，未表示 VPS、镜像或真实上游已部署。
+
+
+## 2026-12-21 上游源码提交验收
+
+发布前的契约门禁必须使用 resolve job 解析出的同一组 CPA、Sub2API、CPAMP commit。检查报告少任一提交或与 resolve 输出不一致时，发布 job 失败。构建继续使用动态解析结果，镜像部署 tag 保持 `latest`。本地改动，尚未推送或部署。

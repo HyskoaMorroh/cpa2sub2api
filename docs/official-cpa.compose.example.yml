@@ -110,6 +110,9 @@ services:
       # config-sync is the only generation writer in this stack. Keep the
       # runtime's own source watcher off to avoid racing its STAGED/CURRENT files.
       CPA2SUB2API_OFFICIAL_RUNTIME_SOURCE_WATCH: "0"
+      CPA2SUB2API_UPSTREAM_CONNECT_TIMEOUT: ${CPA2SUB2API_UPSTREAM_CONNECT_TIMEOUT:-30}
+      CPA2SUB2API_UPSTREAM_READ_TIMEOUT: ${CPA2SUB2API_UPSTREAM_READ_TIMEOUT:-300}
+      CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT: ${CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT:-15}
     command:
       - official-runtime
       - --listen
@@ -134,7 +137,7 @@ services:
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
     healthcheck:
-      test: [CMD, python, -c, "import json; from urllib.request import urlopen; h=json.load(urlopen('http://127.0.0.1:8381/health', timeout=35)); raise SystemExit(0 if h.get('status')=='ready' and (h.get('consumer') or {}).get('pin_protocol')==1 and (h.get('consumer') or {}).get('bound_routes',0)>0 else 1)"]
+      test: [CMD, python, -c, "import json; from urllib.request import urlopen; h=json.load(urlopen('http://127.0.0.1:8381/health', timeout=35)); raise SystemExit(0 if h.get('status') in ('ready','draining') and (h.get('consumer') or {}).get('pin_protocol')==1 and (h.get('consumer') or {}).get('bound_routes',0)>0 else 1)"]
       interval: 30s
       timeout: 15s
       retries: 3

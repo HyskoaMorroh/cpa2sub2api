@@ -658,7 +658,13 @@ def resolve_revision(source, fetch=public_source_http):
             if not tag or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,160}", tag):
                 raise ContractError("latest release tag is invalid")
             source = dict(source, ref=tag)
-        except ContractError:
+        except ContractError as error:
+            # A 404 means the repository has no published latest release. API
+            # throttling, permission errors, network failures and malformed
+            # release metadata must stay errors so the caller keeps its last
+            # verified pin instead of silently resolving a different branch.
+            if str(error) != "public source unavailable (HTTP 404)":
+                raise
             source = dict(source, ref="HEAD")
     try:
         text = _get(fetch, "https://api.github.com/repos/" + source["repo"] + "/commits/" + urllib.parse.quote(source["ref"], safe=""))

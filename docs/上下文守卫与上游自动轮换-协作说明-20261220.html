@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cpa2sub2api · 上下文守卫与上游自动轮换协作说明</title>
+<style>body{margin:0;background:#0b1118;color:#e8eef5;font-family:"Microsoft YaHei","Segoe UI",sans-serif;line-height:1.75}main{max-width:1080px;margin:auto;padding:32px 24px 70px}h1{font-size:28px}h2{margin-top:38px;border-left:5px solid #4fd1c5;padding-left:12px}h3{color:#b7e8e2}code{background:#1c2430;color:#d0c7ff;padding:2px 6px;border-radius:4px}pre{background:#070b10;border:1px solid #2b3948;border-radius:8px;padding:14px;overflow:auto;color:#a6e3d6}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #2b3948;padding:8px;vertical-align:top}th{background:#182b3b}.card{background:#141d27;border:1px solid #2b3948;border-radius:12px;padding:16px 20px;margin:14px 0}.note{border-left:5px solid #f6c453;background:#1d200f;padding:12px 16px;border-radius:8px}.cap{color:#9fafc0;font-size:13px}svg{width:100%;height:auto;background:#0d1620;border:1px solid #2b3948;border-radius:12px}a{color:#7cd4ff}</style></head>
+<body><main>
+<h1>cpa2sub2api · 上下文守卫与上游自动轮换协作说明</h1>
+<p class="cap">日期：2026-12-20 · 配套 cpa-injector 过滤器，不修改 Sub2API 服务端源码</p>
+<div class="note"><b>边界：</b>cpa2sub2api 主要负责把 CPA 凭据转换成 Sub2API 账号/配置。真实账号选择由 Sub2API 调度器完成；本机过滤器不直接改账号优先级。</div>
+
+<h2>1. 账号选择链路</h2>
+<svg viewBox="0 0 1100 250" role="img" aria-label="CPA 配置经过 cpa2sub2api 导入 Sub2API 后按优先级分桶调度">
+<g font-family="Microsoft YaHei,Arial" font-size="17" fill="#e8eef5" text-anchor="middle">
+<rect x="15" y="62" width="210" height="96" rx="12" fill="#213449" stroke="#4fd1c5"/><text x="120" y="95">CPA 凭据</text><text x="120" y="121" font-size="13">priority 大 = 优先</text>
+<rect x="275" y="55" width="250" height="110" rx="12" fill="#213449" stroke="#4fd1c5"/><text x="400" y="88">cpa2sub2api</text><text x="400" y="116" font-size="13">domain_buckets 映射</text><text x="400" y="140" font-size="13">priority 倒置成小数字</text>
+<rect x="575" y="55" width="235" height="110" rx="12" fill="#213449" stroke="#4fd1c5"/><text x="692" y="88">Sub2API 调度器</text><text x="692" y="116" font-size="13">filterByMinPriority</text><text x="692" y="140" font-size="13">只取最小桶 → 同桶再轮</text>
+<rect x="860" y="34" width="225" height="42" rx="10" fill="#203a2a" stroke="#7ee787"/><text x="972" y="61" font-size="14">chatflowsai · p=2</text>
+<rect x="860" y="88" width="225" height="42" rx="10" fill="#203a2a" stroke="#7ee787"/><text x="972" y="115" font-size="14">gogo · p=8</text>
+<rect x="860" y="142" width="225" height="42" rx="10" fill="#29263d" stroke="#b69cff"/><text x="972" y="169" font-size="14">apikey.casa · p=44</text>
+<path d="M225 110 H275 M525 110 H575 M810 110 L860 55 M810 110 L860 109 M810 110 L860 163" stroke="#4fd1c5" stroke-width="3" fill="none"/>
+<text x="950" y="222" font-size="13" fill="#f6c453">只有当前整桶不可用才会降桶</text>
+</g></svg>
+<p class="cap">图 1：CPA 高 priority 被映射成 Sub2API 低数值；Sub2API 是严格优先级分桶，不是全账号加权轮询。</p>
+
+<h2>2. 2026-12-20 现场实测：哪些长上游可用</h2>
+<p>通过 <code>config.yaml</code> / <code>accounts.txt</code> 的实际 Codex 密钥直接调用 <code>https://&lt;host&gt;/v1/responses</code>，模型 <code>gpt-6.3-astra</code>，真实发送约 15.7 万、31.5 万输入 token：</p>
+<table><thead><tr><th>站点（有 codex 配置）</th><th>小请求</th><th>约 31.5 万 token</th><th>结论</th></tr></thead><tbody>
+<tr><td>apikey.casa</td><td>200</td><td>200（314,792 input tokens，13.4s）</td><td>可用</td></tr>
+<tr><td>apifuli.com（accounts.txt）</td><td>200</td><td>200（314,792，13.6s）</td><td>可用</td></tr>
+<tr><td>gogo.aiqingxiang.xyz</td><td>200</td><td>200（314,791，43.8s）</td><td>可用但稳定性差，流式中断多</td></tr>
+<tr><td>ai.chatflowsai.com</td><td>200</td><td>200（314,791，44.4s）</td><td>可用但近期错误多</td></tr>
+<tr><td>api.duduplus.cv</td><td>200</td><td>200（314,792，94.9s）</td><td>可用但慢</td></tr>
+<tr><td>k40 / xingchiapi / openminds / jarvis / keyruo / 12zx / api666 / newapi / freegg</td><td>失败或余额/暂停/SSL</td><td>未进入长测试</td><td>本次站点级代表密钥不可用</td></tr>
+</tbody></table>
+<p class="cap">只使用每站一个代表性 Codex 密钥；不排除同站其他密钥/分组不同。测试消耗了站点额度，结果来自实际调用而非 usage_logs 历史最大值。</p>
+
+<h2>3. 为什么没有自动切到 apikey.casa</h2>
+<div class="card"><ol>
+<li>Sub2API 按 priority 升序分桶：chatflowsai(2) → gogo(8) → apikey.casa(44)。</li>
+<li>同一桶内有多账号；同一请求发生可 failover 错误会先同桶/Top 桶轮换。</li>
+<li>多个账号处于 <code>gateway_queue_full</code> / <code>gateway_concurrency_limit</code> / <code>model_cooldown</code> 时整桶才逐渐不可用。</li>
+<li>当上游已输出内容后才 502 <code>stream_failed_after_output</code> 时，Sub2API 不会再换账号重放；本地过滤器原来以 stream 模式已经转发内容，也不能安全重放。</li>
+</ol></div>
+<p>所以不是“优先级切换完全没实现”，而是“切换在输出后就停止了”。另外，OpenAI 调度器存在 session sticky，同一线程优先粘在选定账号。</p>
+
+<h2>4. cpa2sub2api 侧哪些是设计，哪些本轮不改</h2>
+<ul>
+<li><code>remap_priority</code>/<code>domain_buckets</code> 是项目已有的重要设计：同域名 key 同桶、不同域名不同桶、全局统一映射；它在 <code>tool.py</code> 的注释明确说明是为了避免把多 key 冗余退化为单 key。</li>
+<li><b>本轮未发现可直接安全修改的 BUG</b>，也没有把优先级全部改成同值；那会破坏原优先级语义。</li>
+<li>若要改变真实账号选择，需要在 Sub2API 侧调整账号 priority/冷却/会话策略，或修改 Sub2API 源码；这超出本项目的本地配置边界。</li>
+<li>本轮生成/同步代码与配置未修改；只保留已有文档与部署说明。</li>
+</ul>
+
+<h2>5. 本地过滤器补上的无缝失败重试</h2>
+<div class="card"><p>cpa-injector 对历史 <code>bufferModels</code> 按 <code>bufferMinTurns</code> 选择流式或完整缓冲。若启用门槛后再次发生 <code>*_after_content</code>，模型升级到 <code>bufferAlwaysModels</code>，后续请求不受轮次门槛限制。缓冲请求若在向 Codex 交付内容前返回 <code>response.failed</code>（如 <code>upstream_error</code>），可丢弃缓冲并按 transport 重试，再提交给 Sub2API。Sub2API 有机会重新选同桶其他账号或下一优先级桶。</p>
+<p><b>仍需诚实说明：</b>缓冲模式会牺牲增量可见性；Sub2API 真正选哪个账号不由过滤器决定；如果所有账号都失败，仍然返回最终错误。真正“逐级轮询”取决于 Sub2API 的账号状态与 priority 分桶。</p></div>
+
+<h2>6. 部署与生效</h2>
+<ul>
+<li><b>只改 cpa-injector 过滤器：</b>本机重启 <code>CPA工具箱</code> 19 即可，不必 GitHub / Docker Hub。</li>
+<li><b>若改本仓库（cpa2sub2api）代码：</b>必须 commit → push GitHub → 构建并推送 Docker 镜像（<code>CPA2SUB2API_OFFICIAL_IMAGE</code> 等现有变量）→ VPS 上 <code>docker compose pull</code>/重建对应容器，才会生效。</li>
+<li>上传目录的 <code>.env</code>、<code>config.yaml</code>、<code>docker-compose.yml</code>、<code>nginx.conf</code> 本轮只读分析，未修改。</li>
+<li>修改 Sub2API 账号 priority 等配置属于线上管理变更，需要明确授权并在生效后验证。</li>
+    <li>2026-12-20 08:24 UTC 本机 CLI 与 HTTP health 均报告 filterVersion=20、state=filtering、守卫启用和 bufferMinTurns=60，当时 activeRequests=6。现有自动重载流程已完成，本轮没有在活动请求期间手工重启。</li>
+    <li>09:38 UTC 再读 health 时 activeRequests=4、contextGuardSignals=2、原生压缩请求/完成=2/1；仍有请求在途，该计数不作为完成回执。</li>
+    <li>本机完整 Node 回归为 113/113，Windows PowerShell 5.1 工具箱写回回归通过。overflowAt=95 但 overflowModel 未配置，因此没有真实上游模型切换证据。</li>
+</ul>
+
+<h2>7. 排障检查单</h2>
+<pre>1. 过滤器状态：node filter.cjs status
+   → state=filtering / contextGuard.enabled=true / activeRequests
+2. 日志：
+   .runtime/filter.log 中的 http-error、stream-error、retry-scheduled、context-guard-*
+3. Sub2API：
+   ops_error_logs（status_code/error_type/upstream_errors/account_id/model）
+   usage_logs（成功 usage，按账号/模型统计）
+4. 上游实测：使用 config.yaml codex-api-key + headers 直连 /v1/responses，
+   先小请求，再按 15.7 万→31.5 万 token 逐级测试。
+5. 修改源码后：
+   - cpa-injector 本机：菜单19 重启
+   - cpa2sub2api 后端：GitHub push + Docker Hub + VPS deploy</pre>
+
+<h2>8. 参考</h2>
+<ul>
+<li><a href="../README.md">cpa2sub2api README</a></li>
+<li><a href="../../../cpa-injector/docs/上下文守卫与自动轮换-图文教程-20261220.html">cpa-injector 图文教程</a></li>
+<li><a href="../../../cpa-injector/docs/上下文守卫-自动压缩-20261219.md">上下文守卫详细实现</a></li>
+</ul>
+
+<h2>9. 2026-12-20 缓冲响应资源保护</h2>
+<div class="card"><p>cpa-injector 的完整缓冲响应超过 <code>CPA_FILTER_RESPONSE_SPOOL_THRESHOLD_BYTES</code>（默认 8 MiB）后落到本机 0600 临时文件，完成、重试、取消和异常都会清理。写盘失败返回 <code>response_buffer_spool_failed</code>，不会因未捕获的 SSE 回调异常退出过滤器。</p>
+<p>health/dashboard 新增 <code>responseBufferSpills</code> 与 <code>responseBufferSpillBytes</code>。它们只表示资源保护统计，不表示响应被截断或账号已切换。Sub2API/runtime 不读取本地缓冲文件，账号选择仍由原有 priority 分桶和冷却状态决定。</p>
+<p>本轮过滤器 <code>npm test</code> 为 122/122。cpa2sub2api Python unittest 执行 52 项，47 项通过，5 项因缺少本机 CPA 适配器二进制跳过。没有修改本仓库调度代码或 VPS。</p></div>
+</main>
+
+</body></html>

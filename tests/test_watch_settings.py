@@ -1,5 +1,6 @@
 import json
 import os
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -30,13 +31,64 @@ class WatchSettings(unittest.TestCase):
         # AUTO_SYNC=1 must build/activate/sync in one command; a second build or
         # a post-sync activation races the shared generation files.
         self.assertEqual(self.script.count("build_sub2api_release.py --direct --sync"), 1)
-        self.assertIn('if ! probe_runtime_pin; then', self.script)
+        self.assertIn('if probe_runtime_pin; then', self.script)
+        probe = self.script.split("probe_runtime_pin() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('if [ -z "${LAST_RUNTIME_PIN:-}" ]; then', probe)
+        self.assertIn('return 2', probe)
+        self.assertLess(probe.index('return 2'), probe.index('write_settings'))
+        self.assertIn('waiting for a verifiable runtime binary commit', self.script)
         self.assertNotIn("<<'PY' || true", self.script.split('write_settings() {',1)[1].split('\nPY\n',1)[0])
         self.assertEqual(len(self.execute('0', '2', 1)['sub2api_targets']), 1)
 
     def test_dual(self):
         self.assertEqual(len(self.execute('1', '2', 2)['sub2api_targets']), 2)
         self.assertEqual(len(self.execute('1', '1', 1)['sub2api_targets']), 1)
+    def test_status_writer_uses_a_writer_specific_atomic_temp_path(self):
+        status = self.script.split("write_status() {", 1)[1].split("\nPY\n", 1)[0]
+        code = status.split("<<'PY' 2>/dev/null || true\n", 1)[1]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config-sync-status.json")
+            audit = os.path.join(folder, "config-audit.json")
+            argv = ["python", path, "syncing", "a" * 64, "", audit]
+            with patch.dict(os.environ, {"CPA2SUB2API_AUTO_SYNC": "0"}, clear=True), \
+                    patch("sys.argv", argv), patch("builtins.open", mock_open()), \
+                    patch("os.getpid", return_value=12345), patch("os.replace") as replace:
+                exec(code, {})
+            replace.assert_called_once_with(path + ".tmp.12345", path)
+
+    def test_status_writer_records_the_matching_receipt_source_sha(self):
+        status = self.script.split("write_status() {", 1)[1].split("\nPY\n", 1)[0]
+        code = status.split("<<'PY' 2>/dev/null || true\n", 1)[1]
+        self.assertIn('"$AUDIT" "$RECEIPT"', self.script)
+        self.assertIn("CPA2SUB2API_RELEASE_RECEIPT:-/app/out/generated-release.receipt.json", self.script)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config-sync-status.json")
+            audit = os.path.join(folder, "config-audit.json")
+            receipt = os.path.join(folder, "generated-release.receipt.json")
+            raw_sha, source_sha = "a" * 64, "b" * 64
+            Path(receipt).write_text(json.dumps(
+                {"source_sha256": source_sha, "source_file_sha256": raw_sha}), encoding="utf-8")
+
+            def run(state):
+                argv = ["python", path, state, raw_sha, "", audit, receipt]
+                with patch.dict(os.environ, {"CPA2SUB2API_AUTO_SYNC": "1"}, clear=True), \
+                        patch("sys.argv", argv):
+                    exec(code, {})
+                return json.loads(Path(path).read_text(encoding="utf-8"))
+
+            ready = run("ready")
+            self.assertEqual((ready["status"], ready["targets_synced"], ready["source_sha256"]),
+                             ("ready", True, source_sha))
+            syncing = run("syncing")
+            self.assertNotIn("source_sha256", syncing)
+
+            # A receipt left by an earlier config must not be attached to this
+            # ready status when the raw config sha no longer matches it.
+            Path(receipt).write_text(json.dumps(
+                {"source_sha256": "c" * 64, "source_file_sha256": "d" * 64}), encoding="utf-8")
+            mismatch = run("ready")
+            self.assertEqual(mismatch["status"], "ready")
+            self.assertNotIn("source_sha256", mismatch)
 
     def test_partial_or_bad(self):
         for arg in [('1','2',0),('1','2',1),('1','2',2,True),('invalid','1',1)]:

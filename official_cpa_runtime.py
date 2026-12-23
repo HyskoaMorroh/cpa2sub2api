@@ -8,6 +8,7 @@ import copy
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import subprocess
@@ -63,17 +64,32 @@ def _image_limit_from_error(body: bytes) -> int | None:
 
 
 def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = None) -> bytes | None:
-    """Translate Codex GPT-6.3 Persistent for an upstream that rejects it.
+    """Translate Codex GPT-6.3 Persistent mode for an upstream that rejects it.
 
     Codex sends reasoning.effort="disabled" (and may include
-    reasoning.experimental.persistent) for its Persistent mode.  Supporting
-    upstreams receive that body untouched.  Only when the upstream explicitly
-    rejects effort "disabled" do we retry this request with the highest level
-    it lists (max), dropping only the experimental Persistent block.
+    reasoning.experimental.persistent) for its UI Persistent mode.  Some
+    OpenAI-compatible upstreams accept it; others return HTTP 400 such as
+    ``level "disabled" not supported, valid levels: low, medium, high, xhigh, max``.
+    Only after that exact rejection, retry *this request* with effort max and
+    without experimental.persistent.  Compatible upstreams still receive the
+    original body untouched.  Returns the replacement JSON bytes, or None when
+    the body/error is not a GPT-6.3 Persistent fallback case.
     """
     if error_body is not None:
-        text = error_body.decode("utf-8", "replace").lower()
-        if "disabled" not in text or "not supported" not in text:
+        try:
+            payload = json.loads(error_body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return None
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if not isinstance(error, dict):
+            return None
+        message = str(error.get("message") or "").strip().lower()
+        param = str(error.get("param") or "").strip().lower()
+        level_message = re.search(r'\blevel\s+["\']disabled["\']\s+not supported\b', message)
+        if param:
+            if param != "reasoning.effort" or "disabled" not in message or "not supported" not in message:
+                return None
+        elif not level_message:
             return None
     try:
         value = json.loads(body)
@@ -81,8 +97,8 @@ def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = Non
         return None
     if not isinstance(value, dict):
         return None
-    model = str(value.get("model") or "").lower()
-    if "gpt63" not in model.replace(".", "").replace("-", ""):
+    model = str(value.get("model") or "").strip().lower()
+    if not re.match(r"^gpt[-.]6[.]3(?:[-.]|$)", model):
         return None
     reasoning = value.get("reasoning")
     if not isinstance(reasoning, dict) or str(reasoning.get("effort") or "").strip().lower() != "disabled":
@@ -305,31 +321,13 @@ def build_plan(document, entries, seconds, contract, report, concurrency, keep_p
             if not snapshots or any(snapshot != snapshots[0] for snapshot in snapshots):
                 raise RoutePinError("source_route_headers_ambiguous")
             routes[route_id]["pin"] = snapshots[0]
-            model_not_found_rules = [rule for rule in account["credentials"].get("temp_unschedulable_rules", ())
-                                     if rule["error_code"] == 404 and rule["scope"] == "model"]
-            route_cooldown_rules = list(model_not_found_rules)
-            # The official runtime owns upstream retries, so Sub2API normally
-            # keeps only the model-not-found rule. These two targeted rules are
-            # narrow exceptions: a failed upstream HTTP/2 stream after output
-            # and an upstream that has disabled chat completions should cool
-            # only that account+model, allowing the next request to choose a
-            # different route. Do not add broad 5xx cooling here: a runtime
-            # outage would otherwise cool every route.
-            route_cooldown_rules.append({
-                "error_code": 502,
-                "keywords": ["Upstream HTTP/2 stream failed", "upstream_http2_stream_error",
-                             "Upstream request failed after synthetic prefix"],
-                "duration_minutes": 3,
-                "scope": "model",
-                "description": "Configured protection; upstream stream/synthetic-prefix failure",
-            })
-            route_cooldown_rules.append({
-                "error_code": 400,
-                "keywords": ["chat_completions_disabled"],
-                "duration_minutes": 3,
-                "scope": "model",
-                "description": "Configured protection; upstream disabled chat completions",
-            })
+            # Preserve only the source config's model-not-found behavior.
+            # Transport and compatibility errors are exported for diagnosis,
+            # but must not silently change Sub2API account selection.
+            route_cooldown_rules = [
+                rule for rule in account["credentials"].get("temp_unschedulable_rules", ())
+                if rule["error_code"] == 404 and rule["scope"] == "model"
+            ]
         route_headers = dict(account["credentials"].get("header_overrides") or {})
         route_headers[SCOPE_HEADER] = scope_template
         account["credentials"].update({"base_url": binding["base_url"] + "/r/" + route_id,
@@ -494,15 +492,72 @@ def _headers(headers, *, request=False, preserve_auth=False, preserve_scope=Fals
     return [(key, value) for key, value in headers.items() if key.lower() not in blocked]
 
 
-async def _stream_response(request, upstream):
+def _append_route_id(headers, route_id):
+    """Attach the opaque route identity to every route-scoped response.
+
+    Successful streams already use this identity.  Error responses must carry
+    it as well because the local Codex filter learns limit evidence from the
+    response that actually failed.  The value is a route digest, never a source
+    account name, credential, or token.
+    """
+    if not isinstance(route_id, str) or not re.fullmatch(r"[0-9a-f]{40}", route_id):
+        return headers
+    # The authenticated /r/<id>/ path is authoritative. Do not let an
+    # upstream response spoof or stale this correlation value.
+    filtered = [(key, value) for key, value in headers if str(key).lower() != "x-cpa-route-id"]
+    filtered.append(("x-cpa-route-id", route_id))
+    return filtered
+
+
+async def _stream_response(request, upstream, *, route_id=None):
+    import aiohttp
     from aiohttp import web
 
-    response = web.StreamResponse(status=upstream.status, headers=_headers(upstream.headers))
+    if route_id is None:
+        raw_path = getattr(getattr(request, "rel_url", None), "raw_path", "")
+        match = re.fullmatch(r"/r/([0-9a-f]{40})/.*", str(raw_path))
+        route_id = match[1] if match else None
+    response_headers = _headers(upstream.headers)
+    # The route id is already present in the authenticated /r/<id>/ URL.
+    # Returning the same opaque digest lets the local context guard associate
+    # limit evidence with one stable upstream route without exposing an API key,
+    # credential token, or source account name.
+    response_headers = _append_route_id(response_headers, route_id)
+    response = web.StreamResponse(status=upstream.status, headers=response_headers)
     await response.prepare(request)
-    async for chunk in upstream.content.iter_any():
-        await response.write(chunk)
+    try:
+        async for chunk in upstream.content.iter_any():
+            await response.write(chunk)
+    except (asyncio.TimeoutError, aiohttp.ClientError, OSError) as exc:
+        # Headers may already be committed. End the incomplete stream without
+        # trying to send a second HTTP status; callers can detect the missing
+        # protocol completion event and apply their own bounded retry policy.
+        response.force_close()
+        print(f"[runtime] upstream response interrupted error={type(exc).__name__}; closing incomplete response",
+              file=sys.stderr)
+        return response
     await response.write_eof()
     return response
+
+
+def _bounded_timeout_seconds(name, default):
+    try:
+        value = float(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return float(default)
+    if not math.isfinite(value) or value <= 0:
+        return float(default)
+    return min(value, 3600.0)
+
+
+def _upstream_client_timeout():
+    import aiohttp
+
+    connect = _bounded_timeout_seconds("CPA2SUB2API_UPSTREAM_CONNECT_TIMEOUT", 30.0)
+    read = _bounded_timeout_seconds("CPA2SUB2API_UPSTREAM_READ_TIMEOUT", 300.0)
+    # Keep total unset so a healthy long generation can finish. Connection and
+    # per-read idle limits still release a lease when an upstream stalls.
+    return aiohttp.ClientTimeout(total=None, connect=connect, sock_connect=connect, sock_read=read)
 
 
 def _path(path):
@@ -538,6 +593,8 @@ class OfficialRuntime:
         self.client = None
         self.errors = {}
         self.pending = {}
+        self.pending_refs = {}
+        self.pending_guard = asyncio.Lock()
         self.consumer_binary = Path(consumer_binary).resolve() if consumer_binary else None
         self.consumer_workdir = Path(consumer_workdir).resolve() if consumer_workdir else None
         self.consumer = None
@@ -554,13 +611,50 @@ class OfficialRuntime:
         self._watch_task = None
         self.activate_lock = asyncio.Lock()
         try:
-            self.consumer_drain_timeout = max(
-                0.0, float(os.environ.get("CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT", "15")))
+            drain_warning_after = float(os.environ.get("CPA2SUB2API_CONSUMER_DRAIN_TIMEOUT", "15"))
+            self.consumer_drain_timeout = (drain_warning_after if math.isfinite(drain_warning_after)
+                                           and drain_warning_after >= 0 else 15.0)
         except (TypeError, ValueError):
             self.consumer_drain_timeout = 15.0
         self.active = 0
-        # (bundle hash, route, registered model): upstream rejected Persistent.
+        # Per bundle route/model accounts that rejected Codex Persistent as "disabled".
+        # The next request for that exact route degrades before sending; a new bundle hash resets it.
         self._persistent_downgrades = set()
+
+    async def _acquire_scope(self, scope_key):
+        """Serialize the same request scope without retaining idle lock entries."""
+        if scope_key is None:
+            return None
+        async with self.pending_guard:
+            lock = self.pending.get(scope_key)
+            if lock is None:
+                lock = asyncio.Lock()
+                self.pending[scope_key] = lock
+                self.pending_refs[scope_key] = 0
+            self.pending_refs[scope_key] += 1
+        try:
+            await lock.acquire()
+        except BaseException:
+            await self._release_scope_ref(scope_key, lock, acquired=False)
+            raise
+        return lock
+
+    async def _release_scope_ref(self, scope_key, lock, *, acquired):
+        if acquired:
+            lock.release()
+        async with self.pending_guard:
+            if self.pending.get(scope_key) is not lock:
+                return
+            remaining = self.pending_refs.get(scope_key, 1) - 1
+            if remaining <= 0:
+                self.pending.pop(scope_key, None)
+                self.pending_refs.pop(scope_key, None)
+            else:
+                self.pending_refs[scope_key] = remaining
+
+    async def _release_scope(self, scope_key, lock):
+        if scope_key is not None and lock is not None:
+            await self._release_scope_ref(scope_key, lock, acquired=True)
 
     def _source_document(self, bundle):
         import build_sub2api_release as release
@@ -688,7 +782,7 @@ class OfficialRuntime:
         import aiohttp
 
         self.client = aiohttp.ClientSession(trust_env=False, auto_decompress=False,
-            cookie_jar=aiohttp.DummyCookieJar(), timeout=aiohttp.ClientTimeout(total=None),
+            cookie_jar=aiohttp.DummyCookieJar(), timeout=_upstream_client_timeout(),
             skip_auto_headers={"User-Agent", "Content-Type"})
         if self.source_config:
             watch_enabled = self._source_watch_enabled()
@@ -755,6 +849,16 @@ class OfficialRuntime:
         self.binary_commit = version[2]
         return version
 
+    async def _wait_for_active_requests(self):
+        warning_deadline = time.monotonic() + self.consumer_drain_timeout
+        warned = False
+        while self.active:
+            if not warned and time.monotonic() >= warning_deadline:
+                print("[runtime] active request drain exceeded warning threshold; "
+                      "keeping the current consumer until all streams finish", file=sys.stderr)
+                warned = True
+            await asyncio.sleep(0.05)
+
     async def _ensure_consumer(self, bundle):
         if self.consumer_binary is None:
             if any(not route["disabled"] for route in bundle["routes"].values()):
@@ -775,13 +879,7 @@ class OfficialRuntime:
                 raise OfficialRuntimeError("official_cpa_binary_commit_mismatch")
             if re.fullmatch(r"v\d+\.\d+\.\d+", expected) and version[1].lstrip("v") != expected.lstrip("v"):
                 raise OfficialRuntimeError("official_cpa_binary_version_mismatch")
-            drain_deadline = time.monotonic() + self.consumer_drain_timeout
-            while self.active:
-                if time.monotonic() >= drain_deadline:
-                    print("[runtime] active request drain timed out; forcing consumer switch",
-                          file=sys.stderr)
-                    break
-                await asyncio.sleep(0.05)
+            await self._wait_for_active_requests()
             await self._stop_consumer()
             generation = self.state_dir / "generations" / bundle["sha256"]
             workdir = self.consumer_workdir or self.consumer_binary.parent
@@ -890,6 +988,14 @@ class OfficialRuntime:
 
         try:
             bundle = self.bound_bundle()
+            consumer_alive = self.consumer is not None and self.consumer.returncode is None
+            if consumer_alive and self.active and self.consumer_generation != bundle["sha256"]:
+                return web.json_response({"status": "draining", "active_requests": self.active,
+                                          "generation": self.consumer_generation,
+                                          "pending_generation": bundle["sha256"], "official_cpa": True,
+                                          "consumer": self.consumer_proof,
+                                          "external_consumer": self.consumer_binary is None,
+                                          "drain_warning_after_seconds": self.consumer_drain_timeout})
             await self._ensure_consumer(bundle)
         except (OfficialRuntimeError, OSError, ValueError) as exc:
             try:
@@ -912,7 +1018,9 @@ class OfficialRuntime:
                                       "external_consumer": self.consumer_binary is None}, status=200)
         return web.json_response({"status": "ready", "source_sha256": bundle["source_sha256"],
                                   "generation": bundle["sha256"], "official_cpa": True,
-                                  "consumer": self.consumer_proof, "external_consumer": self.consumer_binary is None})
+                                  "consumer": self.consumer_proof, "external_consumer": self.consumer_binary is None,
+                                  "active_requests": self.active,
+                                  "drain_warning_after_seconds": self.consumer_drain_timeout})
 
     async def forward(self, request):
         from aiohttp import WSServerHandshakeError, web
@@ -980,7 +1088,14 @@ class OfficialRuntime:
                     resource, separator, operation = path[len("/v1beta/models/"):].rpartition(":")
                     model = unquote(resource if separator else operation)
                 else:
-                    value = json.loads(body) if body else {}
+                    try:
+                        value = json.loads(body) if body else {}
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        return web.json_response({"error": {
+                            "type": "invalid_request_error",
+                            "code": "invalid_json",
+                            "message": "Request body must be valid JSON.",
+                        }}, status=400)
                     model = value.get("model") if isinstance(value, dict) else None
                 try:
                     registered = _registered_model(route, model)
@@ -992,6 +1107,10 @@ class OfficialRuntime:
                     else:
                         value["model"] = registered
                         body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                # If this same pinned route+model previously rejected Codex's
+                # Persistent wire value, only that route's request is degraded
+                # proactively. Other routes keep effort=disabled and can use
+                # Persistent natively.
                 if (bundle["sha256"], route_id, registered) in self._persistent_downgrades:
                     fallback_body = _persistent_effort_fallback_body(body)
                     if fallback_body is not None:
@@ -1002,17 +1121,22 @@ class OfficialRuntime:
             keys = client_keys(bundle["source_document"])
             original_auth = full and token in keys
             headers = _headers(request.headers, request=True, preserve_auth=original_auth, preserve_scope=full)
-            if route is not None:
-                snapshot = route["pin"]
-                headers = [(name, value) for name, value in headers if name.lower() not in snapshot["header_names"]]
-                headers.append((PIN_HEADER, _pin_header(
-                    self.consumer_pin, bundle, route_id, self.consumer_routes[route_id],
-                    route["identity"][2], snapshot["headers_sha256"], request.method, target.raw_path_qs)))
-            elif keys and not original_auth:
-                headers.append(("Authorization", "Bearer " + keys[0]))
+
+            def attempt_headers():
+                result = list(headers)
+                if route is not None:
+                    snapshot = route["pin"]
+                    result = [(name, value) for name, value in result if name.lower() not in snapshot["header_names"]]
+                    result.append((PIN_HEADER, _pin_header(
+                        self.consumer_pin, bundle, route_id, self.consumer_routes[route_id],
+                        route["identity"][2], snapshot["headers_sha256"], request.method, target.raw_path_qs)))
+                elif keys and not original_auth:
+                    result.append(("Authorization", "Bearer " + keys[0]))
+                return result
+
             if websocket:
                 try:
-                    return await self._websocket(request, target, headers, route)
+                    return await self._websocket(request, target, attempt_headers(), route)
                 except WSServerHandshakeError as exc:
                     if route is not None and exc.status in {401, 403}:
                         return web.Response(status=exc.status)
@@ -1020,39 +1144,35 @@ class OfficialRuntime:
             scope = request.headers.get(SCOPE_HEADER, "") if route is not None else ""
             scope_key = ((bundle["sha256"], route_id, scope)
                          if scope and bundle.get("scope_variable_open", "{{") not in scope else None)
-            now = time.monotonic()
-            self.errors = {key: value for key, value in self.errors.items() if value[0] > now}
-            if scope_key in self.pending:
-                await self.pending[scope_key].wait()
-            if scope_key in self.errors:
-                _, status, response_headers, response_body = self.errors[scope_key]
-                return web.Response(status=status, headers=response_headers, body=response_body)
-            if scope_key is not None:
-                self.pending[scope_key] = asyncio.Event()
+            # Serialize concurrent calls sharing one request scope, but do not
+            # retain completed transient errors. Sub2API may retry the same
+            # request ID against this account after a 429/5xx; a completed-error
+            # cache would replay the first failure instead of allowing a retry.
+            scope_lock = await self._acquire_scope(scope_key)
             try:
-                async with self.client.request(request.method, target, data=body, headers=headers, allow_redirects=False) as response:
-                    response_headers = _headers(response.headers)
+                async with self.client.request(request.method, target, data=body, headers=attempt_headers(), allow_redirects=False) as response:
+                    response_headers = _append_route_id(_headers(response.headers), route_id)
                     if response.status >= 400:
                         status = response.status
                         response_body = await response.read()
-                        # Mixed-upstream compatibility: first send the request
-                        # exactly as Codex wrote it.  Only if this selected
-                        # upstream rejects Persistent "disabled" do we retry
-                        # this single request at max.  Compatible routes keep
-                        # native Persistent and are never rewritten.
+                        # Compatibility for mixed upstreams: try the original
+                        # Persistent request first. Only if the selected route
+                        # rejects effort "disabled" do we retry this one
+                        # request with effort max; compatible routes are never
+                        # rewritten and keep native Persistent.
                         if response.status == 400 and route is not None and body:
-                            fallback_body = _persistent_effort_fallback_body(body, response_body)
-                            if fallback_body is not None:
-                                self._persistent_downgrades.add((bundle["sha256"], route_id, registered))
-                                print(f"[runtime] route {route_id[:12]} rejected Persistent effort=disabled; retrying this request with effort=max", file=sys.stderr)
-                                async with self.client.request(request.method, target, data=fallback_body,
-                                                               headers=headers, allow_redirects=False) as retried:
+                            persistent_body = _persistent_effort_fallback_body(body, response_body)
+                            if persistent_body is not None:
+                                print(f"[runtime] persistent_effort_unsupported model={registered}; retrying once", file=sys.stderr)
+                                async with self.client.request(request.method, target, data=persistent_body,
+                                                               headers=attempt_headers(), allow_redirects=False) as retried:
                                     if retried.status < 400:
+                                        self._persistent_downgrades.add((bundle["sha256"], route_id, registered))
                                         return await _stream_response(request, retried)
-                                    response_headers = _headers(retried.headers)
+                                    response_headers = _append_route_id(_headers(retried.headers), route_id)
                                     response_body = await retried.read()
                                     status = retried.status
-                                    body = fallback_body
+                                    body = persistent_body
                         if response.status in (400, 413) and image_normalize is not None and body:
                             limit = _image_limit_from_error(response_body)
                             retry_body = None
@@ -1068,12 +1188,11 @@ class OfficialRuntime:
                                     retry_body = None
                             if retry_body is not None:
                                 async with self.client.request(request.method, target, data=retry_body,
-                                                               headers=headers, allow_redirects=False) as retried:
-                                    retry_headers = _headers(retried.headers)
-                                    retry_body_response = await retried.read()
+                                                               headers=attempt_headers(), allow_redirects=False) as retried:
                                     if retried.status < 400:
-                                        return web.Response(status=retried.status, headers=retry_headers,
-                                                            body=retry_body_response)
+                                        return await _stream_response(request, retried)
+                                    retry_headers = _append_route_id(_headers(retried.headers), route_id)
+                                    retry_body_response = await retried.read()
                                     response_body = retry_body_response
                                     response_headers = retry_headers
                                     status = retried.status
@@ -1081,15 +1200,13 @@ class OfficialRuntime:
                         # belongs to this attempt only.  Never cache it for the
                         # session scope, or a later valid request would inherit
                         # the previous failure for an hour.
-                        if scope_key is not None and status in {429, 500, 502, 503, 504, 524}:
-                            self.errors[scope_key] = (time.monotonic() + 3600, status, response_headers, response_body)
                         return web.Response(status=status, headers=response_headers, body=response_body)
                     return await _stream_response(request, response)
+
+
             finally:
-                event = self.pending.pop(scope_key, None)
-                if event is not None:
-                    event.set()
-        except (OfficialRuntimeError, OSError, ValueError):
+                await self._release_scope(scope_key, scope_lock)
+        except (OfficialRuntimeError, KeyError, OSError, TypeError, ValueError):
             return web.json_response({"error": "official_cpa_runtime_source_or_request_invalid"}, status=503)
         finally:
             if leased:
