@@ -9,6 +9,14 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 
+# `python scripts/resolve_upstreams.py` puts only ``scripts/`` on sys.path.
+# The source-contract helpers live at the repository root, so make the checkout
+# root importable before main() imports build_sub2api_release/dynamic_source_contract.
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+
 REPOSITORY_KEYS = ("CPA_REPO", "SUB2API_REPO", "CPAMP_REPO")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")

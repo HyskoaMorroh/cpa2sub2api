@@ -5,7 +5,16 @@ from __future__ import annotations
 import os
 import re
 import sys
+from pathlib import Path
 from typing import Callable, Mapping
+
+
+# Same entry-point rule as resolve_upstreams.py: the workflow invokes this file
+# directly, so only scripts/ is on sys.path by default. Add the checkout root
+# so build_sub2api_release and its root-level helpers can be imported.
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")

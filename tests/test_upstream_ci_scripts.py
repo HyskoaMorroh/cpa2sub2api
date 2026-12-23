@@ -1,5 +1,9 @@
 import importlib.util
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -17,6 +21,24 @@ def load_script(name):
 
 
 class UpstreamCIScriptTests(unittest.TestCase):
+    def test_workflow_scripts_import_root_helpers_when_run_from_a_clean_cwd(self):
+        # The workflow runs ``python scripts/<name>.py`` from the checkout root.
+        # Python then puts scripts/, not the repo root, on sys.path. The scripts
+        # import build_sub2api_release/dynamic_source_contract, so a regression
+        # here fails both resolve and contract-check jobs before any build.
+        env = {**os.environ, "CPA_REPO": "not-a-valid-repository",
+               "SUB2API_REPO": "example/sub2api", "CPAMP_REPO": "example/cpamp"}
+        for script, expected_error in (
+                ("resolve_upstreams.py", "ValueError"),
+                ("check_upstream_contract.py", "ValueError")):
+            with tempfile.TemporaryDirectory(prefix="cpa2sub2api-ci-script-") as tmp:
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts" / script)],
+                    cwd=tmp, env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(expected_error, result.stderr)
+            self.assertNotIn("ModuleNotFoundError", result.stderr)
+
     def test_every_python_script_invoked_by_the_release_workflow_exists(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         invoked = re.findall(r"(?m)^\s*run:\s*python\s+(scripts/[^\s]+)", workflow)
