@@ -198,6 +198,14 @@ docker compose --profile official-cpa up -d --force-recreate --no-deps watchtowe
 
 此后不再需要手工为每次发版停止 updater 或手动 pull/recreate runtime/config-sync。updater 容器内通过 `.env` 的绝对路径 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 调用 Compose，避免相对 `./config.yaml` 被解析到宿主机错误目录 `/deploy`。
 
+#### 同 revision 的定时重建默认不自动 promote
+
+Docker Hub 的 `latest` 可能被定时任务用**相同 git revision 再次重建**（换入更新的 CLIProxyAPI/Mihomo/基础镜像），digest 会变而 revision label 不变。把它当成普通发版替换正在服务的 runtime，可能出现“新候选健康检查不 ready、旧状态 pin 切换不过来”的风险。updater 现在比较候选与当前镜像的 `org.opencontainers.image.revision`：**runtime 与 config-sync 都只是同 revision 重建时跳过本次 promote，保留已经验证过的当前容器**；真正的新 commit 才进入预检/切换。
+
+确认过某次同 revision 重建可用、要显式升级时，在 updater 环境里设 `ALLOW_SAME_REVISION_REBUILD=1`（compose 的 `cpa2sub2api-image-updater.environment`，改后重建 updater）。否则保持默认值 `0`。更新后仍按原流程：先预检，再切换，失败自动回滚。
+
+另外，runtime `/health` 在激活锁被占用（drain、探测新二进制或启动 consumer）时会**立即返回 `status: starting` 的 503 并带 `binary_commit`/`consumer.commit`**，不再让 config-sync 的 8 秒探针排在 30 秒激活流程后面。正常 ready 后仍返回原来的 ready 结构；config-sync 继续只接受 40 位 commit，不放宽 pin 校验。
+
 VPS 只保留：
 
 ```text

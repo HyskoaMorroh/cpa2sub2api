@@ -56,6 +56,10 @@ image_id() {
   docker inspect -f '{{.Image}}' "$cid"
 }
 
+image_revision() {
+  docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null || true
+}
+
 wait_ready() {
   # Wait for a *new* status update, not the old ready file left on the volume.
   old_updated="$1"
@@ -135,6 +139,25 @@ while :; do
     sleep "$INTERVAL"
     continue
   fi
+
+  # A scheduled rebuild may push a *new digest for the same git revision*
+  # (updated base image, CLIProxyAPI/Mihomo dependencies, etc.).  Treating
+  # that as an ordinary release caused a live runtime replacement whose pin
+  # could not be established before the 30-minute promotion timeout.  Keep
+  # the known-good release by default; an operator who has validated the
+  # rebuild can opt in explicitly.
+  old_runtime_revision="$(image_revision "$old_runtime_id")"
+  new_runtime_revision="$(image_revision "$new_runtime_id")"
+  old_sync_revision="$(image_revision "$old_sync_id")"
+  new_sync_revision="$(image_revision "$new_sync_id")"
+  if [ "${ALLOW_SAME_REVISION_REBUILD:-0}" != "1" ] \
+     && [ -n "$old_runtime_revision" ] && [ "$old_runtime_revision" = "$new_runtime_revision" ] \
+     && [ -n "$old_sync_revision" ] && [ "$old_sync_revision" = "$new_sync_revision" ]; then
+    log "candidate images are same-revision rebuilds (${new_runtime_revision}); skipping automatic promotion (set ALLOW_SAME_REVISION_REBUILD=1 to opt in)"
+    sleep "$INTERVAL"
+    continue
+  fi
+  log "candidate revisions: runtime=${old_runtime_revision:-?}->${new_runtime_revision:-?}, config-sync=${old_sync_revision:-?}->${new_sync_revision:-?}"
 
   log "candidate images pulled; running config-sync release preflight"
   # The preflight is read-only with respect to the live release.  This service

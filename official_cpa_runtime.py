@@ -1073,6 +1073,27 @@ class OfficialRuntime:
                                           "consumer": self.consumer_proof,
                                           "external_consumer": self.consumer_binary is None,
                                           "drain_warning_after_seconds": self.consumer_drain_timeout})
+            # A config change or binary upgrade can leave a request waiting
+            # inside _ensure_consumer (draining old streams, probing the new
+            # binary, or starting the new consumer).  Do not make the pin probe
+            # wait behind that work: config-sync needs the immutable binary
+            # commit *before* it can build the matching generation.  Returning
+            # the pin immediately breaks the health-timeout deadlock while the
+            # normal ready response remains authoritative once activation ends.
+            activation_pending = (self.consumer is None or self.consumer.returncode is not None
+                                  or self.consumer_generation != bundle["sha256"])
+            if activation_pending and self.activate_lock.locked() and (self.binary_commit or self.consumer_proof):
+                return web.json_response({"status": "starting", "official_cpa": True,
+                                          "generation": self.consumer_generation,
+                                          "pending_generation": bundle["sha256"],
+                                          "source_sha256": bundle["source_sha256"],
+                                          "binary_commit": self.binary_commit,
+                                          "expected_commit": self.expected_commit,
+                                          "consumer": self.consumer_proof,
+                                          "active_requests": self.active,
+                                          "external_consumer": self.consumer_binary is None,
+                                          "drain_warning_after_seconds": self.consumer_drain_timeout},
+                                         status=503)
             await self._ensure_consumer(bundle)
         except (OfficialRuntimeError, OSError, ValueError) as exc:
             try:
