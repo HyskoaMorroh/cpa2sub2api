@@ -1484,7 +1484,7 @@ class OfficialRuntime:
             # normal ready response remains authoritative once activation ends.
             activation_pending = (self.consumer is None or self.consumer.returncode is not None
                                   or self.consumer_generation != bundle["sha256"])
-            if activation_pending and self.activate_lock.locked():
+            if activation_pending and self.activate_lock.locked() and (self.binary_commit or self.consumer_proof):
                 return web.json_response({"status": "starting", "official_cpa": True,
                                           "generation": self.consumer_generation,
                                           "pending_generation": bundle["sha256"],
