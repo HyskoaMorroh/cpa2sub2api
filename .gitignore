@@ -156,3 +156,7 @@ e2e/.work/
 
 # Optional local OCR runtime, platform-specific and not published
 tools/tesseract/
+
+# Local historical snapshots
+*.history-*
+*before-*
