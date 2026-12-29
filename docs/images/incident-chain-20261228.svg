@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="790" viewBox="0 0 1200 790" role="img" aria-label="2026-12-28 连串故障时间线与四层原因">
+<rect width="1200" height="790" fill="#f8fbff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+</marker>
+<filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+  <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#172033" flood-opacity="0.10"/>
+</filter>
+</defs>
+<text x="30" y="44" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="25" font-weight="700" fill="#0e2a5a" text-anchor="start">2026-12-28 连串故障：同 revision 重建 × pin 竞态 × 长流 × 本机出口抖动</text>
+<text x="30" y="74" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#60708f" text-anchor="start">时间 UTC；CST = UTC+8。依据 updater / config-sync / 本机 filter 日志与用户回执。不是单一故障，而是四层叠加。</text>
+<rect x="30" y="106" width="270" height="152" rx="14" fill="#fff7ed" stroke="#fed7aa" stroke-width="1.5"/>
+<rect x="30" y="106" width="7" height="152" rx="3.5" fill="#c2410c"/>
+<text x="52" y="136" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#c2410c" text-anchor="start">① 11:02 镜像层</text>
+<text x="52" y="161" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">Docker Hub 定时重建 latest</text>
+<text x="52" y="183" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">同一个 revision 5058cb7，新 digest</text>
+<text x="52" y="205" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">CLIProxyAPI v8.1.39 / 3fd0027</text>
+<text x="52" y="227" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">Mihomo 升到 v1.19.36</text>
+<rect x="315" y="106" width="270" height="152" rx="14" fill="#fff1f2" stroke="#fecdd3" stroke-width="1.5"/>
+<rect x="315" y="106" width="7" height="152" rx="3.5" fill="#b42318"/>
+<text x="337" y="136" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#b42318" text-anchor="start">② 11:35–11:41 第一次失败</text>
+<text x="337" y="161" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">updater 预检通过 → promote</text>
+<text x="337" y="183" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">新 runtime / config-sync 被重建</text>
+<text x="337" y="205" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">runtime health = unhealthy</text>
+<text x="337" y="227" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">→ 自动回滚到旧镜像</text>
+<rect x="600" y="106" width="270" height="152" rx="14" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<rect x="600" y="106" width="7" height="152" rx="3.5" fill="#175cd3"/>
+<text x="622" y="136" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#175cd3" text-anchor="start">③ 12:18 配置层</text>
+<text x="622" y="161" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">新 config 生成 / 上传：282 账号</text>
+<text x="622" y="183" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">96 个 inactive；186 active</text>
+<text x="622" y="205" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">VPS 生效 sha 0ec822…</text>
+<text x="622" y="227" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">本机仍是 391d22…（待核对）</text>
+<rect x="885" y="106" width="270" height="152" rx="14" fill="#fff1f2" stroke="#fecdd3" stroke-width="1.5"/>
+<rect x="885" y="106" width="7" height="152" rx="3.5" fill="#b42318"/>
+<text x="907" y="136" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#b42318" text-anchor="start">④ 12:33 起 本机断流</text>
+<text x="907" y="161" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">120s 等不到响应头</text>
+<text x="907" y="183" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">524×9 / 502×4 / 503×2</text>
+<text x="907" y="205" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">ECONNRESET×34 / SSL×4</text>
+<text x="907" y="227" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">Clash TUN + 20:45 切节点放大</text>
+<line x1="302" y1="178" x2="313" y2="178" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<line x1="587" y1="178" x2="598" y2="178" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<line x1="872" y1="178" x2="883" y2="178" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<line x1="1020" y1="260" x2="1020" y2="288" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<line x1="1020" y1="288" x2="165" y2="288" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<line x1="165" y1="288" x2="165" y2="298" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<rect x="30" y="300" width="270" height="152" rx="14" fill="#fffbeb" stroke="#fde68a" stroke-width="1.5"/>
+<rect x="30" y="300" width="7" height="152" rx="3.5" fill="#93370d"/>
+<text x="52" y="330" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#93370d" text-anchor="start">⑤ 12:41 第二次 promote</text>
+<text x="52" y="355" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">preflight 用 282 配置通过</text>
+<text x="52" y="377" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">runtime / config-sync 再被替换</text>
+<text x="52" y="399" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">config-sync fresh 进程 8s probe</text>
+<text x="52" y="421" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">拿不到 binary_commit → waiting</text>
+<rect x="315" y="300" width="270" height="152" rx="14" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<rect x="315" y="300" width="7" height="152" rx="3.5" fill="#067647"/>
+<text x="337" y="330" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#067647" text-anchor="start">⑥ 13:02–13:12 收束</text>
+<text x="337" y="355" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">13:02 本机 5 个长请求全部取消</text>
+<text x="337" y="377" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">13:12:03 30 分钟未 ready → 回滚</text>
+<text x="337" y="399" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">旧镜像恢复：v8.1.38 / 41c5a700</text>
+<text x="337" y="421" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">13:12:28 config-sync 拿到 pin</text>
+<rect x="600" y="300" width="270" height="152" rx="14" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<rect x="600" y="300" width="7" height="152" rx="3.5" fill="#067647"/>
+<text x="622" y="330" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#067647" text-anchor="start">⑦ 13:18 恢复</text>
+<text x="622" y="355" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">config-sync release ready</text>
+<text x="622" y="377" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">TARGET-A 282 不变</text>
+<text x="622" y="399" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">TARGET-B 更新 263、新增 3</text>
+<text x="622" y="421" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">targets_synced = true</text>
+<rect x="885" y="300" width="270" height="152" rx="14" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<rect x="885" y="300" width="7" height="152" rx="3.5" fill="#067647"/>
+<text x="907" y="330" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="17" font-weight="700" fill="#067647" text-anchor="start">⑧ 14:05 实测</text>
+<text x="907" y="355" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">request #151 · gpt-6.3-astra</text>
+<text x="907" y="377" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">14:05:42 → 14:05:57</text>
+<text x="907" y="399" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">outcome=success · 15.0s</text>
+<text x="907" y="421" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#344563" text-anchor="start">lastUpstreamStatus = 200</text>
+<line x1="302" y1="372" x2="313" y2="372" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<line x1="587" y1="372" x2="598" y2="372" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<line x1="872" y1="372" x2="883" y2="372" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<rect x="30" y="486" width="1140" height="278" rx="16" fill="#ffffff" stroke="#dfe6f2" stroke-width="1.5"/>
+<text x="52" y="520" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="19" font-weight="700" fill="#0e2a5a" text-anchor="start">结论：为什么以前“只改 config 自动更新”没出错，今天却连串出错？</text>
+<text x="52" y="550" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="14.5" font-weight="700" fill="#067647" text-anchor="start">① 只改 config 的旧路径（稳定）</text>
+<text x="52" y="572" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">config 变 → 稳定 SHA → /health 取 pin → 构建 → 激活 → 双目标读回。</text>
+<text x="52" y="592" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">runtime 二进制不变、没有长流挡住激活；pin 竞态从未被触发。</text>
+<text x="625" y="550" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="14.5" font-weight="700" fill="#b42318" text-anchor="start">② 今天多出的镜像路径（冲突）</text>
+<text x="625" y="572" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">同 revision 定时重建 → 新版 CLIProxyAPI/Mihomo → updater promote。</text>
+<text x="625" y="592" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">旧 bundle pin 不匹配 + 长流激活慢；fresh probe 8s 拿不到 commit。</text>
+<text x="625" y="612" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">30 分钟超时回滚后才恢复。</text>
+<text x="52" y="640" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="14.5" font-weight="700" fill="#93370d" text-anchor="start">③ 本机出口层：Clash 与 v39 的放大</text>
+<text x="52" y="662" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">Clash 全局 TUN → 198.18.0.5；12:33 首个 120s 超时早于 20:45 切节点。</text>
+<text x="52" y="682" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">首因是源站无响应头；切节点制造 reset 爆点；v39 重试把时间拉长到 20–27 分钟。</text>
+<text x="625" y="640" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="14.5" font-weight="700" fill="#475569" text-anchor="start">④ 独立的 max_output_tokens 问题</text>
+<text x="625" y="662" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">12-26 5 次 incomplete：input 42.7k–88.3k、output 0.6k–6.8k，远低于 900k 线。</text>
+<text x="625" y="682" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">最新上游普通 Codex 无默认输出上限；自动压缩只缩输入；12-28 无 incomplete。</text>
+<text x="52" y="720" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#60708f" text-anchor="start">旁路证据：11:35 第一次候选失败用的是旧 279 配置；12:41 预检 282 配置通过；回滚后 pin=41c5a700，13:18 新配置同步完成。</text>
+<text x="52" y="742" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#60708f" text-anchor="start">证据链：updater 11:35/11:41/12:41/13:12 日志；filter 150 请求；runtime /health consumer.commit；config-sync status sha/source_sha。</text>
+</svg>

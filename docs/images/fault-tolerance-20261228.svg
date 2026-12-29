@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="766" viewBox="0 0 1200 766" role="img" aria-label="高容错增强六层措施与新发布说明">
+<rect width="1200" height="766" fill="#f8fbff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+</marker>
+<filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+  <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#172033" flood-opacity="0.10"/>
+</filter>
+</defs>
+<text x="30" y="44" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="25" font-weight="700" fill="#0e2a5a" text-anchor="start">高容错增强：把“能恢复”变成“不进入死循环”</text>
+<text x="30" y="74" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#60708f" text-anchor="start">已落地（41a4040）与运行边界；失败时仍以保留旧镜像、可回滚为第一原则。</text>
+<rect x="30" y="100" width="370" height="232" rx="14" fill="#fff7ed" stroke="#fed7aa" stroke-width="1.5"/>
+<rect x="30" y="100" width="7" height="232" rx="3.5" fill="#c2410c"/>
+<text x="52" y="130" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16.5" font-weight="700" fill="#c2410c" text-anchor="start">1 · 同 revision 守卫（updater）</text>
+<text x="52" y="155" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">比较旧/新镜像 revision label。</text>
+<text x="52" y="177" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">runtime + config-sync 都只是同</text>
+<text x="52" y="199" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">revision 定时重建 → skip。</text>
+<text x="52" y="221" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">真实新 commit 才进入预检/切换。</text>
+<text x="52" y="243" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">ALLOW_SAME_REVISION_REBUILD=1 才放行。</text>
+<rect x="415" y="100" width="370" height="232" rx="14" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<rect x="415" y="100" width="7" height="232" rx="3.5" fill="#175cd3"/>
+<text x="437" y="130" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16.5" font-weight="700" fill="#175cd3" text-anchor="start">2 · 快速 pin（runtime /health）</text>
+<text x="437" y="155" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">激活锁被占用 + 旧 consumer 不匹配：</text>
+<text x="437" y="177" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">立即 503 starting，带 binary_commit、</text>
+<text x="437" y="199" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">expected_commit、consumer.commit。</text>
+<text x="437" y="221" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">8s 探针不再排在 30s 激活流程后。</text>
+<text x="437" y="243" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">ready 结构与 40 位 pin 校验不变。</text>
+<rect x="800" y="100" width="370" height="232" rx="14" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<rect x="800" y="100" width="7" height="232" rx="3.5" fill="#067647"/>
+<text x="822" y="130" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16.5" font-weight="700" fill="#067647" text-anchor="start">3 · 预检 + 回滚（updater）</text>
+<text x="822" y="155" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">候选 config-sync 先在隔离态构建；</text>
+<text x="822" y="177" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">失败不碰旧容器。promote 后等 ready</text>
+<text x="822" y="199" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">（1800s，可调但下限 1800s）。</text>
+<text x="822" y="221" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">失败按旧 image IDs 重建。</text>
+<text x="822" y="243" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">回滚后先 stop updater，避免下一小时重试。</text>
+<rect x="30" y="358" width="370" height="232" rx="14" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<rect x="30" y="358" width="7" height="232" rx="3.5" fill="#067647"/>
+<text x="52" y="388" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16.5" font-weight="700" fill="#067647" text-anchor="start">4 · 稳定 SHA + pin（config-sync）</text>
+<text x="52" y="413" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">检测 config 稳定 SHA；fresh 进程只</text>
+<text x="52" y="435" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">接受 runtime 暴露的 40 位 commit。</text>
+<text x="52" y="457" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">拿不到 pin 不读 HEAD、不 build（宁等不配错）。</text>
+<text x="52" y="479" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">构建→激活→双目标同步→读回；先备份。</text>
+<text x="52" y="501" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">新配置 0ec822… 已通过，targets_synced=true。</text>
+<rect x="415" y="358" width="370" height="232" rx="14" fill="#fffbeb" stroke="#fde68a" stroke-width="1.5"/>
+<rect x="415" y="358" width="7" height="232" rx="3.5" fill="#93370d"/>
+<text x="437" y="388" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16.5" font-weight="700" fill="#93370d" text-anchor="start">5 · 本机 v39 与出口对照</text>
+<text x="437" y="413" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">v39 重试只针对未交付请求，不重放已交付内容。</text>
+<text x="437" y="435" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">120s 首包 / 10 次 retry / 30min 是上限，不是根因。</text>
+<text x="437" y="457" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">Clash TUN / 切节点会叠加 reset；先 A/B。</text>
+<text x="437" y="479" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">max_output_tokens：无默认上限；incomplete 不重试。</text>
+<rect x="800" y="358" width="370" height="232" rx="14" fill="#fff1f2" stroke="#fecdd3" stroke-width="1.5"/>
+<rect x="800" y="358" width="7" height="232" rx="3.5" fill="#b42318"/>
+<text x="822" y="388" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16.5" font-weight="700" fill="#b42318" text-anchor="start">6 · 人工护栏（当前最重要）</text>
+<text x="822" y="413" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">更新前先确认 Codex 空闲、config-sync ready；</text>
+<text x="822" y="435" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">先发一条短消息验证。</text>
+<text x="822" y="457" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">先只更新 updater 镜像，由它成对处理</text>
+<text x="822" y="479" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">runtime + config-sync。</text>
+<text x="822" y="501" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">若回滚，停 updater 并把日志发出来。</text>
+<text x="822" y="523" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">白名单四文件；镜像只走 Docker Hub；</text>
+<text x="822" y="545" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">不手动改 config.yaml。</text>
+<rect x="30" y="610" width="1140" height="132" rx="14" fill="#ffffff" stroke="#dfe6f2"/>
+<text x="50" y="640" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#0e2a5a" text-anchor="start">已发布但尚未切换：41a4040（CI 52307398853 成功）</text>
+<text x="50" y="665" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">runtime: sha256:9b8b8990…（CLIProxyAPI v8.1.40 / d7cf8b6…）  ·  config-sync: 7d5b593e…  ·  updater: e69bc9d0…</text>
+<text x="50" y="687" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">当前线上：runtime cb3e422c…（12-26，v8.1.38 / 41c5a700）· config-sync b4bc2d37…（12-27）· updater 已停。</text>
+<text x="50" y="709" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#60708f" text-anchor="start">下一步可选增强：失败候选记忆（避免回滚后循环重试）、promote 前 runtime 隔离 canary、digest 冻结、ready 后健康宽限。</text>
+<text x="50" y="729" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="700" fill="#b42318" text-anchor="start">没有验证前，不要用“重置/清空/重装/改阈值/伪造 completed”来掩盖失败。</text>
+</svg>

@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote, unquote, urlsplit
@@ -37,29 +39,349 @@ ROOT = Path(__file__).resolve().parent
 HOP_HEADERS = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
                          "te", "trailer", "transfer-encoding", "upgrade"})
 
-_IMAGE_LIMIT_RE = re.compile(
-    r"(?:image|per[- ]image|each image)[^.!?\n]{0,100}"
-    r"(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
-    r"[^0-9]{0,40}(\d+)\s*bytes?"
-    r"|(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
-    r"[^.!?\n]{0,60}(?:image|per[- ]image|each image)[^0-9.!?\n]{0,40}(\d+)\s*bytes?"
-    r"|(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
-    r"[^0-9.!?\n]{0,100}(\d+)\s*bytes?[^.!?\n]{0,40}(?:per[- ]image|per image|image)", re.I)
+_IMAGE_LIMIT_NUMBER = r"(?<![\d,.])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\d,.])"
+_IMAGE_LIMIT_UNIT = r"(?:bytes?|[KMGT]i?B)"
+_IMAGE_LIMIT_CUE = (
+    r"(?:maximum(?:\s+(?:allowed\s+)?(?:size|limit))?(?:\s+of)?|"
+    r"max(?:imum)?(?:\s+(?:size|limit))?(?:\s+of)?|"
+    r"limit(?:ed)?(?:\s+(?:to|is|of))?|"
+    r"larger\s+than|greater\s+than|is\s+(?:limited\s+to|larger\s+than|greater\s+than)|"
+    r"exceeds?|cannot\s+exceed|must\s+not\s+exceed|"
+    r"must\s+be\s+(?:under|below|(?:smaller|less)\s+than|at\s+most|no\s+more\s+than))"
+)
+_IMAGE_LIMIT_SCOPE = r"(?:per[\s_/-]*image|each[\s_-]+image|images?)(?:[\s_-]+(?:file|payload|data|upload))?(?:[\s_-]+size)?"
+_IMAGE_LIMIT_VALUE = rf"(?P<number>{_IMAGE_LIMIT_NUMBER})\s*(?P<unit>{_IMAGE_LIMIT_UNIT}|字节)(?![a-zA-Z])"
+# Bind the cap directly to its subject. Do not bridge fields or read a later
+# actual byte count from a dimension, total payload or other unrelated error.
+_IMAGE_LIMIT_LINK = r"(?:\s+(?:is|of|to|the|allowed|max(?:imum)?|permitted|size|limit|for|file)){0,5}\s*[:=]?\s*"
+_IMAGE_LIMIT_PATTERNS = tuple(re.compile(pattern, re.I) for pattern in (
+    rf"\b{_IMAGE_LIMIT_SCOPE}\b(?:\s+is)?\s+{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}",
+    rf"\b{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_SCOPE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}",
+    rf"\b{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}\s+(?:for\s+)?(?:per[\s_/-]*image|each[\s_-]+image)\b",
+    rf"(?:每张|单张|每个|单个)?(?:图片|图像)(?:文件)?(?:大小|尺寸大小)?(?:最大(?:允许)?(?:限制|大小)?|上限|不能超过|不得超过|超过|大于|限制为|必须小于)(?:为|是|不超过)?[：:\s]*{_IMAGE_LIMIT_VALUE}",
+))
+_IMAGE_LIMIT_FACTORS = {
+    "字节": 1, "byte": 1, "bytes": 1, "b": 1,
+    "kb": 1000, "kib": 1024,
+    "mb": 1000**2, "mib": 1024**2,
+    "gb": 1000**3, "gib": 1024**3,
+    "tb": 1000**4, "tib": 1024**4,
+}
+
+
+def _auth_unavailable(error):
+    if isinstance(error, dict):
+        if 'auth_unavailable' in (error.get('code'), error.get('type')):
+            return True
+        error = error.get('message')
+    return isinstance(error, str) and bool(re.search(r'\bauth_unavailable\b|\bno auth available\b', error, re.I))
+
+
+_COMPETING_REJECTION = re.compile(
+    r'auth_unavailable|no auth available|invalid[ _-]api[ _-]key|authentication|unauthorized|forbidden|'
+    r'permission[ _-]denied|quota|billing|insufficient[ _-]balance|rate[ _-]limit|usage[ _-]limit|'
+    r'(?:session[ _-]turn|context[ _-]length|input[ _-]item)[ _-]limit|context_length_exceeded|'
+    r'model_cooldown|max_output_tokens|source_model_unavailable|额度不足|配额|鉴权失败|次数(?:已)?超限|'
+    r'model[ _-]not[ _-]found|\bmodel\s+[^\n]{1,128}\s+does not exist\b|unsupported_input_modality|'
+    r'(?:仅支持|只收|只支持)(?:纯)?文本|only (?:accepts?|supports?) (?:plain )?text|text[- ]only (?:model|input|endpoint)|'
+    r'upstream_stream_duration_exceeded|upstream response exceeded the maximum stream duration|'
+    r'upstream (?:http/2|http2) stream failed|upstream_(?:idle_timeout|aborted)|stream disconnected', re.I)
+_IMAGE_AMBIGUOUS = re.compile(
+    r'\b(?:no|without|not|unlimited|unrestricted|combined|aggregate|total|overall|'
+    r'resolution|pixels?|dimensions?|megapixels?|request\s+(?:body|size|payload)|per\s+(?:api\s+)?request|'
+    r'across\s+all|all\s+(?:images|attachments)|recommend(?:ed|ation)?|suggest(?:ed|ion)?|optional|'
+    r'(?:is|are|but|still)\s+(?:allowed|supported|accepted|permitted)|format\s+only|advisory|disabled|waived|withdrawn|removed|deactivated|'
+    r'(?:per|for|each|every)\s+(?:(?:the|all|each|entire|whole|single|api)\s+){0,3}'
+    r'(?:messages?|requests?|batches|batch|accounts?|seconds?|minutes?|hours?|days?|sessions?|conversations?|calls?|uploads?))\b|'
+    r'(?:总大小|总计|所有图片|全部图片|所有图像|全部图像|合计|合并计算|累计|总共|每次请求|不限制|没有限制|无限制|'
+    r'不是单张|并非单张|并非限制|不设上限|仅供参考|建议|推荐|分辨率|像素|取消|停用|已解除|未启用|(?:支持|允许)(?:上传)?(?:单张)?(?:图片|图像)(?:大小)?(?:超过|大于)|(?:可以|仍可|允许)上传|'
+    r'每(?:条消息|条信息|批|账户|用户|次调用|个会话|秒|分钟|小时|天|日|周|月))', re.I)
+
+
+def _ambiguous_image_scope(text):
+    return _IMAGE_AMBIGUOUS.search(re.sub(r'\b(?:must\s+not\s+exceed|no\s+more\s+than)\b', '', text, flags=re.I))
+
+
+def _replay_conflict(value, *, image=False):
+    """Check the entire error envelope before extracting just one message."""
+    if not isinstance(value, dict):
+        return True
+    # Follow diagnostic containers only. Do not inspect prompts, history or echoed requests.
+    pending = [value]
+    for index, item in enumerate(pending):
+        if index >= 64:
+            return True
+        if isinstance(item, list):
+            if len(item) > 64:
+                return True
+            pending.extend(item)
+            continue
+        if isinstance(item, str):
+            if _COMPETING_REJECTION.search(item) or (image and _ambiguous_image_scope(item)):
+                return True
+            continue
+        if not isinstance(item, dict):
+            continue
+        pending.extend(item[key] for key in ('response', 'error', 'errors', 'cause', 'detail', 'details', 'inner_error', 'incomplete_details')
+                       if isinstance(item.get(key), (list, dict, str)))
+        if any(str(item.get(key)) in ('401', '403', '429') for key in ('status', 'status_code', 'http_status', 'code')):
+            return True
+        event_type = item.get('type')
+        if isinstance(event_type, str) and event_type.startswith('response.') and event_type not in (
+                'response.created', 'response.in_progress', 'response.failed'):
+            return True
+        usage = item.get('usage')
+        text_config = item.get('text')
+        format_only = (isinstance(text_config, dict) and not text_config.keys() - {'format', 'verbosity'}
+                       and isinstance(text_config.get('format'), dict)
+                       and text_config['format'].get('type') in ('text', 'json_schema', 'json_object')
+                       and text_config.get('verbosity') in (None, 'low', 'medium', 'high'))
+        if ((text_config and not format_only) or any(item.get(key) for key in (
+                'output', 'output_text', 'choices', 'delta', 'tool_calls', 'item', 'refusal', 'content', 'part', 'result', 'tool_call', 'function_call'))
+                or item.get('status') in ('completed', 'incomplete', 'cancelled', 'canceled', 'done', 401, 403, 429)
+                or item.get('type') in ('response.completed', 'response.incomplete', 'response.done',
+                                        'response.cancelled', 'response.canceled')
+                or (isinstance(usage, dict) and any(usage.get(key) not in (None, 0, '0')
+                                                    for key in ('output_tokens', 'completion_tokens')))):
+            return True
+        for field in ('code', 'type', 'message', 'detail', 'reason', 'error'):
+            text = item.get(field)
+            if isinstance(text, str) and (_COMPETING_REJECTION.search(text) or (image and _ambiguous_image_scope(text))):
+                return True
+    return False
+
+
+def _error_message_text(value, *, strict=False, image=True):
+    """Only error envelopes can trigger a retry of an HTTP 200 response."""
+    if _replay_conflict(value, image=image):
+        return ''
+    nested = value.get('response')
+    if isinstance(nested, dict) and (nested.get('error') or value.get('type') in ('response.failed', 'error')):
+        value = nested
+    error = value.get('error')
+    if error is None and (not strict or value.get('type') in ('error', 'response.failed') or value.get('status') == 'failed'):
+        error = value
+    if isinstance(error, str):
+        return error
+    if isinstance(error, dict):
+        for key in ('message', 'detail', 'error'):
+            if isinstance(error.get(key), str):
+                return error[key]
+    return ''
+
 
 def _image_limit_from_error(body: bytes) -> int | None:
-    """Read the real per-image byte cap from an upstream 400/413 body."""
+    """Read only an explicitly rejected per-image byte cap, never an observed size."""
+    if not isinstance(body, bytes) or len(body) > _ERROR_PREFIX_BYTES:
+        return None
+    text = body.decode('utf-8-sig', 'replace').strip()
+    if text.startswith('<'):
+        return None
+    if text.startswith(('{', '[')):
+        try:
+            text = _error_message_text(json.loads(text))
+        except (ValueError, RecursionError):
+            return None
+    if _auth_unavailable(text):
+        return None
+    # A qualification in a following sentence still applies to this rejection.
+    if not text or _COMPETING_REJECTION.search(text) or _ambiguous_image_scope(text):
+        return None
+    # Distinguish a reported file size from a separately identified actual cap.
+    explicit = re.fullmatch(
+        rf"(?:此|该)?(?:图片|图像)(?:大小)?(?:超过|大于|为)\s*{_IMAGE_LIMIT_NUMBER}\s*(?:{_IMAGE_LIMIT_UNIT}|字节)"
+        rf"\s*[,，。]\s*(?:实际|单张)(?:限制|上限)(?:为|是)\s*(?P<cap>{_IMAGE_LIMIT_VALUE})[。.]?", text, re.I)
+    if not explicit:
+        explicit = re.fullmatch(
+            rf"(?:the )?image(?: (?:file|size))? (?:is (?:larger|greater) than|exceeds|is)\s*{_IMAGE_LIMIT_NUMBER}\s*{_IMAGE_LIMIT_UNIT}"
+            rf"\s*[,;.]\s*(?:the )?actual (?:per[- ]image )?(?:limit|maximum)(?: is|:)\s*(?P<cap>{_IMAGE_LIMIT_VALUE})[.]?", text, re.I)
+    if explicit:
+        text = '单张图片限制为 ' + explicit.group('cap')
+    # Extra sizes must be explicitly identified as observations. Refuse to
+    # guess which number is the actual threshold in an ambiguous rejection.
+    stripped = re.sub(
+        rf"(?:\b(?:received|got|actual (?:file )?size(?: is)?)|当前图片(?:大小)?为|实际大小(?:为|是)?)\s*[:：]?\s*{_IMAGE_LIMIT_VALUE}",
+        '', text, flags=re.I)
+    figures = {(match['number'].replace(',', ''), match['unit'].lower())
+               for match in re.finditer(_IMAGE_LIMIT_VALUE, stripped, re.I)}
+    if len(figures) != 1:
+        return None
+    limits = set()
+    for sentence in re.split(r"(?<!\d)\.|\.(?!\d)|[!?;\n。；]", text):
+        for pattern in _IMAGE_LIMIT_PATTERNS:
+            for match in pattern.finditer(sentence):
+                try:
+                    number = Decimal(match.group('number').replace(',', ''))
+                    unit = match.group('unit').lower()
+                    limit = int(number * _IMAGE_LIMIT_FACTORS[unit])
+                except (InvalidOperation, KeyError, ValueError, OverflowError):
+                    continue
+                if 0 < limit <= 2**63 - 1:
+                    limits.add(limit)
+    return next(iter(limits)) if len(limits) == 1 else None
+
+
+_ERROR_PREFIX_BYTES = 64 * 1024
+
+
+def _diagnostic_bytes(raw, encoding, *, partial=False):
+    """Inspect a bounded copy. The original wire bytes always stay available."""
+    if len(raw) > _ERROR_PREFIX_BYTES:
+        return b''
+    encoding = (encoding or 'identity').strip().lower()
+    if encoding == 'identity':
+        return raw
+    if encoding not in ('gzip', 'deflate'):
+        return b''
     try:
-        text = body.decode("utf-8", "replace")
-    except Exception:
-        return None
-    match = _IMAGE_LIMIT_RE.search(text)
-    if not match:
+        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS if encoding == 'gzip' else zlib.MAX_WBITS)
+        body = decoder.decompress(raw, _ERROR_PREFIX_BYTES + 1)
+        if len(body) <= _ERROR_PREFIX_BYTES and not decoder.unused_data and (partial or decoder.eof):
+            return body
+    except zlib.error:
+        pass
+    return b''
+
+
+def _image_error_frame(data):
+    """Return None for a partial/preamble-only stream and b'' for committed content."""
+    frames = re.split(rb'\r?\n\r?\n', data)
+    heartbeat = ('ping', 'keepalive', 'heartbeat')
+    for index, frame in enumerate(frames[:-1]):
+        rows = frame.splitlines()
+        payload = b'\n'.join(line[5:].lstrip() for line in rows if line.startswith(b'data:'))
+        if not payload and all(not line or line.startswith(b':') for line in rows):
+            continue
+        if any(line and not line.startswith((b':', b'data:', b'event:', b'id:', b'retry:')) for line in rows):
+            return b''
+        names = {line[6:].strip().decode('ascii', 'replace') for line in rows if line.startswith(b'event:')}
+        try:
+            event = {} if not payload and len(names) == 1 and next(iter(names)) in heartbeat else json.loads(payload)
+        except (ValueError, RecursionError):
+            return b''
+        if not isinstance(event, dict):
+            return b''
+        kind = event.get('type', next(iter(names), ''))
+        if not isinstance(kind, str) or any(name != kind for name in names):
+            return b''
+        if kind in heartbeat:
+            if event.keys() - {'type'}:
+                return b''
+            continue
+        if kind in ('response.created', 'response.in_progress'):
+            if _replay_conflict(event, image=True) or event.get('error') or event.get('content'):
+                return b''
+            state = event.get('response')
+            if state is not None and (not isinstance(state, dict) or state.get('error') or state.get('content')):
+                return b''
+            continue
+        if kind in ('error', 'response.failed') or (not kind and event.get('error')):
+            # Reject ambiguous trailing output even when the status is HTTP 4xx.
+            for tail in frames[index + 1:]:
+                if tail.strip() not in (b'', b'data: [DONE]') and any(
+                        line and not line.startswith(b':') for line in tail.splitlines()):
+                    return b''
+            event.setdefault('type', kind)
+            return _error_message_text(event, strict=True).encode()
+        return b''
+    return None
+
+
+def _http_error_diagnostic(raw, headers):
+    """Keep JSON envelopes intact for effort checks. Never scan raw SSE as prose."""
+    data = _diagnostic_bytes(raw, headers.get('Content-Encoding'))
+    kind = headers.get('Content-Type', '').partition(';')[0].strip().lower()
+    body = data.removeprefix(b'\xef\xbb\xbf')
+    # A streaming request can receive a standalone JSON rejection with the
+    # stream media type. Require one complete error envelope before replay.
+    if kind == 'text/event-stream' and body.lstrip().startswith(b'{'):
+        try:
+            envelope = json.loads(body)
+        except (ValueError, RecursionError):
+            return b''
+        return body if isinstance(envelope, dict) and isinstance(envelope.get('error'), dict) else b''
+    if kind == 'text/event-stream' or re.search(rb'(?m)^\s*(?:event|data|id|retry):', body):
+        return _image_error_frame(body) or b''
+    if kind == 'application/json' or kind.endswith('+json'):
+        if not body.lstrip().startswith(b'{'):
+            return b''
+    return data
+
+
+async def _peek_image_error(response):
+    """Do not consume a whole stream or stall an already arriving heartbeat."""
+    import aiohttp
+    kind = response.headers.get('Content-Type', '').split(';')[0].lower().strip()
+    encoding = response.headers.get('Content-Encoding', '')
+    http_error = getattr(response, 'status', 200) >= 400
+    stream = not http_error and kind == 'text/event-stream'
+    if not http_error and not stream and kind != 'application/json' and not kind.endswith('+json'):
+        return b'', b''
+    if not stream and (getattr(response, 'content_length', None) or 0) > _ERROR_PREFIX_BYTES:
+        return b'', b''
+    prefix = bytearray()
+    # Bound the entire peek, including the first byte. A partial diagnostic
+    # is never a reason to replay. The caller forwards the exact wire prefix.
+    deadline = time.monotonic() + 0.15
+    while len(prefix) < _ERROR_PREFIX_BYTES:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            chunk = await asyncio.wait_for(response.content.read(_ERROR_PREFIX_BYTES - len(prefix)), remaining)
+        except asyncio.TimeoutError:
+            break
+        except (aiohttp.ClientError, OSError):
+            if not prefix:
+                raise
+            return bytes(prefix), b''
+        prefix.extend(chunk)
+        if http_error:
+            if not chunk or response.content.at_eof():
+                return bytes(prefix), _http_error_diagnostic(bytes(prefix), response.headers)
+            continue
+        if stream and (not encoding or encoding.lower() == 'identity'):
+            data = bytes(prefix)
+        else:
+            data = _diagnostic_bytes(bytes(prefix), encoding, partial=stream)
+        if stream:
+            message = _image_error_frame(data.removeprefix(b'\xef\xbb\xbf'))
+            if message == b'':
+                return bytes(prefix), b''
+            # A later chunk can contain output. Require EOF within the existing
+            # peek budget and a complete compressed stream before any replay.
+            if not chunk or response.content.at_eof():
+                complete = _diagnostic_bytes(bytes(prefix), encoding)
+                return bytes(prefix), (_image_error_frame(complete.removeprefix(b'\xef\xbb\xbf')) or b'')
+        elif not chunk or response.content.at_eof():
+            try:
+                return bytes(prefix), _error_message_text(json.loads(data), strict=True).encode()
+            except (ValueError, RecursionError):
+                break
+        if not chunk or response.content.at_eof():
+            break
+    return bytes(prefix), b''
+
+
+def _image_retry_body(body, reason):
+    limit = _image_limit_from_error(reason)
+    if not limit or image_normalize is None:
         return None
     try:
-        limit = int(next(group for group in match.groups() if group is not None))
-    except ValueError:
-        return None
-    return limit if limit > 0 else None
+        value = json.loads(body)
+        if (not isinstance(value, dict) or value.get('previous_response_id') or value.get('conversation')
+                or value.get('store') is True or value.get('background') is True):
+            return None
+        # Work only on this decoded copy. Do not resubmit a partially converted batch.
+        value, changed = image_normalize.normalize(value, limit, require_all=True)
+        if changed:
+            retry_body = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+            print(f"[runtime] upstream image limit {limit} bytes; downscaled {changed} inline image(s) and retrying",
+                  file=sys.stderr)
+            return retry_body
+    except (ValueError, TypeError, UnicodeError, OSError, RecursionError):
+        pass
+    return None
 
 
 def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = None) -> bytes | None:
@@ -77,10 +399,13 @@ def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = Non
     if error_body is not None:
         try:
             payload = json.loads(error_body)
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
             return None
         error = payload.get("error") if isinstance(payload, dict) else None
         if not isinstance(error, dict):
+            return None
+        # Never replay a response with output, tools or a competing authentication failure.
+        if not _error_message_text(payload, strict=True, image=False):
             return None
         message = str(error.get("message") or "").strip().lower()
         param = str(error.get("param") or "").strip().lower()
@@ -92,9 +417,10 @@ def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = Non
             return None
     try:
         value = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
-    if not isinstance(value, dict):
+    if (not isinstance(value, dict) or value.get('previous_response_id') or value.get('conversation')
+            or value.get('store') is True or value.get('background') is True):
         return None
     model = str(value.get("model") or "").strip().lower()
     if not re.match(r"^gpt[-.]6[.]3(?:[-.]|$)", model):
@@ -478,11 +804,19 @@ def _token(headers):
     return headers.get("x-api-key") or headers.get("x-goog-api-key") or ""
 
 
+_ROUTE_EVIDENCE_HEADERS = frozenset({
+    "x-cpa-route-id", "x-cpa-account-id", "x-cpa-account-fingerprint", "x-sub2api-account-id",
+    "x-account-id", "x-upstream-account", "x-cpa-route-fingerprint",
+})
+
+
 def _headers(headers, *, request=False, preserve_auth=False, preserve_scope=False):
     blocked = set(HOP_HEADERS)
     blocked.add(PIN_HEADER)
+    blocked.add('x-cpa-image-retried')  # Owned by this runtime, never copied from either peer.
     blocked.update(part.strip().lower() for part in headers.get("Connection", "").split(",") if part.strip())
     if request:
+        blocked.update(_ROUTE_EVIDENCE_HEADERS)
         if not preserve_auth:
             blocked.update(AUTH_HEADERS)
         blocked.update({"host", "content-length"})
@@ -499,92 +833,104 @@ def _append_route_id(headers, route_id):
     response that actually failed.  The value is a route digest, never a source
     account name, credential, or token.
     """
+    filtered = [(key, value) for key, value in headers if str(key).lower() not in _ROUTE_EVIDENCE_HEADERS]
     if not isinstance(route_id, str) or not re.fullmatch(r"[0-9a-f]{40}", route_id):
-        return headers
+        return filtered
     # The authenticated /r/<id>/ path is authoritative. Do not let an
     # upstream response spoof or stale this correlation value.
-    filtered = [(key, value) for key, value in headers if str(key).lower() != "x-cpa-route-id"]
     filtered.append(("x-cpa-route-id", route_id))
     return filtered
 
 
-_SSE_LIFECYCLE_EVENTS = frozenset({"response.created", "response.in_progress", "response.queued"})
-_SSE_PREFIX_LIMIT = 64 * 1024
+class _FallbackCompletion:
+    """Observe only a retried Responses result. Uncertain evidence disables learning, never delivery."""
 
+    def __init__(self, headers):
+        kind = headers.get('Content-Type', headers.get('content-type', '')).partition(';')[0].strip().lower()
+        encoding = headers.get('Content-Encoding', headers.get('content-encoding', '')).strip().lower()
+        self.stream = kind == 'text/event-stream'
+        self.valid = (self.stream or kind == 'application/json' or kind.endswith('+json')) and encoding in ('', 'identity')
+        self.completed = False
+        self.pending = bytearray()
 
-def _sse_event_parts(event_bytes: bytes) -> tuple[str, bytes, str]:
-    text = event_bytes.decode("utf-8", "replace")
-    event_name = ""
-    data_lines = []
-    for line in text.splitlines():
-        if line.startswith("event:"):
-            event_name = line[len("event:"):].strip()
-        elif line.startswith("data:"):
-            data_lines.append(line[len("data:"):].lstrip())
-    return event_name, "\n".join(data_lines).encode("utf-8"), text
+    def _inspect(self, payload, event=''):
+        try:
+            value = json.loads(payload)
+        except (ValueError, RecursionError):
+            self.valid = False
+            return
+        if not isinstance(value, dict) or self.completed:
+            self.valid = False
+            return
+        response = value.get('response', {})
+        if not isinstance(response, dict) or any(obj.get('error') or obj.get('incomplete_details') for obj in (value, response)):
+            self.valid = False
+            return
+        declared = value.get('type', '')
+        if not isinstance(declared, str) or (event and declared and event != declared):
+            self.valid = False
+            return
+        kind = declared or event
+        statuses = [obj['status'] for obj in (value, response) if 'status' in obj]
+        if kind in ('response.failed', 'error', 'response.incomplete', 'response.canceled', 'response.cancelled') or any(
+                status not in ('queued', 'in_progress', 'completed') for status in statuses):
+            self.valid = False
+        elif kind in ('response.completed', 'response.done') or (not self.stream and kind in ('', 'response')):
+            self.completed = all(status == 'completed' for status in statuses) and bool(statuses or kind == 'response.completed')
+            self.valid = self.completed
+        elif not self.stream or not (kind.startswith('response.') or kind == 'ping'):
+            self.valid = False
 
+    def _frame(self, data):
+        lines = data.splitlines()
+        if all(not line or line.startswith(b':') for line in lines):
+            return
+        payload = b'\n'.join(line[5:].lstrip() for line in lines if line.startswith(b'data:'))
+        names = [line[6:].strip().decode('ascii', 'replace') for line in lines if line.startswith(b'event:')]
+        if len(names) > 1 or (payload == b'[DONE]' and (not self.completed or names)):
+            self.valid = False
+        elif payload != b'[DONE]':
+            self._inspect(payload, names[0] if names else '')
 
-async def _peek_sse_image_limit(upstream) -> tuple[int | None, bytes]:
-    """Read only the pre-content SSE prefix; return (image_limit, bytes_to_forward).
-
-    A streaming-only image rejection arrives as a 200 SSE response.failed.  We
-    buffer lifecycle events until either an error or real output content is
-    seen, so a retry never replays bytes the client already received.  On a
-    normal stream the complete prefix is returned and forwarded unchanged.
-    """
-    buffered = bytearray()
-    handled = 0
-    async for chunk in upstream.content.iter_any():
-        buffered.extend(chunk)
-        while True:
-            # SSE event boundary is a blank line (CRLF or LF).
-            match = re.search(rb"\r?\n\r?\n", buffered[handled:])
-            if match is None:
+    def feed(self, chunk):
+        # Bound the incomplete frame, not total streamed bytes. Never buffer the
+        # whole result or delay the next client write to make a cache decision.
+        if not self.valid:
+            return
+        for offset in range(0, len(chunk), _ERROR_PREFIX_BYTES):
+            start = max(0, len(self.pending) - 3)
+            self.pending.extend(chunk[offset:offset + _ERROR_PREFIX_BYTES])
+            if self.stream:
+                consumed = 0
+                for match in _FRAME_END.finditer(self.pending, start):
+                    if match.start() - consumed > _ERROR_PREFIX_BYTES:
+                        self.valid = False
+                        break
+                    self._frame(bytes(self.pending[consumed:match.start()]))
+                    consumed = match.end()
+                    if not self.valid:
+                        break
+                del self.pending[:consumed]
+            if len(self.pending) > _ERROR_PREFIX_BYTES or not self.valid:
+                self.valid = False
+                self.pending.clear()
                 break
-            end = handled + match.end()
-            event_bytes = bytes(buffered[handled:end])
-            handled = end
-            event_name, data_bytes, text = _sse_event_parts(event_bytes)
-            if not data_bytes and not event_name:
-                continue
-            value = None
-            try:
-                value = json.loads(data_bytes) if data_bytes else None
-            except (ValueError, TypeError, UnicodeError):
-                pass
-            value_type = value.get("type") if isinstance(value, dict) else ""
-            is_error = (event_name in {"response.failed", "error"}
-                        or value_type in {"response.failed", "error"}
-                        or (isinstance(value, dict) and value.get("status") == "failed"))
-            if is_error:
-                limit = _image_limit_from_error(data_bytes) or _image_limit_from_error(text.encode("utf-8"))
-                if limit:
-                    return limit, bytes(buffered)
-                return None, bytes(buffered)
-            if value_type and value_type not in _SSE_LIFECYCLE_EVENTS:
-                # First real output/status event; stop peeking and stream on.
-                return None, bytes(buffered)
-            if value is None and not event_name:
-                return None, bytes(buffered)
-        if len(buffered) >= _SSE_PREFIX_LIMIT:
-            return None, bytes(buffered)
-    return None, bytes(buffered)
+
+    def finish(self):
+        if not self.valid:
+            return False
+        if self.stream:
+            if self.pending.strip():
+                self._frame(bytes(self.pending))
+        else:
+            self._inspect(bytes(self.pending))
+        return self.valid and self.completed
 
 
-def _image_retry_body(body: bytes, limit: int) -> tuple[bytes | None, int]:
-    if image_normalize is None or not body or limit <= 0:
-        return None, 0
-    try:
-        value = json.loads(body)
-        value, changed = image_normalize.normalize(value, limit)
-        if not changed:
-            return None, 0
-        return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), changed
-    except Exception:
-        return None, 0
+_FRAME_END = re.compile(rb'\r?\n\r?\n|\r\r')
 
 
-async def _stream_response(request, upstream, *, route_id=None, prefix=b""):
+async def _stream_response(request, upstream, *, route_id=None, prefix=b'', image_retried=False, on_success=None):
     import aiohttp
     from aiohttp import web
 
@@ -598,22 +944,38 @@ async def _stream_response(request, upstream, *, route_id=None, prefix=b""):
     # limit evidence with one stable upstream route without exposing an API key,
     # credential token, or source account name.
     response_headers = _append_route_id(response_headers, route_id)
+    if image_retried:
+        response_headers.append(('x-cpa-image-retried', '1'))
     response = web.StreamResponse(status=upstream.status, headers=response_headers)
     await response.prepare(request)
+    proof = _FallbackCompletion(upstream.headers) if on_success and upstream.status == 200 else None
     try:
         if prefix:
             await response.write(prefix)
+            if proof:
+                proof.feed(prefix)
         async for chunk in upstream.content.iter_any():
             await response.write(chunk)
+            if proof:
+                proof.feed(chunk)
     except (asyncio.TimeoutError, aiohttp.ClientError, OSError) as exc:
         # Headers may already be committed. End the incomplete stream without
         # trying to send a second HTTP status; callers can detect the missing
         # protocol completion event and apply their own bounded retry policy.
         response.force_close()
+        # `force_close()` only disables keep-alive. It does not close an
+        # already-prepared response transport, so the aiohttp server may still
+        # append a normal EOF when this handler returns. Close that transport
+        # explicitly to make the downstream observe the incomplete stream.
+        downstream_transport = getattr(request, 'transport', None)
+        if downstream_transport is not None:
+            downstream_transport.close()
         print(f"[runtime] upstream response interrupted error={type(exc).__name__}; closing incomplete response",
               file=sys.stderr)
         return response
     await response.write_eof()
+    if proof and proof.finish():
+        on_success()
     return response
 
 
@@ -957,98 +1319,109 @@ class OfficialRuntime:
             if re.fullmatch(r"v\d+\.\d+\.\d+", expected) and version[1].lstrip("v") != expected.lstrip("v"):
                 raise OfficialRuntimeError("official_cpa_binary_version_mismatch")
             await self._wait_for_active_requests()
-            await self._stop_consumer()
-            generation = self.state_dir / "generations" / bundle["sha256"]
-            workdir = self.consumer_workdir or self.consumer_binary.parent
-            descriptor, config_name = tempfile.mkstemp(prefix=".cpa2sub2api-" + bundle["sha256"][:16] + "-", suffix=".yaml", dir=workdir)
-            os.close(descriptor)
-            self.consumer_run = Path(config_name)
-            import yaml
-            source_path = self.consumer_run
-            # The source config often points auth-dir at /root/.cli-proxy-api,
-            # which the image's app user cannot read.  The execution copy uses
-            # a private writable auth directory; the source document and bundle
-            # binding remain authoritative for all other fields.
-            execution_document = copy.deepcopy(bundle["source_document"])
-            # Always point the execution copy at a writable auth directory.
-            # The source config is commonly /root/.cli-proxy-api, which uid 1000
-            # cannot read; an absent auth-dir also defaults to an inaccessible path.
-            execution_auth = self.state_dir / "consumer-auth"
-            _private_dir(execution_auth)
-            origin = urlsplit(bundle["binding"]["cpa_base_url"])
-            if origin.hostname not in {"127.0.0.1", "::1"} or origin.scheme != "http" or origin.port is None:
-                raise RoutePinError("source_route_adapter_must_use_loopback")
-            server = oauth = execution_document
-            if execution_document.get("config-version") == 8 or isinstance(execution_document.get("api-keys"), dict):
-                server, oauth = (execution_document.setdefault(section, {}) for section in ("server", "oauth"))
-                if not isinstance(server, dict) or not isinstance(oauth, dict):
-                    raise OfficialRuntimeError("official_cpa_execution_layout_invalid")
-            oauth["auth-dir"] = str(execution_auth)
-            server.update(host=origin.hostname, port=origin.port)
-            if isinstance(server.get("tls"), dict):
-                server["tls"]["enable"] = False
-            proxy_url = os.environ.get("CPA2SUB2API_OFFICIAL_PROXY_URL", "").strip()
-            if proxy_url:
-                requests_config = execution_document.get("requests")
-                if not isinstance(requests_config, dict):
-                    requests_config = {}
-                    execution_document["requests"] = requests_config
-                requests_config["proxy-url"] = proxy_url
-            source_bytes = yaml.safe_dump(execution_document, sort_keys=False, allow_unicode=True).encode("utf-8")
-            _atomic_write(source_path, source_bytes)
-            if yaml.safe_load(source_path.read_bytes()) != execution_document:
-                raise OfficialRuntimeError("official_cpa_execution_copy_mismatch")
-            self.consumer_home = self.state_dir / "consumer-home"
-            _private_dir(self.consumer_home)
-            env = dict(os.environ)
-            pin_key = os.urandom(32)
-            env.update(CPA2SUB2API_PINNING_KEY=pin_key.hex(), CPA2SUB2API_PINNING_GENERATION=bundle["sha256"],
-                       CPA2SUB2API_PINNING_SOURCE_SHA256=bundle["source_sha256"])
-            env["HOME"] = str(self.consumer_home)
-            if os.name == "nt":
-                env["USERPROFILE"] = str(self.consumer_home)
-            self.consumer = await asyncio.create_subprocess_exec(str(self.consumer_binary), "-config", str(source_path),
-                cwd=str(workdir), env=env,
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-            required = {model for route in bundle["routes"].values() if not route["disabled"] for model in route["models"]}
-            deadline = time.monotonic() + 30
-            keys = client_keys(bundle["source_document"])
-            auth = {"Authorization": "Bearer " + keys[0]} if keys else {}
-            # The session disables transparent decompression for proxy fidelity;
-            # ask this internal registry probe for an uncompressed body so
-            # listing.json() can decode it.
-            auth["Accept-Encoding"] = "identity"
-            while time.monotonic() < deadline and self.consumer.returncode is None:
-                try:
-                    import aiohttp
-                    async with self.client.get(bundle["binding"]["cpa_base_url"] + "/v1/models",
-                        headers=auth,
-                        allow_redirects=False, timeout=aiohttp.ClientTimeout(total=3)) as listing:
-                        value = await listing.json()
-                        names = {model.get("id") for model in value.get("data", []) if isinstance(model, dict)}
-                        if listing.status != 200 or not required <= names:
-                            await asyncio.sleep(0.1)
-                            continue
-                    pin = _pin_header(pin_key, bundle, "registry", "", "", "", "GET", PIN_REGISTRY)
-                    async with self.client.get(bundle["binding"]["cpa_base_url"] + PIN_REGISTRY,
-                                               headers={PIN_HEADER: pin, "Accept-Encoding": "identity"},
-                                               allow_redirects=False, timeout=aiohttp.ClientTimeout(total=3)) as response:
-                        if response.status != 200:
-                            raise RoutePinError("source_route_registry_unavailable")
-                        selected = _pin_routes(bundle, await response.json())
-                    self.consumer_generation = bundle["sha256"]
-                    self.consumer_pin, self.consumer_routes = pin_key, selected
-                    self.consumer_proof = {"version": version[1], "commit": version[2], "pin_protocol": 1,
-                                           "bound_routes": len(selected),
-                                           "binary_sha256": hashlib.sha256(self.consumer_binary.read_bytes()).hexdigest(),
-                                           "source_sha256": bundle["source_sha256"], "execution_copy_sha256": hashlib.sha256(source_bytes).hexdigest()}
-                    return
-                except Exception as exc:
-                    self.last_consumer_error = str(exc) if isinstance(exc, RoutePinError) else type(exc).__name__
-                await asyncio.sleep(0.1)
-            await self._stop_consumer()
-            detail = (": " + self.last_consumer_error) if self.last_consumer_error else ""
-            raise OfficialRuntimeError("official_cpa_model_registry_not_ready" + detail)
+            # Disconnects may cancel queued requests and active generation, but
+            # a shared consumer switch must finish under this same lock. Track
+            # and join the critical section even if its initiating client left.
+            activation = asyncio.create_task(self._activate_drained_consumer(bundle, version))
+            try:
+                await asyncio.shield(activation)
+            except asyncio.CancelledError:
+                await asyncio.gather(activation, return_exceptions=True)
+                raise
+
+    async def _activate_drained_consumer(self, bundle, version):
+        await self._stop_consumer()
+        generation = self.state_dir / "generations" / bundle["sha256"]
+        workdir = self.consumer_workdir or self.consumer_binary.parent
+        descriptor, config_name = tempfile.mkstemp(prefix=".cpa2sub2api-" + bundle["sha256"][:16] + "-", suffix=".yaml", dir=workdir)
+        os.close(descriptor)
+        self.consumer_run = Path(config_name)
+        import yaml
+        source_path = self.consumer_run
+        # The source config often points auth-dir at /root/.cli-proxy-api,
+        # which the image's app user cannot read.  The execution copy uses
+        # a private writable auth directory; the source document and bundle
+        # binding remain authoritative for all other fields.
+        execution_document = copy.deepcopy(bundle["source_document"])
+        # Always point the execution copy at a writable auth directory.
+        # The source config is commonly /root/.cli-proxy-api, which uid 1000
+        # cannot read; an absent auth-dir also defaults to an inaccessible path.
+        execution_auth = self.state_dir / "consumer-auth"
+        _private_dir(execution_auth)
+        origin = urlsplit(bundle["binding"]["cpa_base_url"])
+        if origin.hostname not in {"127.0.0.1", "::1"} or origin.scheme != "http" or origin.port is None:
+            raise RoutePinError("source_route_adapter_must_use_loopback")
+        server = oauth = execution_document
+        if execution_document.get("config-version") == 8 or isinstance(execution_document.get("api-keys"), dict):
+            server, oauth = (execution_document.setdefault(section, {}) for section in ("server", "oauth"))
+            if not isinstance(server, dict) or not isinstance(oauth, dict):
+                raise OfficialRuntimeError("official_cpa_execution_layout_invalid")
+        oauth["auth-dir"] = str(execution_auth)
+        server.update(host=origin.hostname, port=origin.port)
+        if isinstance(server.get("tls"), dict):
+            server["tls"]["enable"] = False
+        proxy_url = os.environ.get("CPA2SUB2API_OFFICIAL_PROXY_URL", "").strip()
+        if proxy_url:
+            requests_config = execution_document.get("requests")
+            if not isinstance(requests_config, dict):
+                requests_config = {}
+                execution_document["requests"] = requests_config
+            requests_config["proxy-url"] = proxy_url
+        source_bytes = yaml.safe_dump(execution_document, sort_keys=False, allow_unicode=True).encode("utf-8")
+        _atomic_write(source_path, source_bytes)
+        if yaml.safe_load(source_path.read_bytes()) != execution_document:
+            raise OfficialRuntimeError("official_cpa_execution_copy_mismatch")
+        self.consumer_home = self.state_dir / "consumer-home"
+        _private_dir(self.consumer_home)
+        env = dict(os.environ)
+        pin_key = os.urandom(32)
+        env.update(CPA2SUB2API_PINNING_KEY=pin_key.hex(), CPA2SUB2API_PINNING_GENERATION=bundle["sha256"],
+                   CPA2SUB2API_PINNING_SOURCE_SHA256=bundle["source_sha256"])
+        env["HOME"] = str(self.consumer_home)
+        if os.name == "nt":
+            env["USERPROFILE"] = str(self.consumer_home)
+        self.consumer = await asyncio.create_subprocess_exec(str(self.consumer_binary), "-config", str(source_path),
+            cwd=str(workdir), env=env,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        required = {model for route in bundle["routes"].values() if not route["disabled"] for model in route["models"]}
+        deadline = time.monotonic() + 30
+        keys = client_keys(bundle["source_document"])
+        auth = {"Authorization": "Bearer " + keys[0]} if keys else {}
+        # The session disables transparent decompression for proxy fidelity;
+        # ask this internal registry probe for an uncompressed body so
+        # listing.json() can decode it.
+        auth["Accept-Encoding"] = "identity"
+        while time.monotonic() < deadline and self.consumer.returncode is None:
+            try:
+                import aiohttp
+                async with self.client.get(bundle["binding"]["cpa_base_url"] + "/v1/models",
+                    headers=auth,
+                    allow_redirects=False, timeout=aiohttp.ClientTimeout(total=3)) as listing:
+                    value = await listing.json()
+                    names = {model.get("id") for model in value.get("data", []) if isinstance(model, dict)}
+                    if listing.status != 200 or not required <= names:
+                        await asyncio.sleep(0.1)
+                        continue
+                pin = _pin_header(pin_key, bundle, "registry", "", "", "", "GET", PIN_REGISTRY)
+                async with self.client.get(bundle["binding"]["cpa_base_url"] + PIN_REGISTRY,
+                                           headers={PIN_HEADER: pin, "Accept-Encoding": "identity"},
+                                           allow_redirects=False, timeout=aiohttp.ClientTimeout(total=3)) as response:
+                    if response.status != 200:
+                        raise RoutePinError("source_route_registry_unavailable")
+                    selected = _pin_routes(bundle, await response.json())
+                self.consumer_generation = bundle["sha256"]
+                self.consumer_pin, self.consumer_routes = pin_key, selected
+                self.consumer_proof = {"version": version[1], "commit": version[2], "pin_protocol": 1,
+                                       "bound_routes": len(selected),
+                                       "binary_sha256": hashlib.sha256(self.consumer_binary.read_bytes()).hexdigest(),
+                                       "source_sha256": bundle["source_sha256"], "execution_copy_sha256": hashlib.sha256(source_bytes).hexdigest()}
+                return
+            except Exception as exc:
+                self.last_consumer_error = str(exc) if isinstance(exc, RoutePinError) else type(exc).__name__
+            await asyncio.sleep(0.1)
+        await self._stop_consumer()
+        detail = (": " + self.last_consumer_error) if self.last_consumer_error else ""
+        raise OfficialRuntimeError("official_cpa_model_registry_not_ready" + detail)
 
     def _stale_bundle(self, error):
         """Keep the last activated generation serving through a transient rebuild failure."""
@@ -1060,6 +1433,33 @@ class OfficialRuntime:
             raise error
         return bundle
 
+    async def current_health(self, _request):
+        """Inspect CURRENT without adopting STAGED, rebuilding or starting a consumer."""
+        from aiohttp import web
+
+        try:
+            bundle = load_bundle(self.state_dir)
+            proof = self.consumer_proof
+            generation = bundle["sha256"]
+            commit = bundle["cpa_sources"].get("router-for-me/CLIProxyAPI")
+            active = {rid for rid, route in bundle["routes"].items() if not route["disabled"]}
+            if (self.activate_lock.locked() or not self._source_matches(bundle) or not active
+                    or self.consumer_binary is None or self.consumer is None or self.consumer.returncode is not None
+                    or self.consumer_generation != generation or not self.consumer_pin or set(self.consumer_routes) != active
+                    or not isinstance(proof, dict) or proof.get("source_sha256") != bundle["source_sha256"]
+                    or proof.get("bound_routes") != len(active) or proof.get("pin_protocol") != 1
+                    or not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}", commit)
+                    or self.binary_commit != commit or self.expected_commit != commit or proof.get("commit") != commit
+                    or (self.state_dir / "CURRENT").read_text(encoding="ascii").strip() != generation):
+                raise OfficialRuntimeError("official_runtime_not_current")
+        except (OfficialRuntimeError, OSError, ValueError, TypeError, KeyError, AttributeError):
+            return web.json_response({"status": "unavailable"}, status=503)
+        return web.json_response({"status": "ready", "official_cpa": True, "external_consumer": False,
+                                  "generation": generation, "source_sha256": bundle["source_sha256"],
+                                  "expected_commit": self.expected_commit, "binary_commit": self.binary_commit,
+                                  "consumer": {field: proof[field] for field in
+                                               ("commit", "source_sha256", "pin_protocol", "bound_routes")}})
+
     async def health(self, _request):
         from aiohttp import web
 
@@ -1070,6 +1470,8 @@ class OfficialRuntime:
                 return web.json_response({"status": "draining", "active_requests": self.active,
                                           "generation": self.consumer_generation,
                                           "pending_generation": bundle["sha256"], "official_cpa": True,
+                                          "binary_commit": self.binary_commit,
+                                          "expected_commit": self.expected_commit,
                                           "consumer": self.consumer_proof,
                                           "external_consumer": self.consumer_binary is None,
                                           "drain_warning_after_seconds": self.consumer_drain_timeout})
@@ -1082,7 +1484,7 @@ class OfficialRuntime:
             # normal ready response remains authoritative once activation ends.
             activation_pending = (self.consumer is None or self.consumer.returncode is not None
                                   or self.consumer_generation != bundle["sha256"])
-            if activation_pending and self.activate_lock.locked() and (self.binary_commit or self.consumer_proof):
+            if activation_pending and self.activate_lock.locked():
                 return web.json_response({"status": "starting", "official_cpa": True,
                                           "generation": self.consumer_generation,
                                           "pending_generation": bundle["sha256"],
@@ -1121,6 +1523,7 @@ class OfficialRuntime:
                                   "drain_warning_after_seconds": self.consumer_drain_timeout})
 
     async def forward(self, request):
+        import aiohttp
         from aiohttp import WSServerHandshakeError, web
         from yarl import URL
 
@@ -1248,80 +1651,98 @@ class OfficialRuntime:
             # cache would replay the first failure instead of allowing a retry.
             scope_lock = await self._acquire_scope(scope_key)
             try:
-                async with self.client.request(request.method, target, data=body, headers=attempt_headers(), allow_redirects=False) as response:
-                    response_headers = _append_route_id(_headers(response.headers), route_id)
-                    if response.status >= 400:
+                # The same authenticated route is retained. Every attempt obtains
+                # a fresh, single-use signature. Neither recovery can run twice.
+                image_retried = effort_retried = False
+                while True:
+                    # A waiting or preprocessing client may already be gone. Avoid
+                    # a new dispatch even on servers without handler cancellation.
+                    transport = getattr(request, 'transport', True)
+                    if transport is None or (transport is not True and transport.is_closing()):
+                        raise asyncio.CancelledError
+                    async with self.client.request(request.method, target, data=body, headers=attempt_headers(),
+                                                   allow_redirects=False) as response:
                         status = response.status
-                        response_body = await response.read()
-                        # Compatibility for mixed upstreams: try the original
-                        # Persistent request first. Only if the selected route
-                        # rejects effort "disabled" do we retry this one
-                        # request with effort max; compatible routes are never
-                        # rewritten and keep native Persistent.
-                        if response.status == 400 and route is not None and body:
-                            persistent_body = _persistent_effort_fallback_body(body, response_body)
-                            if persistent_body is not None:
-                                print(f"[runtime] persistent_effort_unsupported model={registered}; retrying once", file=sys.stderr)
-                                async with self.client.request(request.method, target, data=persistent_body,
-                                                               headers=attempt_headers(), allow_redirects=False) as retried:
-                                    if retried.status < 400:
-                                        self._persistent_downgrades.add((bundle["sha256"], route_id, registered))
-                                        return await _stream_response(request, retried)
-                                    response_headers = _append_route_id(_headers(retried.headers), route_id)
-                                    response_body = await retried.read()
-                                    status = retried.status
+                        response_headers = _append_route_id(_headers(response.headers), route_id)
+                        # An earlier hop's marker may *prevent* a replay but cannot
+                        # authorize one, identify a route, or mark a response complete.
+                        image_retried = image_retried or response.headers.get('x-cpa-image-retried') == '1'
+                        replay_vetoed = str(response.headers.get('x-should-retry', '')).strip().lower() == 'false'
+                        can_check_images = (not replay_vetoed and not image_retried and image_normalize is not None and body
+                                            and not path.rstrip('/').endswith('/compact')
+                                            and (b'image/' in body or b'image\\/' in body or b'input_image' in body))
+                        prefix = reason = b''
+                        if status >= 400:
+                            inspect_error = ((status in (400, 413, 422) and can_check_images) or
+                                             (status == 400 and route is not None and body and not effort_retried
+                                              and not replay_vetoed))
+                            if callable(getattr(getattr(response, 'content', None), 'at_eof', None)):
+                                if inspect_error:
+                                    try:
+                                        prefix, reason = await _peek_image_error(response)
+                                    except (asyncio.TimeoutError, aiohttp.ClientError, OSError):
+                                        # The status and retry headers are authoritative even if reading failed.
+                                        return await _stream_response(request, response, route_id=route_id,
+                                                                      image_retried=image_retried)
+                                if not reason:
+                                    return await _stream_response(request, response, route_id=route_id,
+                                                                  prefix=prefix, image_retried=image_retried)
+                                response_body = prefix
+                            else:
+                                response_body = await response.read()
+                                if inspect_error:
+                                    reason = _http_error_diagnostic(response_body, response.headers)
+                            # Compatibility for mixed upstreams: try the original
+                            # Persistent request first. Only if the selected route
+                            # rejects effort "disabled" do we retry this one
+                            # request with effort max; compatible routes are never
+                            # rewritten and keep native Persistent.
+                            if status == 400 and route is not None and body and not effort_retried and not replay_vetoed:
+                                persistent_body = _persistent_effort_fallback_body(body, reason)
+                                if persistent_body is not None:
+                                    print(f"[runtime] persistent_effort_unsupported model={registered}; retrying once",
+                                          file=sys.stderr)
                                     body = persistent_body
-                        if response.status in (400, 413) and image_normalize is not None and body:
-                            limit = _image_limit_from_error(response_body)
-                            retry_body = None
-                            if limit:
-                                try:
-                                    value = json.loads(body)
-                                    value, changed = image_normalize.normalize(value, limit)
-                                    if changed:
-                                        retry_body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-                                        print(f"[runtime] upstream image limit {limit} bytes; "
-                                              f"downscaled {changed} inline image(s) and retrying", file=sys.stderr)
-                                except (ValueError, TypeError, UnicodeError):
-                                    retry_body = None
+                                    effort_retried = True
+                                    continue
+                        elif status == 200 and can_check_images:
+                            prefix, reason = await _peek_image_error(response)
+                        if reason and can_check_images:
+                            retry_body = await asyncio.to_thread(_image_retry_body, body, reason)
                             if retry_body is not None:
-                                async with self.client.request(request.method, target, data=retry_body,
-                                                               headers=attempt_headers(), allow_redirects=False) as retried:
-                                    if retried.status < 400:
-                                        return await _stream_response(request, retried)
-                                    retry_headers = _append_route_id(_headers(retried.headers), route_id)
-                                    retry_body_response = await retried.read()
-                                    response_body = retry_body_response
-                                    response_headers = retry_headers
-                                    status = retried.status
-                        # A client-side 400/413 (for example an oversized image)
-                        # belongs to this attempt only.  Never cache it for the
-                        # session scope, or a later valid request would inherit
-                        # the previous failure for an hour.
-                        return web.Response(status=status, headers=response_headers, body=response_body)
-                    content_type = str(response.headers.get("Content-Type")
-                                       or response.headers.get("content-type") or "").lower()
-                    if (response.status < 300 and route is not None and body and image_normalize is not None
-                            and not websocket and "text/event-stream" in content_type):
-                        limit, prefix = await _peek_sse_image_limit(response)
-                        if limit:
-                            retry_body, changed = _image_retry_body(body, limit)
-                            if retry_body is not None:
-                                response.close()
-                                print(f"[runtime] upstream image limit {limit} bytes; "
-                                      f"downscaled {changed} inline image(s) and retrying", file=sys.stderr)
-                                async with self.client.request(request.method, target, data=retry_body,
-                                                               headers=attempt_headers(),
-                                                               allow_redirects=False) as retried:
-                                    if retried.status < 400:
-                                        return await _stream_response(request, retried)
-                                    retry_headers = _append_route_id(_headers(retried.headers), route_id)
-                                    return web.Response(status=retried.status, headers=retry_headers,
-                                                        body=await retried.read())
-                        return await _stream_response(request, response, prefix=prefix)
-                    return await _stream_response(request, response)
-
-
+                                image_retried = True
+                                body = retry_body
+                                continue
+                        if status >= 400:
+                            # A client-side 400/413 (for example an oversized image)
+                            # belongs to this attempt only.  Never cache it for the
+                            # session scope, or a later valid request would inherit
+                            # the previous failure for an hour.
+                            if image_retried:
+                                response_headers.append(('x-cpa-image-retried', '1'))
+                            return web.Response(status=status, headers=response_headers, body=response_body)
+                        if prefix or image_retried or effort_retried:
+                            remember = None
+                            if effort_retried and not reason and path.rstrip('/').endswith('/responses'):
+                                key = (bundle["sha256"], route_id, registered)
+                                def remember():
+                                    self._persistent_downgrades.add(key)
+                            return await _stream_response(request, response, route_id=route_id, prefix=prefix,
+                                                          image_retried=image_retried, on_success=remember)
+                        return await _stream_response(request, response)
+            except (asyncio.TimeoutError, aiohttp.ClientError, OSError) as exc:
+                # A failed upstream socket is transient. Local source and binding
+                # errors still use the existing non-retryable configuration label.
+                code = 'upstream_idle_timeout' if isinstance(exc, asyncio.TimeoutError) else 'upstream_aborted'
+                if image_retried:
+                    # The original image already failed. Replaying it at the next hop
+                    # would start a second conversion cycle after uncertain delivery.
+                    response_headers = _append_route_id([], route_id)
+                    response_headers.extend([('x-cpa-image-retried', '1'), ('x-should-retry', 'false')])
+                    return web.json_response({'error': {'code': code, 'message': 'Upstream connection interrupted.'}},
+                                             status=503, headers=response_headers)
+                return web.json_response({'error': {'code': code, 'message': 'Upstream connection interrupted.'}},
+                                         status=503, headers=_append_route_id([], route_id))
             finally:
                 await self._release_scope(scope_key, scope_lock)
         except (OfficialRuntimeError, KeyError, OSError, TypeError, ValueError):
@@ -1389,6 +1810,7 @@ def create_app(runtime):
     app.on_startup.append(runtime.start)
     app.on_cleanup.append(runtime.close)
     app.router.add_get("/health", runtime.health)
+    app.router.add_get("/health/current", runtime.current_health)
     app.router.add_route("*", "/{path:.*}", runtime.forward)
     return app
 
@@ -1416,7 +1838,8 @@ def main(argv=None):
 
     runtime = OfficialRuntime(options.state_dir, options.source_config or None,
                               options.consumer_binary or None, options.consumer_workdir or None)
-    web.run_app(create_app(runtime), host=options.listen, port=options.port, access_log=None, print=None)
+    web.run_app(create_app(runtime), host=options.listen, port=options.port, access_log=None, print=None,
+                handler_cancellation=True)
     return 0
 
 

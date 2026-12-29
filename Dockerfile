@@ -15,12 +15,13 @@ FROM ${OFFICIAL_CPA_IMAGE} AS official-cpa
 FROM ${MIHOMO_IMAGE} AS mihomo
 
 FROM ${PYTHON_IMAGE} AS cpa-pin-source
+ARG CPA_REPO
 ARG CPA_SOURCE_COMMIT
 ARG CPA_SOURCE_VERSION
 WORKDIR /src
-ADD https://codeload.github.com/router-for-me/CLIProxyAPI/tar.gz/${CPA_SOURCE_COMMIT} /tmp/cpa.tar.gz
+ADD https://codeload.github.com/${CPA_REPO}/tar.gz/${CPA_SOURCE_COMMIT} /tmp/cpa.tar.gz
 RUN python -c 'import tarfile; archive = tarfile.open("/tmp/cpa.tar.gz"); archive.extractall("/tmp/cpa-source", filter="data")' \
-    && mv /tmp/cpa-source/CLIProxyAPI-*/* /src/
+    && mv /tmp/cpa-source/*/* /src/
 COPY third_party/cpa_pin/ /cpa-pin/
 RUN python /cpa-pin/apply.py /src
 
@@ -38,6 +39,17 @@ RUN test -s /tmp/official-cpa-reference \
        -o /CLIProxyAPI/CLIProxyAPI ./cmd/server
 
 FROM ${PYTHON_IMAGE} AS runtime
+
+ARG CPA_REPO
+ARG CPAMP_REPO
+ARG SUB2API_REPO
+ARG CPA_SOURCE_COMMIT
+ARG CPAMP_SOURCE_COMMIT
+ARG SUB2API_SOURCE_COMMIT
+ENV CPA_REPO=${CPA_REPO} CPAMP_REPO=${CPAMP_REPO} SUB2API_REPO=${SUB2API_REPO}
+LABEL io.cpa2sub2api.source.cpa=${CPA_SOURCE_COMMIT} \
+      io.cpa2sub2api.source.cpamp=${CPAMP_SOURCE_COMMIT} \
+      io.cpa2sub2api.source.sub2api=${SUB2API_SOURCE_COMMIT}
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

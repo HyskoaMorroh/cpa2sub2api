@@ -50,6 +50,41 @@ def _named_groups(row, groups):
     return sorted(names) if all(isinstance(name, str) for name in names) else None
 
 
+def _group_audit(x, y, maps, unique, *, duplicates_a=0, duplicates_b=0,
+                 unmanaged_a=0, unmanaged_b=0):
+    """Report group roster and per-account membership drift without identifiers."""
+    left, right = (set(mapping.values()) for mapping in maps)
+    numbers = {name: n for n, name in enumerate(sorted(left | right), 1)}
+
+    def refs(names):
+        return sorted(numbers[name] for name in names)
+
+    report = {'missing_group_A': refs(right - left), 'missing_group_B': refs(left - right),
+              'matched_equal': 0, 'unknown': [], 'changes': [],
+              'unpaired': {'only_A': len(x.keys() - y.keys()),
+                           'only_B': len(y.keys() - x.keys()),
+                           'duplicate_A': duplicates_a, 'duplicate_B': duplicates_b,
+                           'unmanaged_A': unmanaged_a, 'unmanaged_B': unmanaged_b}}
+    for ordinal, key in enumerate(unique, 1):
+        a = _named_groups(x[key][0], maps[0])
+        b = _named_groups(y[key][0], maps[1])
+        row = {'ordinal': ordinal, 'account_ref': _route_for_identity(key)[:16]}
+        unknown = [side for side, names in [('A', a), ('B', b)]
+                   if names is None or len(names) != len(set(names))]
+        if unknown:
+            report['unknown'].append(dict(row, sides=unknown))
+            continue
+        if a == b:
+            report['matched_equal'] += 1
+            continue
+        only_a, only_b = set(a) - set(b), set(b) - set(a)
+        report['changes'].append(dict(row, missing_group_A=refs(only_b - left),
+                                      missing_group_B=refs(only_a - right),
+                                      missing_member_A=refs(only_b & left),
+                                      missing_member_B=refs(only_a & right)))
+    return report
+
+
 def _runtime_marker(row):
     extra = row.get('extra') if isinstance(row, dict) else None
     marker = extra.get(_RUNTIME_MARKER) if isinstance(extra, dict) else None
@@ -265,6 +300,10 @@ def compare(left, right, planned=(), *, expected_source_sha256=None):
             compared_fields={k:dict(v) for k,v in fields.items()},
             runtime_key_fingerprint='not_verified',routes=dict(routes),
             runtime_source=runtime_source,
+            group_audit=_group_audit(x, y, group_maps, unique,
+                                     duplicates_a=sum(len(v) > 1 for v in x.values()),
+                                     duplicates_b=sum(len(v) > 1 for v in y.values()),
+                                     unmanaged_a=ux, unmanaged_b=uy),
             differences=delta,plan_only=len(plan.keys()-(x.keys()|y.keys())),
             shared_not_in_plan=len(set(unique)-plan.keys()),plan_differences=dict(plan_diffs))
 
@@ -357,6 +396,8 @@ def main(argv=None):
                    if args.planned else ())
         result = compare((left, left_groups), (right, right_groups), planned,
                          expected_source_sha256=expected)
+        if not args.right or not args.left_groups:
+            result['group_audit'] = {'unavailable': 'requires_two_account_and_group_snapshots'}
     except (OSError, ValueError, RuntimeError) as error:
         print('[error] %s' % error, file=sys.stderr)
         return 2

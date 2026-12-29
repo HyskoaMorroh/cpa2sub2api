@@ -5,8 +5,10 @@ import hashlib
 import io
 import json
 import os
+import re
 import runpy
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -16,8 +18,12 @@ from unittest.mock import patch
 
 import build_sub2api_release as release
 import official_cpa_runtime as runtime
-from test_image_normalize import sample_png
-from test_release_acceptance import CONTRACT
+try:
+    from .test_image_normalize import sample_png
+    from .test_release_acceptance import CONTRACT
+except ImportError:  # Keep direct file execution working for focused debugging.
+    from test_image_normalize import sample_png
+    from test_release_acceptance import CONTRACT
 
 
 def unused_port():
@@ -27,12 +33,35 @@ def unused_port():
 
 
 MODEL = "gpt-5.4"
-SOURCE_COMMIT = "fb3ba1e15de80ffc2465c635ce82f8e4fe70fe0d"
 CPA_BINARY = os.environ.get("CPA2SUB2API_TEST_CPA_BINARY")
 
 
 @unittest.skipUnless(CPA_BINARY, "set CPA2SUB2API_TEST_CPA_BINARY to the locally built adapter")
 class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        marker = b"/__cpa2sub2api/registry"
+        overlap = b""
+        found_adapter = False
+        with open(CPA_BINARY, "rb") as binary:
+            while chunk := binary.read(1024 * 1024):
+                window = overlap + chunk
+                if marker in window:
+                    found_adapter = True
+                    break
+                overlap = window[-len(marker) + 1:]
+        if not found_adapter:
+            raise RuntimeError("loopback tests require a CLIProxyAPI binary rebuilt with third_party/cpa_pin/apply.py")
+        version = subprocess.run(
+            [CPA_BINARY, "-h"], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=15, check=True,
+        ).stdout
+        match = re.search(r"\bCommit:\s*([0-9a-f]{40})\b", version, re.IGNORECASE)
+        if not match:
+            raise RuntimeError("locally built CLIProxyAPI adapter did not report a verifiable source commit")
+        cls.source_commit = match.group(1).lower()
+
     async def serve(self, app, port=0):
         from aiohttp import web
 
@@ -60,17 +89,12 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
             if self.image_limit is not None:
                 images = [base64.b64decode(item["image_url"].split(",", 1)[1]) for item in body["input"][0]["content"]]
                 self.image_attempts.append(images)
-                oversized = [len(raw) for raw in images if len(raw) > self.image_limit]
-                if oversized and getattr(self, "image_limit_sse", False):
-                    message = (f'model "{MODEL}" rejects images larger than {self.image_limit} bytes '
-                               f'(got {max(oversized)} bytes)')
-                    failed = {"type": "response.failed", "response": {"status": "failed", "error": {
-                        "message": message, "param": "input", "type": "invalid_request_error"}}}
-                    return web.Response(text="event: response.failed\ndata: " + json.dumps(failed) + "\n\n",
-                                        content_type="text/event-stream")
-                if oversized:
+                if any(len(raw) > self.image_limit for raw in images):
                     return web.json_response({"error": {"message": f"Image file is larger than {self.image_limit} bytes",
                                                         "type": "invalid_request_error", "code": "image_too_large"}}, status=413)
+            if self.image_error_message is not None:
+                return web.json_response({"error": {"message": self.image_error_message,
+                                                    "type": "invalid_request_error", "code": "image_rejected"}}, status=413)
             if self.finish_retry_stream is None:
                 return web.Response(text="data: " + json.dumps(event) + "\n\n", content_type="text/event-stream")
 
@@ -103,7 +127,7 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
 
         self.upstream_calls = []
         self.image_limit = None
-        self.image_limit_sse = False
+        self.image_error_message = None
         self.image_attempts = []
         self.finish_retry_stream = None
         upstreams = {label: await self.upstream(label) for label in ("a", "b")}
@@ -131,7 +155,7 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         self.origin = "http://127.0.0.1:%d" % port
         self.bundle = {}
         refs = dict(CONTRACT.get("refs", {}))
-        refs[release.CPA_REPO] = SOURCE_COMMIT
+        refs[release.CPA_REPO] = self.source_commit
         self.contract = dict(CONTRACT, refs=refs)
         with patch.dict(os.environ, {"CPA2SUB2API_OFFICIAL_RUNTIME": "official",
                     "CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL": self.origin,
@@ -152,7 +176,7 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 200, proof.get("error"))
         self.assertEqual(proof["status"], "ready")
         self.assertEqual(proof["generation"], self.bundle["sha256"])
-        self.assertEqual(proof["consumer"]["commit"], SOURCE_COMMIT)
+        self.assertEqual(proof["consumer"]["commit"], self.source_commit)
         self.assertEqual(proof["consumer"]["bound_routes"], 2)
         self.assertFalse((root / "source-auth").exists())
 
@@ -220,26 +244,17 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.image_attempts[1][1], small)
         self.assertEqual([call[0] for call in self.upstream_calls], ["a", "a"])
 
-    async def test_streaming_only_image_limit_error_is_downscaled_and_retried(self):
-        # Regression for the live 1.4 MiB custom_tool_call_output image that was
-        # rejected by a streaming 200 response.failed (no HTTP 400 to react to).
-        self.image_limit = 1024 * 1024
-        self.image_limit_sse = True
-        raw = sample_png(768)
-        self.assertGreater(len(raw), self.image_limit)
-        content = [{"type": "input_image",
-                    "image_url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}]
-        payload = {"model": MODEL, "stream": True, "input": [{"role": "user", "content": content}]}
+    async def test_negated_image_limit_does_not_trigger_lossy_retry(self):
+        self.image_error_message = "no limit for image size, got 4 MB"
+        source = "data:image/png;base64," + base64.b64encode(sample_png(128)).decode("ascii")
+        payload = {"model": MODEL, "stream": True,
+                   "input": [{"role": "user", "content": [{"type": "input_image", "image_url": source}]}]}
         endpoint, headers = self.scoped("a")
         async with self.client.post(endpoint, json=payload, headers=headers) as result:
-            self.assertEqual(result.status, 200)
-            self.assertEqual(result.content_type, "text/event-stream")
-            text = (await result.read()).decode("utf-8", "replace")
-        self.assertNotIn("response.failed", text)
-        self.assertIn("response.completed", text)
-        self.assertEqual(len(self.image_attempts), 2, "the streaming image error must be compressed and retried once")
-        self.assertGreater(len(self.image_attempts[0][0]), self.image_limit)
-        self.assertLessEqual(len(self.image_attempts[1][0]), self.image_limit)
+            self.assertEqual(result.status, 413)
+            self.assertIn(b"no limit for image size", await result.read())
+        self.assertEqual(len(self.upstream_calls), 1)
+        self.assertEqual(len(self.image_attempts), 0)
 
     async def test_successful_image_retry_streams_before_the_consumer_finishes(self):
         self.image_limit = 16384
@@ -416,32 +431,9 @@ class OfficialRetryStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(runner.cleanup)
         return "http://127.0.0.1:%d" % runner.addresses[0][1]
 
-    async def test_successful_image_retry_streams_before_upstream_finishes(self):
+    async def image_fixture(self, upstream):
         import aiohttp
         from aiohttp import web
-
-        self.finish_retry_stream = asyncio.Event()
-        self.upstream_attempts = 0
-        self.upstream_pins = []
-
-        async def upstream(request):
-            self.upstream_attempts += 1
-            self.upstream_pins.append(request.headers.get(runtime.PIN_HEADER))
-            if self.upstream_attempts == 1:
-                return web.json_response({"error": {"message": "Image file is larger than 16384 bytes"}},
-                                         status=413)
-            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
-            await response.prepare(request)
-            delta = {"type": "response.output_text.delta", "delta": "first"}
-            await response.write(("event: response.output_text.delta\ndata: "
-                                  + json.dumps(delta) + "\n\n").encode("utf-8"))
-            await self.finish_retry_stream.wait()
-            completed = {"type": "response.completed", "response": {"id": "fixture-response",
-                         "status": "completed", "output": []}}
-            await response.write(("event: response.completed\ndata: "
-                                  + json.dumps(completed) + "\n\n").encode("utf-8"))
-            await response.write_eof()
-            return response
 
         upstream_app = web.Application(client_max_size=0)
         upstream_app.router.add_post("/v1/responses", upstream)
@@ -478,9 +470,170 @@ class OfficialRetryStreamingTests(unittest.IsolatedAsyncioTestCase):
         payload = {"model": MODEL, "stream": True,
                    "input": [{"role": "user", "content": [{"type": "input_image",
                    "image_url": "data:image/png;base64," + base64.b64encode(image).decode("ascii")}]}]}
+        return client, runtime_origin + "/r/" + route_id + "/v1/responses", payload
+
+    async def test_headers_do_not_wait_for_silent_or_partial_image_responses(self):
+        from aiohttp import web
+
+        calls = []
+
+        async def upstream(request):
+            calls.append(await request.json())
+            result = web.StreamResponse(status=status, headers={
+                "Content-Type": kind, "Retry-After": "37"})
+            await result.prepare(request)
+            if first:
+                await result.write(first)
+            prepared.set()
+            await release.wait()
+            await result.write(last)
+            await result.write_eof()
+            return result
+
+        client, url, payload = await self.image_fixture(upstream)
+        for status, kind, first, last in (
+            (200, 'text/event-stream', b'', b'data: [DONE]\n\n'),
+            (200, 'text/event-stream', b'data: {"type":"resp', b'onse.completed"}\n\n'),
+            (200, 'application/json', b'', b'{"ok":true}'),
+            (413, 'application/json', b'{"error":', b'"request too large"}'),
+            (429, 'application/json', b'', b'{"error":"busy"}'),
+            (524, 'text/plain', b'', b'timeout'),
+        ):
+            with self.subTest(status=status, kind=kind, partial=bool(first)):
+                calls.clear()
+                prepared, release = asyncio.Event(), asyncio.Event()
+                pending = asyncio.ensure_future(client.post(url, json=payload,
+                    headers={"Authorization": "Bearer fixture-route-token"}))
+                try:
+                    await asyncio.wait_for(prepared.wait(), 3)
+                    ready, _ = await asyncio.wait([pending], timeout=1)
+                finally:
+                    release.set()
+                async with await pending as result:
+                    self.assertEqual(await result.read(), first + last)
+                    self.assertEqual(result.status, status)
+                    self.assertEqual(result.headers['Retry-After'], '37')
+                    self.assertEqual(result.headers['x-cpa-route-id'], 'a' * 40)
+                    self.assertNotIn('x-cpa-image-retried', result.headers)
+                    self.assertEqual(calls, [payload])
+                    self.assertIn(pending, ready, 'headers blocked on the rest of the body')
+
+    async def test_only_confirmed_image_rejections_before_output_are_replayed(self):
+        import gzip
+        from aiohttp import web
+
+        reason = 'model rejects images larger than 16384 bytes (got 49353 bytes)'
+        failed = {"type": "response.failed", "response": {"error": {"message": reason}}}
+        frame = b'event: response.failed\r\ndata: ' + json.dumps(failed).encode() + b'\r\n\r\n'
+        delta = b'data: {"type":"response.output_text.delta","delta":"x"}\n\n'
+        preamble = b': ping\n\ndata: {"type":"response.created"}\n\n'
+        error = json.dumps({"error": {"message": reason}}).encode()
+        cases = [
+            (413, 'application/json', error, True, True),
+            (422, 'application/json', error, False, True),
+            (200, 'application/json', error, False, True),
+            (200, 'text/event-stream', preamble + frame, False, True),
+            (413, 'text/event-stream', preamble + frame, True, True),
+            (413, 'text/event-stream', delta + frame, False, False),
+            (413, 'text/plain', b'id: a\n' + delta + frame, False, False),
+            (400, 'application/json', delta + frame, False, False),
+            (413, 'text/event-stream', b'data: ' + reason.encode() + b'\n\n', False, False),
+            (413, 'text/event-stream', frame + delta, False, False),
+            (422, 'text/event-stream', frame.rstrip(), False, False),
+            (413, 'application/json', reason.encode(), False, False),
+            (413, 'text/plain', reason.encode(), False, True),
+            (200, 'text/event-stream', b'event: ping\n\nevent: keepalive\ndata: {}\n\ndata: {"type":"heartbeat"}\n\n' + frame, False, True),
+            (200, 'text/event-stream', b'data: {"type":"ping","text":"visible"}\n\n' + frame, False, False),
+            (200, 'text/event-stream', b'data: {"type":"ping","error":"other"}\n\n' + frame, False, False),
+            (200, 'text/event-stream', b'event: ping\ndata: {"type":"response.created"}\n\n' + frame, False, False),
+            (200, 'text/event-stream', b'data: {"type":"response.in_progress","text":"shown"}\n\n' + frame, False, False),
+            (200, 'text/event-stream', frame, True, True),
+            (200, 'text/event-stream', delta + frame, False, False),
+            (200, 'text/event-stream', b'data: {"type":"response.created","response":{"tool_calls":[{}]}}\n\n' + frame, False, False),
+            (200, 'text/event-stream', b'data: {"type":"response.completed"}\n\n' + frame, False, False),
+            (200, 'application/json', json.dumps({"output_text": reason}).encode(), False, False),
+            (200, 'application/json', json.dumps({"output": [{"type":"message"}], "error": {"message":reason}}).encode(), False, False),
+            (413, 'application/json', b'{"error":{"message":"Image upload: request body exceeds 16384 bytes"}}', True, False),
+            (400, 'text/plain', b'Image resolution limit is 2048 pixels (file size 16384 bytes)', False, False),
+            (413, 'text/plain', b'Image file is larger than 200000 bytes', False, False),
+            (429, 'application/json', error, False, False),
+        ]
+        calls = []
+
+        async def upstream(request):
+            calls.append((await request.json(), request.headers.get(runtime.PIN_HEADER)))
+            if len(calls) > 1:
+                return web.json_response({"ok": True})
+            return web.Response(body=gzip.compress(data) if compressed else data, status=status,
+                                content_type=kind, headers={"Content-Encoding":"gzip"} if compressed else {})
+
+        client, url, payload = await self.image_fixture(upstream)
+        for status, kind, data, compressed, retry in cases:
+            calls.clear()
+            with self.subTest(status=status, kind=kind, compressed=compressed, first=data[:36]):
+                async with client.post(url, json=payload, headers={"Authorization":"Bearer fixture-route-token"}) as rsp:
+                    received = await rsp.read()
+                    self.assertEqual(rsp.headers.get('x-cpa-route-id'), 'a'*40)
+                    self.assertEqual(len(calls), 2 if retry else 1)
+                    self.assertEqual(calls[0][0], payload)
+                    if retry:
+                        self.assertEqual(json.loads(received), {"ok": True})
+                        self.assertNotEqual(calls[0][1], calls[1][1])
+                        img = calls[1][0]['input'][0]['content'][0]['image_url']
+                        self.assertLessEqual(len(base64.b64decode(img.split(',')[1])), 16384)
+                    else:
+                        self.assertEqual(rsp.status, status)
+                        self.assertEqual(received, data)
+
+    async def test_image_replay_marker_is_runtime_only(self):
+        from aiohttp import web
+        marker = 'x-cpa-image-retried'
+        calls = []
+        async def upstream(request):
+            calls.append(request.headers.get(marker))
+            return web.Response(status=status, body=data, content_type=kind, headers={marker:'spoof'})
+        client, url, payload = await self.image_fixture(upstream)
+        error = b'{"error":{"message":"Image file is larger than 16384 bytes"}}'
+        for status, kind, data, expected in ((413, 'application/json', error, 2),
+                (200, 'text/event-stream', b'event: error\ndata: '+error+b'\n\n', 2),
+                (200, 'application/json', b'{"output":[]}', 1)):
+            calls.clear()
+            async with client.post(url, json=payload, headers={'Authorization':'Bearer fixture-route-token',marker:'1'}) as rsp:
+                self.assertEqual(await rsp.read(), data)
+                self.assertEqual(calls, [None]*expected)
+                self.assertEqual(rsp.headers.getall(marker, []), ['1'] if expected == 2 else [])
+
+    async def test_successful_image_retry_streams_before_upstream_finishes(self):
+        import aiohttp
+        from aiohttp import web
+
+        self.finish_retry_stream = asyncio.Event()
+        self.upstream_attempts = 0
+        self.upstream_pins = []
+
+        async def upstream(request):
+            self.upstream_attempts += 1
+            self.upstream_pins.append(request.headers.get(runtime.PIN_HEADER))
+            if self.upstream_attempts == 1:
+                return web.json_response({"error": {"message": "Image file is larger than 16384 bytes"}},
+                                         status=413)
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            await response.prepare(request)
+            delta = {"type": "response.output_text.delta", "delta": "first"}
+            await response.write(("event: response.output_text.delta\ndata: "
+                                  + json.dumps(delta) + "\n\n").encode("utf-8"))
+            await self.finish_retry_stream.wait()
+            completed = {"type": "response.completed", "response": {"id": "fixture-response",
+                         "status": "completed", "output": []}}
+            await response.write(("event: response.completed\ndata: "
+                                  + json.dumps(completed) + "\n\n").encode("utf-8"))
+            await response.write_eof()
+            return response
+
+        client, url, payload = await self.image_fixture(upstream)
         response = None
         try:
-            response = await asyncio.wait_for(client.post(runtime_origin + "/r/" + route_id + "/v1/responses",
+            response = await asyncio.wait_for(client.post(url,
                 json=payload, headers={"Authorization": "Bearer fixture-route-token"}), timeout=5)
             async with response:
                 self.assertEqual(response.status, 200)

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="760" viewBox="0 0 1400 760" role="img" aria-labelledby="title desc">
+  <title id="title">模型目录取证与 Sub2API 前端显示边界</title>
+  <desc id="desc">普通站和 LinuxDo 先采集网页目录。LinuxDo 截图 OCR 只在非人机验证失败并有对应截图时回退。Sub2API 上游站不采集网页清单，使用凭据模型目录。人工对照材料只进入差异报告。最终配置流到 Sub2API model_mapping 和前端显示。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 Z" fill="#54718e"/></marker>
+    <style>
+      text{font-family:"Microsoft YaHei","Segoe UI",sans-serif;fill:#18324d}
+      .title{font-size:31px;font-weight:700}.head{font-size:22px;font-weight:700}.body{font-size:18px}.small{font-size:15px}
+      .box{stroke:#cbd8e5;stroke-width:2;rx:18}.blue{fill:#edf5ff}.green{fill:#eaf7f2}.purple{fill:#f3edff}.red{fill:#fff0ef}.gray{fill:#f2f5f8}.dark{fill:#102b46}
+    </style>
+  </defs>
+  <rect width="1400" height="760" fill="#f8fbff"/>
+  <text x="48" y="54" class="title">模型目录取证与 Sub2API 前端显示边界</text>
+  <text x="50" y="82" class="small">按图文 HTML 矩阵区分来源目录、历史证据和最终展示</text>
+
+  <rect x="40" y="112" width="650" height="170" class="box blue"/>
+  <text x="68" y="150" class="head">普通站与 LinuxDo</text>
+  <text x="68" y="188" class="body">启用网页登录采集时先读取完整网页目录 A</text>
+  <text x="68" y="220" class="body">在获准范围内再读取凭据 GET /v1/models，得到 B</text>
+  <text x="68" y="252" class="small">model_source: probe_only 不会单独禁止网页采集</text>
+
+  <rect x="710" y="112" width="650" height="170" class="box gray"/>
+  <text x="738" y="150" class="head">Sub2API 上游站</text>
+  <text x="738" y="188" class="body">网站页没有上游模型表，跳过网页登录目录采集</text>
+  <text x="738" y="220" class="body">用凭据 GET /v1/models 取得 B，按矩阵处理 H</text>
+  <text x="738" y="252" class="small">Sub2API 前端映射是下游结果，不是来源目录 A</text>
+
+  <path d="M365 283 V310" stroke="#54718e" stroke-width="3" marker-end="url(#arrow)"/>
+  <rect x="40" y="320" width="650" height="180" class="box purple"/>
+  <text x="68" y="358" class="head">LinuxDo 截图 OCR A′ 回退</text>
+  <text x="68" y="396" class="body">网页采集实际失败且原因不是人机验证</text>
+  <text x="68" y="428" class="body">并且该站、该类型有已配置截图时才 OCR</text>
+  <text x="68" y="462" class="small">保留截图来源与时间；A′ 不证明本轮网页登录成功</text>
+
+  <rect x="710" y="320" width="310" height="180" class="box red"/>
+  <text x="738" y="358" class="head">人机验证</text>
+  <text x="738" y="396" class="body">暂停本站</text>
+  <text x="738" y="428" class="body">不自动勾选</text>
+  <text x="738" y="460" class="body">不做截图 OCR 回退</text>
+
+  <rect x="1040" y="320" width="320" height="180" class="box gray"/>
+  <text x="1068" y="358" class="head">人工对照材料 M</text>
+  <text x="1068" y="396" class="body">只用于差异报告</text>
+  <text x="1068" y="428" class="body">不进入生成候选</text>
+  <text x="1068" y="460" class="small">不得据此手动补写 config.yaml</text>
+
+  <path d="M365 501 V535 H170" stroke="#54718e" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <path d="M865 501 V535 H170" stroke="#54718e" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <path d="M1200 501 V535 H170" stroke="#54718e" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <rect x="40" y="548" width="1320" height="118" class="box green"/>
+  <text x="68" y="591" class="head">A / A′ / B / H（按矩阵条件）</text>
+  <text x="392" y="591" class="body">→ 并集与模型规则 → config.yaml</text>
+  <text x="838" y="591" class="body">→ Sub2API model_mapping → 前端显示</text>
+  <text x="68" y="632" class="small">看到前端已配置的模型，只证明下游映射结果；不能证明读取过该站上游网页清单，也不能替代推理验收。</text>
+
+  <rect x="40" y="692" width="1320" height="1" fill="#d5e0ea"/>
+  <text x="48" y="724" class="small">本图说明目录来源与展示链路，不构成线上登录、目录或推理验收。</text>
+</svg>

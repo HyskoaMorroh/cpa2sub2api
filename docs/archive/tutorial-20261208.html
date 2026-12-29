@@ -167,9 +167,9 @@ openai-compatibility 的 models 是整个条目共用的；异常 Key 仍在 api
 </div>
 
 
-<h3>配置自动同步：独立 watcher（现行）</h3>
+<h3>配置变更检查与同步</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-<code>cpa2sub2api-release</code> 保持一次性生成器语义，不改成常驻。新增独立 <code>cpa2sub2api-config-sync</code> watcher：每 10 秒计算 config SHA，连续两次相同且 YAML 可解析才执行；自动重建 release、同步 Sub2API、activate-staged；失败保留旧 release 并指数退避重试，成功写 <code>/app/state/config-sync-status.json</code>。以后只需替换 config，首次上传新 compose 后执行一次 <code>docker compose --profile official-cpa up -d</code>。
+一次性任务 <code>cpa2sub2api-release</code> 生成并激活本地运行批次。常驻 <code>cpa2sub2api-config-sync</code> 每 10 秒检查配置 SHA，连续两次一致且 YAML 可解析后生成并激活。配置 <code>CPA2SUB2API_AUTO_SYNC=1</code> 和管理凭据后，watcher 等运行时就绪再同步账号。失败时在 <code>/app/state/config-sync-status.json</code> 记录原因并退避重试。
 </div>
 <h3>503 / model_not_found：不是 runtime 崩溃</h3>
 <div style="border-left:4px solid #ffcc66;background:#211d12;padding:10px 14px;border-radius:8px;color:#ffe7b0">
@@ -180,18 +180,19 @@ Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: m
 <h3>404 model_not_found 自动换上游</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
 发布生成器加入模型级 404 冷却规则：上游返回 <code>model_not_found</code> / <code>not available for this group</code> 时，只冷却该账号的该模型 3 分钟，后续请求继续尝试支持该模型的其他上游；所有候选失败才 503。镜像：<code>swhesong/cpa2sub2api:latest</code>、<code>:latest</code>、<code>swhesong/cpa2sub2api-config-sync:latest</code>、<code>:latest</code>。
+<p>Official runtime 的活跃账号会保留这条模型级 404 规则，停用账号仍不下发冷却规则。运行时向 Sub2API 保留原 404，具体换号由目标调度器处理。重新部署包含本次修复的 runtime 镜像后，用同一份配置同步账号，并在后台核对错误码 404、模型级和 3 分钟。</p>
 </div>
 
 
 <h3>同条目多 Key 差异不再中断生成</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-同一 host+section+base-url 的多个 Key 实时目录不同，不再抛“逐凭据终检失败”并拒绝写出。现在保留任一 Key 能服务的模型（并集），只删除所有 Key 都不能服务的模型；每个 Key 的 404/model_not_found 单独冷却 3 分钟，请求继续尝试下一个支持该模型的上游。最新 GUI 84,015,696 bytes / 2026-12-08 01:41:41。
+同一 host+section+base-url 的多个 Key 实时目录不同，不再抛“逐凭据终检失败”并拒绝写出。现在保留任一 Key 能服务的模型（并集），只删除所有 Key 都不能服务的模型；每个 Key 的 404/model_not_found 单独冷却 3 分钟，请求继续尝试下一个支持该模型的上游。最新 GUI 84,017,661 bytes / 2026-12-08 03:37:07。
 </div>
 
 
-<h3>UPSTREAM-11 实测：并集保留，无法服务的模型才删除</h3>
+<h3>runanytime.hxi.me 实测：并集保留，无法服务的模型才删除</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-2026-12-08 01:04 对 UPSTREAM-11 4 个真实 Key 执行 /v1/models：共同缺失的 gemini-2.5-pro、gemini-3.1-pro-preview、gemini-3.1-pro-preview-customtools 被删除；claude-sonnet-4-6、gpt-6-astra、grok-4.7 由能服务的 Key 保留。校验不再抛“逐凭据终检失败”，配置可写出。单 Key 缺模型由 404/model_not_found 冷却换路处理。
+2026-12-08 01:04 对 runanytime.hxi.me 4 个真实 Key 执行 /v1/models：共同缺失的 gemini-2.5-pro、gemini-3.1-pro-preview、gemini-3.1-pro-preview-customtools 被删除；claude-sonnet-4-6、gpt-6-astra、grok-4.7 由能服务的 Key 保留。校验不再抛“逐凭据终检失败”，配置可写出。单 Key 缺模型由 404/model_not_found 冷却换路处理。
 </div>
 
 
@@ -203,13 +204,14 @@ Sub2API 日志 <code>auth_unavailable: no auth available; last upstream error: m
 
 <h3>全量生成实测通过</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
-2026-12-08 01:39 用最新代码执行完整批量生成：112 个凭据通过、121 个未核验；UPSTREAM-11 4 个 Key 差异按并集处理；站点分类/CHANGES/会话粘性报告均更新；写出 20,289 行配置；没有 zlib 错误，也没有逐凭据终检失败。GUI 现在若在配置写出后遇到 zlib 文档错误，只警告并继续，不再弹 error；若配置未写出才报错并写 out/gui-worker-error.log。
+2026-12-08 01:39 用最新代码执行完整批量生成：112 个凭据通过、121 个未核验；runanytime.hxi.me 4 个 Key 差异按并集处理；站点分类/CHANGES/会话粘性报告均更新；写出 20,289 行配置；没有 zlib 错误，也没有逐凭据终检失败。GUI 现在若在配置写出后遇到 zlib 文档错误，只警告并继续，不再弹 error；若配置未写出才报错并写 out/gui-worker-error.log。
 </div>
 
 
 <h3>内联图片自动压缩（解决 1 MiB 图片限制）</h3>
 <div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
 runtime 先按原图转发；只有上游返回 400/413 且 body 写明真实图片上限时，才读取该数字，用 <code>data:image/...;base64,</code> 内联图片按该上限缩放/重编码并重试一次。不写死 1 MiB，小于上限不改，远程 http(s) URL 不下载，上游没写数字就不猜。日志会显示 <code>[runtime] upstream image limit N bytes; ... retrying</code>。需要 VPS 使用新版镜像 <code>swhesong/cpa2sub2api:latest</code>。
+<p>路由重试会为同一上游重新签名，避免被 CPA 防重放拒绝。按上游给出的图片字节上限判断，低于或等于上限的图片保持原样，压缩后仍超限的结果不采用。重试成功的 SSE 仍按流转发。本次修复随重新构建并部署的 runtime 镜像生效。</p>
 </div>
 
 
@@ -218,9 +220,63 @@ runtime 先按原图转发；只有上游返回 400/413 且 body 写明真实图
 runtime 之前会把所有 400/413 也按 session scope 缓存 1 小时，导致一次超大图片后，后续小图也命中缓存、看起来路由坏了。现在只缓存 429/500/502/503/504/524；400/413 只影响当前请求。因此大图失败后，下一张小图仍会正常发往上游。需要新版 runtime 镜像 20261208。
 </div>
 
+
+<h3>三类图片格式均覆盖</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+<code>image_normalize.py</code> 现在覆盖 OpenAI <code>image_url</code> data URI、Anthropic Claude <code>source.type=base64</code>、Gemini <code>inline_data/inlineData</code>。仍然先原图请求，只有上游 400/413 写明真实上限时才按该上限压缩并自动重试一次；远程 URL 不下载。VPS 的 <code>.env</code> 保持 <code>latest</code>，不固定 20261208。
+</div>
+
+
+<h3>ai.venlacy.com 的 gpt-6-sol 从哪来</h3>
+<div style="border-left:4px solid #ffcc66;background:#211d12;padding:10px 14px;border-radius:8px;color:#ffe7b0">
+不是 /v1/models 检测到的。旧 <code>custom_models.yaml</code> 在 ai.venlacy.com 的 codex-api-key 段写了 <code>mode: replace</code> 和 <code>gpt-6-sol</code>；<code>excluded-models: ['*']</code> 只是停用该段，并没有阻止声明层写入 gpt-6-sol。现已清空该站声明为 <code>sections: {}</code>，只按实时 /v1/models 选型。旧 out/config.official.yaml 仍含 gpt-6-sol，必须重新生成后再部署。
+</div>
+
+
+<h3>声明模型必须服从实时清单</h3>
+<div style="border-left:4px solid #ffcc66;background:#211d12;padding:10px 14px;border-radius:8px;color:#ffe7b0">
+只要该站该段存在实时探活或网站清单证据，声明里出现但证据中不存在的模型会被删除；<code>required: true</code> 也不能强行写回。实测 ai.venlacy.com 实时 /v1/models = deepseek-v4.1-flash-1017，旧声明 gpt-6-sol 已被删除。日志会打印“实时清单不含声明模型 ...，已从输出删除”。
+</div>
+
+
+<h3>gogo.aiqingxiang.xyz 旧声明清理：截图 1～3 不是检测结果</h3>
+<div style="border-left:4px solid #ffcc66;background:#211d12;padding:10px 14px;border-radius:8px;color:#ffe7b0">
+截图 1～3 是清理前的旧配置，来源是 custom_models.yaml 中 gogo.aiqingxiang.xyz 的旧声明 gpt-6.2-astra / gpt-6.2-sol，不是 /v1/models 实际检测。截图 4 才是实时检测。旧声明已清空为 sections: {}，严格生成后的正式配置中 gogo.aiqingxiang.xyz codex 只有 gpt-6-astra、gpt-6.1-sol；旧配置已备份，不能继续部署。
+</div>
+
+
+<h3>最终模型规则审计（2026-12-08）</h3>
+<div style="border-left:4px solid #52d6a3;background:#10251d;padding:10px 14px;border-radius:8px;color:#bfffe5">
+完整报告：<code>docs/模型规则审计-20261208.md</code>。Codex/Gemini 只接受同协议族，Claude 只接受 Claude 或显式自定义协议，OpenAI 兼容段允许六类家族；所有类型按 family 只保留最新两代；<code>excluded-models: ["*"]</code> 只保留占位；同条目多 Key 保留并集。NewAPI codex 已从 433 收敛为 4，gogo.aiqingxiang.xyz 从 4 收敛为 3，ai.venlacy 仅保留 cpa-disabled-placeholder。实时核对残余不一致时不写出文件。
+</div>
+
+
+<section class="section" id="model-policy-audit-20261208">
+<h2>2026-12-08 最新审计：模型规则、图片与部署边界</h2>
+<div style="border-left:5px solid #52d6a3;background:#10251d;padding:14px 18px;border-radius:12px;color:#bfffe5;margin:12px 0">
+Codex 聚合目录曾把 433 个 Qwen / embedding / 语音模型写进 Codex 段；现已按协议族收敛为 4 个。两段式改为按 family 最新两代，gpt-5.5 / 5.6-luna 等旧代不再写出。全部自定义模型声明已清空为 <code>sections: {}</code>。实时核对残余不一致时拒绝写出文件。定向回归 155 项已全部通过；VPS 尚未替换新配置，108 个凭据未核验，不能宣称全部完成。
+</div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+<figure style="margin:0"><img src="docs/assets/model-pipeline-20261208.png" alt="模型生成与收敛链路" style="width:100%;border-radius:12px;border:1px solid #2b4b43"><figcaption style="color:#9fc7bb;font-size:12px;margin-top:6px">图 1：从实时证据到正式配置的收敛链路。</figcaption></figure>
+<figure style="margin:0"><img src="docs/assets/model-counts-20261208.png" alt="模型数量收敛对比" style="width:100%;border-radius:12px;border:1px solid #2b4b43"><figcaption style="color:#9fc7bb;font-size:12px;margin-top:6px">图 2：NewAPI 433 → 4，gogo.aiqingxiang.xyz 4 → 3，ai.venlacy 8 → 1。</figcaption></figure>
+</div>
+<p>完整图文报告：<a href="模型规则与部署审计-20261208.html" style="color:#52d6a3">模型规则与部署审计-20261208.html</a>；Markdown 版：<code>docs/模型规则审计-20261208.md</code>。</p>
+</section>
+
 <script>
 function copyFinal(btn){const pre=btn.parentElement;const text=pre.innerText.replace(/^复制\\s*/,'');navigator.clipboard.writeText(text).then(()=>{btn.textContent='已复制';setTimeout(()=>btn.textContent='复制',1200)}).catch(()=>{btn.textContent='复制失败'});}
 </script>
 </section>
 
+    <section id="audit-20261208-review" class="card">
+      <h2>2026-12-08 逐条复核补记</h2>
+      <p>watcher 先生成并激活，再根据同步开关和管理凭据决定是否执行同步。激活或已启用的同步失败时，回执标记 <code>sync_failed</code>，经退避后重试。</p>
+    </section>
+
+<section id="source-and-activation-20261211" class="card">
+<h2>正式转换与暂存激活</h2>
+<p>裸 CLI 默认核对 cpamp-hq/cpamp。可按现有方式用 CPAMP_REPO 指定仓库。查看本次转换的源文件哈希和转换回执。</p>
+<p>激活会逐字节核对暂存 source.yaml。发现差异时重新生成暂存件，错误编号为 <code>official_runtime_staged_source_changed</code>。</p>
+<p><a href="docs/VPS全链路部署与故障排查-20261209.html#audit-remediation-20261211">配置生成与部署排查</a></p>
+</section>
 </body></html>

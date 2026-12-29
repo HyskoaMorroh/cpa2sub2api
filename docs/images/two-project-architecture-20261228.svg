@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" role="img" aria-label="cpa-injector 与 cpa2sub2api 双项目架构与功能地图">
+<rect width="1200" height="780" fill="#f8fbff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+</marker>
+<filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+  <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#172033" flood-opacity="0.10"/>
+</filter>
+</defs>
+<text x="30" y="44" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="25" font-weight="700" fill="#0e2a5a" text-anchor="start">两个子项目：谁负责本机请求、谁负责服务端发布（2026-12-28）</text>
+<text x="30" y="74" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#60708f" text-anchor="start">同一个 Codex 请求经过两条链；配置同步和镜像更新属于不同链路，不要混在一起判断。</text>
+<rect x="30" y="96" width="548" height="610" rx="16" fill="#ffffff" stroke="#c7d7f5" stroke-width="1.5"/>
+<rect x="30" y="96" width="548" height="54" rx="16" fill="#eaf1ff"/>
+<text x="52" y="130" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="20" font-weight="700" fill="#175cd3" text-anchor="start">cpa-injector · 本机 Windows（请求侧）</text>
+<rect x="52" y="170" width="504" height="138" rx="14" fill="#f8fbff" stroke="#d7e3f5" stroke-width="1.5"/>
+<rect x="52" y="170" width="7" height="138" rx="3.5" fill="#175cd3"/>
+<text x="74" y="200" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#175cd3" text-anchor="start">请求路径</text>
+<text x="74" y="225" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">Codex → 127.0.0.1:18181 → filter v39</text>
+<text x="74" y="247" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">→ api.chiangma.com/v1（默认经 Clash TUN）</text>
+<text x="74" y="269" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">AgentRouter 自动过滤；其他模型直连</text>
+<text x="74" y="291" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">开机自启：Startup VBS + 计划任务</text>
+<rect x="52" y="322" width="504" height="158" rx="14" fill="#f8fbff" stroke="#d7e3f5" stroke-width="1.5"/>
+<rect x="52" y="322" width="7" height="158" rx="3.5" fill="#175cd3"/>
+<text x="74" y="352" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#175cd3" text-anchor="start">上下文与连续性（v39）</text>
+<text x="74" y="377" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">守卫：90 轮 / 800 输入项；学习 85 / 89 轮</text>
+<text x="74" y="399" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">缓冲：minTurns=60；Astra/Luna/sol 始终缓冲</text>
+<text x="74" y="421" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">CCR：2000 字、需 retrieve、TTL 86400s</text>
+<text x="74" y="443" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">图片仅按明确字节上限回退；折叠窗默认关</text>
+<rect x="52" y="494" width="504" height="128" rx="14" fill="#f8fbff" stroke="#d7e3f5" stroke-width="1.5"/>
+<rect x="52" y="494" width="7" height="128" rx="3.5" fill="#175cd3"/>
+<text x="74" y="524" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#175cd3" text-anchor="start">持久化与工具箱</text>
+<text x="74" y="549" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">context-guard.json / ccr-store.json / learned</text>
+<text x="74" y="571" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">Codex config：base_url=127.0.0.1:18181/v1</text>
+<text x="74" y="593" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">[mcp_servers.ccr-retrieve] 指向当前 store</text>
+<text x="74" y="615" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">菜单 28 推荐：13+15+19+23+24；27 默认关</text>
+<text x="52" y="654" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#067647" text-anchor="start">当前实测（14:05 UTC）：filter v39、requests=151、active=0、lastStatus=200</text>
+<text x="52" y="674" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">request #151 成功：gpt-6.3-astra，14:05:42 → 14:05:57，15.0s</text>
+<text x="52" y="694" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#60708f" text-anchor="start">“Ctx resume”是 Codex 本地工具调用/UI 状态；该请求本身已 success。</text>
+<rect x="622" y="96" width="548" height="610" rx="16" fill="#ffffff" stroke="#bbf7d0" stroke-width="1.5"/>
+<rect x="622" y="96" width="548" height="54" rx="16" fill="#e9f9f0"/>
+<text x="644" y="130" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="20" font-weight="700" fill="#067647" text-anchor="start">cpa2sub2api · VPS /opt/deploy（发布与路由）</text>
+<rect x="644" y="170" width="504" height="138" rx="14" fill="#f8fbfa" stroke="#cdebd9" stroke-width="1.5"/>
+<rect x="644" y="170" width="7" height="138" rx="3.5" fill="#067647"/>
+<text x="666" y="200" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#067647" text-anchor="start">配置与发布链</text>
+<text x="666" y="225" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">config.yaml → config-sync 稳定 SHA + runtime pin</text>
+<text x="666" y="247" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">按 pin 构建 release：282 账号 / 186 active</text>
+<text x="666" y="269" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">TARGET-A 282 不变；TARGET-B 279→282</text>
+<text x="666" y="291" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">更新 263 + 新增 3；每步读回 + 备份</text>
+<rect x="644" y="322" width="504" height="178" rx="14" fill="#f8fbfa" stroke="#cdebd9" stroke-width="1.5"/>
+<rect x="644" y="322" width="7" height="178" rx="3.5" fill="#067647"/>
+<text x="666" y="352" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#067647" text-anchor="start">请求与镜像链</text>
+<text x="666" y="377" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">Cloudflare/nginx → api.chiangma.com</text>
+<text x="666" y="399" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">/v1 → Sub2API；/cpa/、/r/ → runtime :8381</text>
+<text x="666" y="421" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">runtime 内嵌 CLIProxyAPI + Mihomo；186 路由</text>
+<text x="666" y="443" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">updater：Docker Hub → 预检 → promote → 回滚</text>
+<text x="666" y="465" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">新增：同 revision 重建跳过；激活时快返 pin</text>
+<rect x="644" y="514" width="504" height="108" rx="14" fill="#f8fbfa" stroke="#cdebd9" stroke-width="1.5"/>
+<rect x="644" y="514" width="7" height="108" rx="3.5" fill="#067647"/>
+<text x="666" y="544" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#067647" text-anchor="start">边界与白名单</text>
+<text x="666" y="569" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">只上传 .env / config.yaml / compose / nginx.conf</text>
+<text x="666" y="591" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">runtime+config-sync 成对；镜像只走 Docker Hub</text>
+<text x="666" y="613" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">当前旧镜像在线；41a4040 已推送未切换</text>
+<text x="644" y="654" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#067647" text-anchor="start">当前实测（13:18 UTC）：config-sync ready、targets_synced=true</text>
+<text x="644" y="674" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">sha=0ec822…，source_sha=787b0460…；runtime /health 200 ready</text>
+<text x="644" y="694" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#b54708" text-anchor="start">注意：本机 canonical=391d22… 与 VPS 0ec822… 不是同一份字节，更新前先核对。</text>
+<line x1="610" y1="250" x2="636" y2="250" stroke="#175cd3" stroke-width="2.2" marker-end="url(#arrow)"/>
+<line x1="610" y1="350" x2="636" y2="350" stroke="#067647" stroke-width="2.2" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<rect x="30" y="722" width="1140" height="42" rx="10" fill="#fff6e8" stroke="#f5d6a8"/>
+<text x="48" y="749" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="700" fill="#93370d" text-anchor="start">排障口诀：先分链路（本机过滤 vs 上游/Cloudflare vs config-sync vs updater/镜像），再对时间戳；不要用“重启一切”掩盖真因。</text>
+</svg>

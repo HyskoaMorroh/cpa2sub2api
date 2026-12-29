@@ -6,33 +6,33 @@ services:
     profiles: [official-cpa]
     restart: "no"
     pull_policy: missing
-    # 一次性生成并激活本地运行批次。Sub2API 管理员同步另行显式运行。
-    depends_on:
-      sub2api:
-        condition: service_healthy
+    # 一次性服务与常驻进程隔离。只生成是默认行为，同步必须单独显式开启。
+    # 显式双站同步时，生成器对两站核对并应用同一有效并发值。
     command:
       - sh
-      - -c
+      - -ec
       - |
-        set -e
-        attempt=1
-        while [ "$$attempt" -le 3 ]; do
-          if python /app/build_sub2api_release.py --direct \
-            --config /app/config.yaml \
-            --output /app/out/generated-release.json && \
-            python /app/official_cpa_runtime.py --activate-staged; then
-            exit 0
-          fi
-          attempt=$$((attempt + 1))
-          sleep 10
-        done
-        exit 1
+        case "$${CPA2SUB2API_ONESHOT_SYNC:-0}" in
+          0) set -- ;;
+          1) set -- --all-targets --sync --yes ;;
+          *) echo "CPA2SUB2API_ONESHOT_SYNC must be 0 or 1" >&2; exit 2 ;;
+        esac
+        umask 077
+        run_dir=$$(mktemp -d /app/out/one-shot-XXXXXXXX)
+        echo "One-shot output: $$run_dir"
+        exec python /app/build_sub2api_release.py --direct --one-shot "$$@" \
+          --config /app/config.yaml --output "$$run_dir/generated-release.json"
     environment:
+      CPA2SUB2API_ONESHOT_SYNC: "0"
+      CPA2SUB2API_EXPECTED_TARGETS: "2"
       CPA2SUB2API_OFFICIAL_RUNTIME: official
-      CPA2SUB2API_OFFICIAL_RUNTIME_STATE: /app/state/official-cpa-runtime
+      CPA2SUB2API_OFFICIAL_RUNTIME_STATE: /app/state/one-shot
       CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL: ${CPA2SUB2API_OFFICIAL_RUNTIME_BASE_URL:?设置两站可访问的 Runtime 公网根地址}
       CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN: ${CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN:-http://official-cpa-runtime:8381}
       SUB2API_BASE_URL: ${SUB2API_BASE_URL:-http://sub2api:8080}
+      SUB2API_ADMIN_KEY: ${SUB2API_ADMIN_KEY:-}
+      SUB2API_SIFFCITY_BASE_URL: ${SUB2API_SIFFCITY_BASE_URL:-}
+      SUB2API_SIFFCITY_ADMIN_KEY: ${SUB2API_SIFFCITY_ADMIN_KEY:-}
       SUB2API_MAX_ACCOUNT_SWITCHES: ${SUB2API_MAX_ACCOUNT_SWITCHES:-24}
       SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI: ${SUB2API_MAX_ACCOUNT_SWITCHES_GEMINI:-8}
       SUB2API_REPO: ${SUB2API_REPO:?设置 SUB2API_REPO}
@@ -46,8 +46,8 @@ services:
         bind:
           create_host_path: false
           selinux: z
-      - cpa2sub2api-official-state:/app/state
-      - cpa2sub2api-official-out:/app/out
+      - cpa2sub2api-one-shot-state:/app/state
+      - cpa2sub2api-one-shot-out:/app/out
     networks: [sub2api-network]
 
   cpa2sub2api-config-sync:
@@ -144,6 +144,8 @@ services:
       start_period: 180s
 
 volumes:
+  cpa2sub2api-one-shot-state: {}
+  cpa2sub2api-one-shot-out: {}
   cpa2sub2api-official-state:
   cpa2sub2api-official-out:
 

@@ -5,21 +5,46 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Mapping
-
-
-# Same entry-point rule as resolve_upstreams.py: the workflow invokes this file
-# directly, so only scripts/ is on sys.path by default. Add the checkout root
-# so build_sub2api_release and its root-level helpers can be imported.
-_REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
 
 
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 REQUIRED_FIELDS = ("platforms", "header_blocked", "header_platforms", "v8_providers")
+SOURCE_CHECK_RETRY_DELAYS = (1.0, 2.0)
+
+
+def is_transient_source_error(error: BaseException) -> bool:
+    """Retry transport failures only; source incompatibility stays fail-closed."""
+    message = str(error).lower()
+    source_failure = (
+        "读取 github 源码失败" in message
+        or "无法核对 github 提交" in message
+        or "github source request failed" in message
+    )
+    if not source_failure or any(marker in message for marker in (
+        "certificate_verify_failed", "certificate verify failed", "invalid certificate", "sslerror",
+    )):
+        return False
+    return any(marker in message for marker in (
+        "urlerror", "timeout", "timed out", "connection reset", "connection refused", "connectionreseterror",
+        "remotedisconnected", "incompleteread", "public source request failed",
+        "http 408", "http 425", "http 429", "http 500", "http 502", "http 503", "http 504",
+    ))
+
+
+def safe_error_detail(error: BaseException) -> str:
+    """Keep a short actionable failure reason while redacting credential-like text."""
+    message = re.sub(r"[\r\n\t]+", " ", str(error))
+    message = re.sub(r"(?i)(https?://)[^\s/?#@]+@", r"\1[REDACTED]@", message)
+    message = re.sub(r"(?i)\b(bearer|basic)\s+[^\s,;]+", r"\1 [REDACTED]", message)
+    message = re.sub(r"(?i)\b(?:gh[pousr]_|github_pat_)[a-z0-9_]+", "[REDACTED]", message)
+    message = re.sub(
+        r'''(?i)\b(api[_-]?key|(?:access[_-]?|github[_-]?)?token|secret|password|authorization)(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)''',
+        r"\1\2[REDACTED]", message)
+    return message[:360].replace("%", "%25") if message else "no diagnostic detail"
 
 
 def check_contract(
@@ -31,6 +56,7 @@ def check_contract(
     cpa_repo: str | None = None,
     cpamp_commit: str | None = None,
     cpamp_repo: str | None = None,
+    sleep: Callable[[float], object] = time.sleep,
 ) -> Mapping[str, object]:
     """Verify the resolved source revisions against one online contract report.
 
@@ -63,7 +89,14 @@ def check_contract(
         if len(expected_refs) != 3:
             raise ValueError("CPA, CPAMP, and Sub2API repositories must be distinct")
 
-    report = verify(**verify_kwargs)
+    for attempt in range(len(SOURCE_CHECK_RETRY_DELAYS) + 1):
+        try:
+            report = verify(**verify_kwargs)
+            break
+        except Exception as error:
+            if attempt >= len(SOURCE_CHECK_RETRY_DELAYS) or not is_transient_source_error(error):
+                raise
+            sleep(SOURCE_CHECK_RETRY_DELAYS[attempt])
     if not isinstance(report, Mapping):
         raise ValueError("upstream contract verification returned no report")
     refs = report.get("refs")
@@ -80,22 +113,36 @@ def check_contract(
 
 def main() -> int:
     try:
+        # Direct invocation puts scripts/, not the repository root, on sys.path.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import build_sub2api_release as release
 
         commit = os.environ.get("SUB2API_COMMIT", "").strip()
-        repo = os.environ.get("SUB2API_REPO", "").strip()
+        repo = release.SUB2API_REPO
         cpa_commit = os.environ.get("CPA_COMMIT", "").strip()
-        cpa_repo = os.environ.get("CPA_REPO", "").strip()
+        cpa_repo = release.CPA_REPO
         cpamp_commit = os.environ.get("CPAMP_COMMIT", "").strip()
-        cpamp_repo = os.environ.get("CPAMP_REPO", "").strip()
+        cpamp_repo = release.CPAMP_REPO
         report = check_contract(commit, repo, release.verify_contract,
                                 cpa_commit=cpa_commit, cpa_repo=cpa_repo,
                                 cpamp_commit=cpamp_commit, cpamp_repo=cpamp_repo)
+        header = report.get("response_route_header") or {}
+        if header.get("commit") != commit or type(header.get("default_allowed")) is not bool:
+            raise ValueError("missing response route header contract for the resolved Sub2API commit")
+        if (header.get("image_retry_header") != "x-cpa-image-retried" or
+                type(header.get("image_retry_default_allowed")) is not bool):
+            raise ValueError("missing image retry header contract for the resolved Sub2API commit")
+        for key, spec in sorted(header["keepalive"].items()):
+            print("Sub2API %s (source only): default %d, 0 or %d-%d seconds" %
+                  (key, spec["default"], spec["min"], spec["max"]))
+        print("Sub2API x-cpa-route-id default allowed (source only):", header["default_allowed"])
+        print("Sub2API x-cpa-image-retried default allowed (source only):", header["image_retry_default_allowed"])
         print("Upstream source contract verified for %s, %s, and %s (%s source records)."
               % (cpa_commit[:12], commit[:12], cpamp_commit[:12], report.get("sources", 0)))
         return 0
     except Exception as error:
-        print("::error::upstream contract check failed (%s)" % type(error).__name__, file=sys.stderr)
+        print("::error::upstream contract check failed (%s): %s"
+              % (type(error).__name__, safe_error_detail(error)), file=sys.stderr)
         return 2
 
 

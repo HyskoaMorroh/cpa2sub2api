@@ -185,6 +185,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 #gpt63-persistent-20261221 figcaption{color:#5f6f80;font-size:13px;margin-top:6px}
 @media(max-width:900px){#gpt63-persistent-20261221 .g63-grid{grid-template-columns:1fr}}
 </style>
+<<<<<<< HEAD
 </head>
 <body>
 
@@ -195,6 +196,39 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 <h1>VPS 全链路部署与故障排查</h1>
 <p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
 <div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span></div>
+=======
+<style>@media(max-width:760px){.step>.body{min-width:0}body{overflow-wrap:anywhere}pre{max-width:100%;overflow-x:auto}code{overflow-wrap:anywhere}}</style><style id="history-archive-style">
+.history-archive{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:0 0 18px;box-shadow:0 4px 14px #17203306}
+.history-archive-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.history-archive-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:700;color:var(--ink)}
+.history-archive-title small{font-size:12px;font-weight:400;color:var(--muted)}
+.history-archive-actions{display:flex;gap:6px}
+.history-archive-actions button{border:1px solid #d7e3f5;background:#f8fbff;color:#344563;border-radius:7px;padding:4px 10px;font:12px/1.3 system-ui,"Microsoft YaHei",sans-serif;cursor:pointer}
+.history-archive-actions button:hover{background:#eaf1ff;color:#175cd3;border-color:#bcd0ee}
+.history-item{border:1px solid var(--line);border-radius:10px;background:#f8fafd;margin:7px 0;overflow:hidden}
+.history-item:last-of-type{margin-bottom:0}
+.history-item summary{cursor:pointer;list-style:none;padding:9px 12px 9px 34px;position:relative;font-size:14px;font-weight:600;color:var(--ink);user-select:none}
+.history-item summary::-webkit-details-marker{display:none}
+.history-item summary::before{content:'\25B8';position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--blue);font-size:13px;transition:transform .15s ease}
+.history-item[open] summary::before{transform:translateY(-50%) rotate(90deg)}
+.history-item[open] summary{background:#fff;border-bottom:1px solid var(--line)}
+.history-body{padding:10px 14px 12px;font-size:14px;color:#344563}
+.history-body p{margin:7px 0}
+.history-body img{display:block;width:100%;max-width:100%;height:auto;margin:9px 0;border:1px solid var(--line);border-radius:10px}
+.history-body a{font-weight:600}
+@media(max-width:640px){.history-archive{padding:12px 14px}}
+</style>
+</head>
+<body>
+<div class="reading-progress" aria-hidden="true"><span id="reading-progress-bar"></span></div>
+
+<div class="wrap" id="top">
+<div class="note" style="margin:0 0 14px"><b>2026-12-28 最新更新：</b>41a4040 已自动升级成功（14:20:53）；新增 <a href="#troubleshooting-20261228">自助排障手册（以后先照这个做）</a>、独立页 <a href="故障自救手册-20261228.html">《故障自救手册》</a>，以及 <a href="#incident-20261228">连串故障全复盘</a>、<a href="#fault-tolerance-20261228">高容错与镜像更新</a>、<a href="#menu-defaults-20261228">工具箱 28 推荐预设</a>。</div><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive，不作为操作入口。</div>
+<section class="hero">
+<h1>VPS 全链路部署与故障排查</h1>
+<p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
+<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span></div>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 </section>
 
 <nav class="reading-map" aria-label="阅读路线">
@@ -207,9 +241,54 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
     <a href="#route-dynamic"><span>05</span><b>自动更新 / 动态契约</b><small>镜像、配置同步、V8 / legacy</small></a>
     <a href="#agentrouter-gemini-20261221"><span>最新</span><b>AgentRouter Gemini 修复</b><small>协议 · 请求头 · 生成器</small></a>
     <a href="#gpt63-persistent-20261221"><span>新增</span><b>GPT-6.3 Persistent 多上游兼容</b><small>400 根因 · runtime 回退 · 自动更新实测</small></a>
+<<<<<<< HEAD
   </div>
 </nav>
 
+=======
+    <a href="#model-review-20261226"><span>核查</span><b>模型证据与双站转换</b><small>逐图复核 · 离线路由 · 未验项目</small></a>
+  <a href="#review-20261228"><span>57</span><b>逐站并集与双站候选</b><small>原凭据回退 · 并发 · 验收范围</small></a>
+<a href="#incident-20261228"><span>58</span><b>2026-12-28 连串故障全复盘</b><small>镜像重建 · pin 竞态 · 长流 · 回滚</small></a>
+<a href="#fault-tolerance-20261228"><span>59</span><b>高容错增强与 41a4040 更新</b><small>快速 pin · 守卫 · 预检 · 回滚</small></a>
+<a href="#menu-defaults-20261228"><span>60</span><b>工具箱 1–28 与推荐默认</b><small>13/15/19/23/24 常开 · 27 关 · 28 预设</small></a>
+<a href="#session-feature-map-20261228"><span>61</span><b>本次会话与双项目功能地图</b><small>沟通记录 · 功能细节 · 运维速查</small></a>
+<a href="#troubleshooting-20261228"><span>62</span><b>自助排障手册：以后先照这个做</b><small>症状→证据→动作 · 命令 · 证据包 · 禁止项</small></a>
+  </div>
+</nav>
+
+<section class="history-archive" id="history-archive" aria-label="历史更新摘要">
+  <div class="history-archive-head">
+    <div class="history-archive-title">历史更新摘要 <small>3 条 · 2026-12-28 ~ 12-29 · 已归档，点击展开原文与配图</small></div>
+    <div class="history-archive-actions"><button type="button" data-history-toggle="open">展开全部</button><button type="button" data-history-toggle="close">收起全部</button></div>
+  </div>
+  <details class="history-item" id="cpa-header-review">
+    <summary>2026-12-29 · 原文保护与渠道标识检查</summary>
+    <div class="history-body"><p>本地改动，尚未远程更新。工具箱 9 核对运行版本，25 分开查看断流、输出预算和原生压缩。未确认单图字节上限时原图直连。最新用户原文保护补丁单独验证，运行版本以实际加载记录为准。</p><p>在 cpa2sub2api 目录运行 <code>python -B scripts/preview_gateway_headers.py ../docker-compose.yml</code>。退出码 2 表示条件未核实，禁止据此放行。仅专用可信网关可核对运行配置，混合来源不得全局放行。</p><img alt="先核对来源及运行配置，再预览渠道和图片回退标识" src="images/header-review-20261229.svg"></div>
+  </details>
+  <details class="history-item">
+    <summary>2026-12-28 · v39 网关拒绝与断流</summary>
+    <div class="history-body"><p>cpa2sub2api 在响应已含输出、工具项或明确认证不可用时阻止 Persistent 参数回退和图片重发。过滤器 v39 在收到 auth_unavailable 时停止本层重发。HTTP 400 只有通用 upstream_error 或参数拒绝时保留错误。HTTP 200 返回 HTML 时，符合条件的请求最多重试一次，仍收到 HTML 则返回 upstream_html_response。流式 internal_server_error 仅在未交付、无状态绑定、无工具执行迹象且无业务拒绝时尝试一次恢复。已观察到服务端搜索等操作后提前断流不重放。</p><p>2026-12-28 的后台错误 #60944 包含认证不可用、HTML 和最终参数拒绝。客户端仅见通用错误，不能从中推定具体字段或触发图片压缩。同期本机 v31 请求 2472 共收到 11 次 HTTP 400，耗时 614.78 秒，缺少共同请求标识，不能确认两者对应。请先核对工具箱 9 的运行版本，再检查 25 的预算记录和上游同一请求的事件。过滤器在线构建通过 228 项，本地运行时通过 130 项，未部署 VPS。</p></div>
+  </details>
+  <details class="history-item">
+    <summary>2026-12-28 · 连续性与图片回退（本地改动，尚未远程更新）</summary>
+    <div class="history-body"><p>本地改动，尚未远程更新。过滤器 v38 仅对空正文且有有效等待时间的 HTTP 429 新增有限退避。输入项折叠前检查整条工具链，缺失、重号、类型不匹配或包含附件时保留原请求。两端图片回退都识别单个输出项。已出现工具项时不因图片或输入项超限重新发送。运行版本以工具箱 9 为准。</p><p>v37 在 HTTP 400 仅含通用 upstream_error 时原样返回。有明确断流证据时保留有限重试。工具箱第 25 项分别统计请求预算、上游回报差异和输出用量，按回报优先、请求次之比较。未知预算不推断。</p><p>工具箱 9 核对运行版本，10 查看请求，26 查看轮次。原图直连，明确单图超限且无输出才回退。检查 x-cpa-image-retried 与 x-cpa-route-id 透传。</p><a href="Codex连续性与图片按需回退-20261228.md">查看验收与回退说明</a><img alt="隔离轮次演示" src="images/codex-20261228-turns-chrome.png"></div>
+  </details>
+  <details class="history-item"><summary>2026-12-29 · 上游流中断误判修复（本地改动，尚未远程更新）</summary><div class="history-body"><p>runtime 在上游 HTTP 200 的 JSON/SSE 流中途收到 ClientPayloadError、读取超时或 socket 错误时，保留响应状态和已有函数/变量，额外关闭已提交的下游 transport。这样客户端观察到不完整传输，不会把残缺正文当作正常 EOF。正常完成流、图片原图直连和有限重试边界不变。</p><p>本地回归覆盖残缺 JSON、残缺 SSE、正常 EOF，以及既有超时用例。该修复仍是本地改动，尚未构建或发布 VPS 镜像。</p><a href="Codex-上游流中断误判修复-20261229.md">查看完整记录</a></div></details>
+<script>
+(function(){
+  var root=document.getElementById('history-archive');
+  if(!root) return;
+  root.querySelectorAll('[data-history-toggle]').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var open=btn.getAttribute('data-history-toggle')==='open';
+      root.querySelectorAll('details.history-item').forEach(function(d){d.open=open;});
+    });
+  });
+})();
+</script>
+</section>
+
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <div class="layout">
 
 <aside class="toc toc-v2" id="doc-toc" aria-label="文档目录">
@@ -616,7 +695,11 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <div class="warn"><b>只改 config.yaml 时</b>不要执行上面的 pull/重建；只替换配置，等 config-sync 自动同步即可。上面的升级顺序只用于镜像更新。</div>
 
 
+<<<<<<< HEAD
 <h4>9.10 模型证据制与无证据停用（2026-12-10）</h4>
+=======
+<h4>9.10 模型证据制与无证据停用（2026-12-10，历史段落）</h4>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <div class="danger"><b>不再用 custom_models.yaml 做全量兜底。</b> 没有实时探活、历史证据或网站清单的站点，写入 <code>cpa-disabled-placeholder</code> 并临时停用，不写任何真实模型。</div>
 <table><thead><tr><th>证据状态</th><th>生成行为</th></tr></thead><tbody>
 <tr><td>实时 <code>/v1/models</code> 成功</td><td>使用实时模型</td></tr>
@@ -624,7 +707,11 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <tr><td>实时失败，有历史成功缓存</td><td>使用历史证据，不回落全量</td></tr>
 <tr><td>全部没有</td><td><code>cpa-disabled-placeholder</code>，该段停用</td></tr>
 </tbody></table>
+<<<<<<< HEAD
 <div class="note"><b>2026-12-14 更新：</b>没有新鲜探活/网站证据时，先使用源配置中该凭据的 active 模型作为 H（历史）回退。只有新凭据、源条目没有有效模型或源条目本来就是 placeholder 时，才写 weight=0 占位。见第 23.6 节。</div>
+=======
+<div class="note"><b>2026-12-14 更新：</b>没有新鲜探活/网站证据时，先使用源配置中该凭据的 active 模型作为 H（历史）回退。只有新凭据、源条目没有有效模型或源条目本来就是 placeholder 时，才写 weight=0 占位。见本项目现行 weight=0 规则小节。</div>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <div class="ok"><b>已修复：</b>freegg 19 把 Key 只探 2 把时，其余 Key 曾回落全量，实际只有 <code>gpt-6.1-sol</code> 却写 8 个模型；现在同段所有 Key 只写 <code>gpt-6.1-sol</code>。</div>
 <div class="warn"><b>段名不是 URL：</b><code>/gemini</code>、<code>/codex</code>、<code>/claude</code> 只是文档段名简写。实际 base-url：gogo codex <code>https://gogo.aiqingxiang.xyz/v1</code>，gogo claude/gemini <code>https://gogo.aiqingxiang.xyz</code>，keyruo codex <code>https://keyruo.com/v1</code>，keyruo claude <code>https://keyruo.com</code>。</div>
 
@@ -697,7 +784,11 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 </section>
 
 <section class="card" id="model-matrix"><h3>10. 模型处理全矩阵</h3>
+<<<<<<< HEAD
 <div class="danger"><b>最终决策（2026-12-10）：</b>A 网站清单、A′ LinuxDo 运营清单、B 在线检测、H 历史证据、M 人工证据文件，仍按并集处理；<b>探活失败只降低该站优先级，不删除模型；同站候选按凭据终检，兼容条目按各自目录分组；无证据时用 cpa-disabled-placeholder，M 文件补充后自动恢复正常；404 只做 Key-模型 TTL，不删除上游或 Key；flash 每站/每类型只保留最高等级的 flash；不按文本/非文本排除。</b></div><p>2026-12-13 起，独立批次可在注入器使用 <code>--resume-site-inventory 上批库存.json</code> 接续同身份的较新完整回执。导出后按凭据对照客户端请求名和上游原名。</p>
+=======
+<div class="danger"><b>现行口径（2026-12-26）：</b>A 网站清单、A′ LinuxDo 运营截图、B 在线目录、H 历史证据按矩阵条件取并集。M 人工对照材料只用于偏差核验，不进入模型候选，也不能用于恢复模型。<b>探活失败按矩阵保留适用证据；无证据时使用 cpa-disabled-placeholder；404 只做 Key-模型 TTL，不删除上游或 Key；flash 每站/每类型只保留最高等级的 flash；不按文本/非文本排除。</b></div>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <p class="small">本矩阵按 <b>网站登录清单 A</b>、<b>LinuxDo 运营清单 A′</b>、<b>在线 /v1/models B</b>、<b>历史证据 H</b> 四类证据，覆盖 accounts.txt 中 85 个账号、10 个上游、4 种配置段。目标只有一个：<b>只显示真实可用且符合两代/低档规则的模型</b>。</p>
 <div class="legend"><span class="pill blue">A 网站清单</span><span class="pill purple">A′ LinuxDo</span><span class="pill green">B 在线检测</span><span class="pill amber">H 历史证据</span><span class="pill red">停用/占位</span></div>
 
@@ -710,12 +801,18 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <tr><td><b>4 A 有 B 空</b></td><td class="ok">有模型</td><td class="warn">200 但无该类型</td><td class="muted2">可选</td><td>B 不覆盖 A；保留 A 的该类型</td><td>用 A</td></tr>
 <tr><td><b>5 A 无 B 有</b></td><td class="muted2">无/Sub2API 不展示</td><td class="ok">200 有模型</td><td class="muted2">可选</td><td>用 B；再按类型/系列/低档过滤</td><td>用 B</td></tr>
 <tr><td><b>6 A、B 都无</b></td><td class="bad">空/无</td><td class="bad">失败或空</td><td class="warn">无</td><td>不写全量；<code>cpa-disabled-placeholder</code>，weight 0，excluded-models ["*"]</td><td>停用，不显示真实模型</td></tr>
+<<<<<<< HEAD
 <tr><td><b>7 临时停站</b></td><td class="bad">可能无</td><td class="bad">不发起探活</td><td class="ok">有此前证据</td><td>用 H；section 临时停用；站恢复后重核</td><td>历史模型，状态停用</td></tr>
 <tr><td><b>8 临时停站且无历史</b></td><td class="bad">无</td><td class="bad">不探活</td><td class="bad">无</td><td>placeholder + 停用；不回落全量</td><td><code>cpa-disabled-placeholder</code></td></tr>
+=======
+<tr><td><b>7 临时停站</b></td><td class="bad">可能无</td><td class="warn">按显式范围探活</td><td class="ok">有此前证据</td><td>当前请求失败时保留历史证据状态；恢复后以新结果重核</td><td>以本次探活和生成回执为准</td></tr>
+<tr><td><b>8 临时停站且无历史</b></td><td class="bad">无</td><td class="warn">按显式范围探活</td><td class="bad">无</td><td>无有效证据时 placeholder + 停用；不回落全量</td><td><code>cpa-disabled-placeholder</code></td></tr>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <tr><td><b>9 404 模型不存在</b></td><td class="muted2">可能仍有</td><td class="bad">404 model_not_found</td><td class="ok">已有</td><td>只删该 Key-该模型；不删整站、不删整个账号</td><td>该 Key 不显示该模型</td></tr>
 <tr><td><b>10 权限组不同</b></td><td class="muted2">站点级 A</td><td class="warn">按 Key 分组</td><td class="muted2">分组</td><td>不跨组并集；组内无证据该组 placeholder</td><td>各组分别显示</td></tr>
 </tbody></table></div>
 
+<<<<<<< HEAD
 <h4>10.2 特殊情况：LinuxDo / Sub2API / 截图 / 停站</h4>
 <div class="split">
 <div class="mini-card purple"><h4>A′ LinuxDo 运营清单</h4><p><b>runanytime.hxi.me 与 facai</b> 可使用人工辅助截图；不再硬编码主机名，由 <code>allow_operator_listing: true</code>、<code>login_method: linuxdo</code> 与 <code>OPERATOR_LISTING_DIR</code> 控制。登录成功时 A′ 与 B 并集；登录失败保留上次 A′；仍按类型、两代、低档过滤。</p></div>
@@ -725,6 +822,18 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <div class="mini-card green"><h4>401/403/429/503</h4><p>401 鉴权、403 Cloudflare 1010、429 限流、503 no accounts 都是临时失败；保留 A/H，不删模型。只有 404 model_not_found 是模型级负证据。</p></div>
 <div class="mini-card blue"><h4>站点级证据传播</h4><p>同 host + section 任意一把 Key 成功，该段所有 Key 共用这份证据。freegg 19 把 Key 只探 2 把，其余 17 把不再回落 8 个模型。</p></div>
 </div>
+=======
+<h4>10.2 特殊情况：LinuxDo / Sub2API / 截图 / 停站（历史段落）</h4>
+<div class="split">
+<div class="mini-card purple"><h4>A′ LinuxDo 运营清单</h4><p><b>runanytime.hxi.me</b> 先尝试网页登录并采集完整网页目录 A。只有网页采集实际失败、原因不是人机验证，且该站与类型有已配置截图时才读取 A′ OCR；A′ 可与 B/H 按矩阵合并，但不代表本轮登录成功。遇人机验证时暂停本站，不自动勾选、不做截图回退。由 <code>allow_operator_listing: true</code>、<code>login_method: linuxdo</code> 与 <code>OPERATOR_LISTING_DIR</code> 控制。</p></div>
+<div class="mini-card blue"><h4>Sub2API 上游页无网站模型表</h4><p><b>ai.chatflowsai / api.xingchiapi / api666 / apikey.casa / gogo / k40 / openminds / sub.omniai</b> 的站点页没有上游模型表。跳过网页登录目录采集，优先用凭据 <code>GET /v1/models</code> 的 B，再按矩阵使用 H。Sub2API 前端从 <code>model_mapping</code> 显示配置结果，不是上游网站清单 A。</p></div>
+<div class="mini-card red"><h4>暂未开放的 api666</h4><p>临时状态只跳过网页登录和网页清单刷新。保留站点及 API 探活入口，启用批量或单站探活后仍可检查。此前 SSL 失败及 docx 的 H 记录只作历史证据，恢复后以新回执重核。</p></div>
+<div class="mini-card amber"><h4>截图清单（非 LinuxDo）</h4><p>Facai 使用 GitHub 和通行密钥，禁止探测 API。其截图只作对照。仅符合矩阵的 LinuxDo 登录受限站点可在规定条件下采用同站截图。</p></div>
+<div class="mini-card green"><h4>401/403/429/503</h4><p>401 鉴权、403 Cloudflare 1010、429 限流、503 no accounts 都是临时失败；保留 A/H，不删模型。只有 404 model_not_found 是模型级负证据。</p></div>
+<div class="mini-card blue"><h4>站点级证据传播</h4><p>同 host + section 任意一把 Key 成功，该段所有 Key 共用这份证据。freegg 19 把 Key 只探 2 把，其余 17 把不再回落 8 个模型。</p></div>
+</div>
+<figure><img src="images/model-catalog-source-boundary-20261226.svg" alt="普通站与 LinuxDo 先网页采集，A′ 只在非人机验证失败后作为截图回退；Sub2API 前端显示是下游映射结果" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 10-2A：网页目录、A′ 截图回退、API 目录和 Sub2API 前端映射的边界。点击查看原图。</figcaption></figure>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 
 <h4>10.3 accounts.txt 实例上游总表</h4>
 <div class="matrix-wrap"><table class="matrix"><colgroup><col style="width:19%"><col style="width:8%"><col style="width:14%"><col style="width:18%"><col style="width:20%"><col style="width:21%"></colgroup>
@@ -732,7 +841,11 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <tr><td class="host">freegg.app<br>codex</td><td>19</td><td class="muted2">无</td><td class="ok">1：gpt-6.1-sol</td><td>站点级证据传播</td><td class="ok">全部 19 个只写 gpt-6.1-sol</td></tr>
 <tr><td class="host">ai.chatflowsai.com<br>codex / claude</td><td>7+7</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 2；claude 当前无效</td><td>codex 用 B；claude 用 H，否则 placeholder</td><td class="warn">codex：gpt-6-astra / gpt-6.1-sol；claude：待恢复</td></tr>
 <tr><td class="host">api.xingchiapi.com<br>codex / claude</td><td>5+5</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 1；503 鉴权过载</td><td>用 H/B；不回落全量</td><td class="warn">gpt-6-astra；claude 用历史</td></tr>
+<<<<<<< HEAD
 <tr><td class="host">api666.zzzcoding.org<br>codex</td><td>5</td><td class="red">停站</td><td class="red">不探活（SSL）</td><td>H 此前 4 个；两代/低档过滤；临时停用</td><td class="red">不显示 16 个全量；恢复后重核</td></tr>
+=======
+<tr><td class="host">api666.zzzcoding.org<br>codex</td><td>5</td><td class="red">暂未开放</td><td class="warn">按显式范围探活</td><td>H=4 为历史回执；生成规则照常核验</td><td class="warn">开放后下次探活重核</td></tr>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <tr><td class="host">apikey.casa<br>codex / claude / gemini</td><td>1+1+1</td><td class="muted2">无（Sub2API）</td><td class="ok">带 Codex 头可 200</td><td>B；保留 user-agent/originator/version/accept</td><td class="ok">真实支持模型；astra 可调用</td></tr>
 <tr><td class="host">gogo.aiqingxiang.xyz<br>codex / claude / gemini</td><td>5+5+5</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 2；claude 9/10；gemini 目录 11 但 /v1beta 503</td><td>codex/claude 用 B；gemini 标不可用</td><td class="warn">不写全量 8/11；gemini 等账号恢复</td></tr>
 <tr><td class="host">k40.shengqainbang.cn<br>codex / claude</td><td>3+6</td><td class="muted2">无（Sub2API）</td><td class="warn">codex 4；claude 6；429/403</td><td>用 H/B；限流不删模型</td><td class="warn">两代过滤后的真实模型</td></tr>
@@ -748,7 +861,11 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 <tr><td><b>Codex</b><br>codex-api-key<br>openai-compatibility</td><td>astra / sol / terra / luna / vega / 新后缀</td><td>每系列最新两代；同代变体全保留；generic 与最新系列同主代；-agt/-any 真名+别名</td><td>mini/fast/nano/lite/low；flash 每站/每类型只保留最高等级；不按文本/非文本排除</td></tr>
 <tr><td><b>Claude</b><br>claude-api-key</td><td>opus / sonnet / haiku / mythos / fable</td><td>每家族最新两代；同代变体保留</td><td>全局旧代下限；haiku 不是低档；low 等低档词排除</td></tr>
 <tr><td><b>Gemini</b><br>gemini-api-key</td><td>argon / carbon / hydrogen / neon / pro</td><td>每系列最新两代；同代变体保留</td><td>flash 每站/每类型只保留最高等级；lite 仍按低档排除；不按文本/非文本排除</td></tr>
+<<<<<<< HEAD
 <tr><td><b>OpenAI 兼容</b><br>openai-compatibility</td><td>按模型家族拆：OpenAI / Claude / Gemini</td><td>一站一条目，多 Key 在 api-key-entries；按各自家族两代</td><td>站点类型白名单；low 低档词排除；不写全量</td></tr>
+=======
+<tr><td><b>OpenAI 兼容</b><br>openai-compatibility</td><td>按模型家族拆：OpenAI/Codex、Claude、Gemini</td><td>一站一条目，多 Key 在 api-key-entries；按各自家族两代</td><td>仅三家族；Grok、DeepSeek、Kimi 等不进入此段</td></tr>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 </tbody></table></div>
 
 <h4>10.5 四个演算实例</h4>
@@ -778,11 +895,16 @@ argon4, carbon4
 pro3.1, pro3
 flash3 仅保留最高等级的 flash（本组仅一个）
 不因 image/embedding 排除</div></div>
+<<<<<<< HEAD
 <div class="mini-card red"><h4>临时停站：api666</h4><div class="example">状态 = 停站，B 不探活
+=======
+<div class="mini-card red"><h4>暂未开放的 api666</h4><div class="example">状态 = 暂未开放，网页采集跳过
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 H = gpt-6.2-sol, gpt-6-astra,
     gpt-5.3-codex-spark, codex-auto-review
 
 过滤 = 两代 + 低档词
+<<<<<<< HEAD
 结果 = section 临时停用
 不写 16 个全量模型
 恢复后重新探活</div></div>
@@ -790,6 +912,16 @@ H = gpt-6.2-sol, gpt-6-astra,
 
 <h4>10.6 最终显示链路</h4>
 <div class="flow"><span class="step">A / A′ / B / H</span><span class="arrow">→</span><span class="step">并集</span><span class="arrow">→</span><span class="step">类型过滤</span><span class="arrow">→</span><span class="step">系列两代</span><span class="arrow">→</span><span class="step">低档排除</span><span class="arrow">→</span><span class="step">404 负证据</span><span class="arrow">→</span><span class="step">权限组隔离</span><span class="arrow">→</span><span class="step">config.yaml models</span><span class="arrow">→</span><span class="step">Sub2API model_mapping</span><span class="arrow">→</span><span class="step">前端显示</span></div>
+=======
+API 探活 = 按显式范围执行
+结果 = 以本次探活和生成回执为准
+开放后下次探活重核</div></div>
+</div>
+
+<h4>10.6 最终显示链路</h4>
+<div class="flow"><span class="step">A / A′ / B / H（按矩阵）</span><span class="arrow">→</span><span class="step">并集</span><span class="arrow">→</span><span class="step">类型过滤</span><span class="arrow">→</span><span class="step">系列两代</span><span class="arrow">→</span><span class="step">低档排除</span><span class="arrow">→</span><span class="step">404 负证据</span><span class="arrow">→</span><span class="step">权限组隔离</span><span class="arrow">→</span><span class="step">config.yaml models</span><span class="arrow">→</span><span class="step">Sub2API model_mapping</span><span class="arrow">→</span><span class="step">前端显示</span></div>
+<div class="note">M 人工对照材料只进入差异报告。看到 Sub2API 前端映射结果，不证明采集过上游网页目录，也不证明模型可完成推理。</div>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <div class="danger"><b>禁止：</b>没有证据时写全量目录；用 custom_models 做全量兜底；因为 403/429 删网站模型；因为 404 删整个账号；把 /gemini、/codex、/claude 当成 URL 后缀。</div>
 <div class="note"><b>站名说明：</b>gogo.aiqingxiang.xyz、keyruo.com 是主机；<code>/gemini</code>、<code>/codex</code>、<code>/claude</code> 只是本文段名简写。实际 base-url 见配置：gogo codex <code>https://gogo.aiqingxiang.xyz/v1</code>，gogo claude/gemini <code>https://gogo.aiqingxiang.xyz</code>，keyruo codex <code>https://keyruo.com/v1</code>，keyruo claude <code>https://keyruo.com</code>。</div>
 </section>
@@ -1658,9 +1790,15 @@ sha256sum /opt/deploy/config.yaml</code></pre>
 <section class="card" id="image-compression">
 <h2 class="tutorial-part" id="part-3"><span class="tp-kicker">阅读分区</span><b>第三部分 · 稳定性与专项治理</b><small>图片压缩 · 地区策略 · 模型与上下文限制 · 稳定性复盘</small></h2>
 <h3>21. 图片超限：压缩原理与真实边界</h3>
+<<<<<<< HEAD
 <p>不同上游站能力不同：<b>只有捕获到上游明确的图片字节上限时才压缩</b>；没有限制或原图未超限时请求体保持原样，不做统一预压缩。2026-12-24 起把 <b>HTTP 200 SSE <code>response.failed</code></b> 也纳入同一原则：在尚未交付输出内容前解析错误里的 &lt;number&gt; bytes，只压缩超过该限值的内联图片并用新 Pin 重试一次。此前只处理 HTTP 400/413，导致 01:19 请求 92（<code>custom_tool_call_output.output</code> 中 1,424,578 字节 PNG）的 200 SSE 图片超限直接失败；同内容请求 95 恰好收到 400，runtime 才在 01:19:45 降采样并重试成功。下面保留 400/413 流程；SSE 路径共用相同的限值解析与图片压缩规则。</p>
 
 <figure><img src="images/image-compression-flow.png" alt="图片超限处理：无限制直接通过、错误含字节数时压缩重试、错误无字节数时停止" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 22-1：只有上游错误（HTTP 400/413 或内容交付前的 200 SSE 失败事件）明确给出字节上限时，runtime 才按该限值压缩并重试一次。</figcaption></figure>
+=======
+<p>当前实现不是“收到图片就先压缩”，而是“先原图转发，上游拒绝后再压缩重试”。这解释了为什么日志里会先出现一次 400，但客户端最终仍可能成功。</p>
+
+<figure><img src="images/image-compression-flow.png" alt="图片超限处理：无限制直接通过、错误含字节数时压缩重试、错误无字节数时停止" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 22-1：只有上游错误里能解析出明确的字节限制，runtime 才会压缩并重试一次。</figcaption></figure>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 
 <h4>21.1 核心流程</h4>
 <pre><code>客户端请求
@@ -2379,12 +2517,20 @@ python cpa_account_injector.py --add-new-upstreams --target official ^
 <li>上游新旧按 <code>(配置段, API Key, 归一化 base-url)</code> 判断；既有上游不进入探活路由，不重新检测。</li>
 <li>对新上游的每个声明类型（Codex、Claude、Gemini、OpenAI 兼容、xAI）分别执行原项目的 <code>/v1/models</code> 目录检测，遵守站点声明、禁探名单、凭据范围与两代规则。</li>
 <li>某类型探活成功且能选出可用模型才写入；探测失败、401/403、无可用模型或不属于该类型的类型不写入，不新增停用占位。多类型账号只写通过的类型。</li>
+<<<<<<< HEAD
 <li><strong>OpenAI 兼容只允许六系列：Claude、Codex、Grok、DeepSeek、Gemini、Kimi。</strong>项目矩阵要求这六类以外为 0，Mistral、Meta 等其它型号不写。实现沿用现有 <code>is_allowed_openai_model</code> / <code>OPENAI_FAMILIES</code> 规则。</li>
+=======
+<li><strong>OpenAI 兼容按第 10.4 节矩阵只允许三家族：OpenAI/Codex、Claude、Gemini。</strong>Grok、DeepSeek、Kimi、Mistral、Meta 等其它型号不写入此段；原生 xAI 仍按其独立类型处理。实现沿用 <code>is_allowed_openai_model</code> / <code>OPENAI_FAMILIES</code> 规则。</li>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <li><code>--probe-all</code> 可以沿用，但范围仍严格限制为新增上游，不会变成全量检测；<code>--probe</code>、<code>--probe-site</code>、<code>--update-site</code>、浏览器抓取/刷新、<code>--offline</code>、<code>--dry-run</code> 与新模式冲突。</li>
 </ul>
 <h4>41.3 GUI、边界与验证</h4>
 <p>图形界面新增独立按钮 <strong>“只新增上游（独立文件）”</strong>，与“生成配置文件”并存；它要求勾选官方服务器配置、确认“不联网”和“只预览”未勾选后使用。V8 布局可按需选择或取消，和原项目一样受支持。支持已有 legacy 或 V8 配置的 <code>--target official</code>；拒绝 <code>--in-place</code>、native、常规输出文件路径冲突等。原地生成和普通 <code>--no-update-existing</code> 流程保持原行为。</p>
+<<<<<<< HEAD
 <p><strong>这不是 Sub2API 增量同步。</strong> 它只生成 CPA 配置文件，不改变 cpa2sub2api 的全量镜像规则。定向测试 15 项通过，覆盖旧条目字节保留、只探新增、探活失败不写、多类型只写成功类型、OpenAI 六系列与 Mistral 排除、legacy→V8、V8 输入 auto→V8 等。完整规则、命令见<a href="独立只新增上游配置生成-20261217.md">独立只新增上游配置生成</a>。本地源码、GUI 与 dist EXE 已用 PyInstaller 重建；console EXE 的 --help 已确认包含 --add-new-upstreams。</p>
+=======
+<p><strong>这不是 Sub2API 增量同步。</strong> 它只生成 CPA 配置文件，不改变 cpa2sub2api 的全量镜像规则。2026-12-17 原批次的 15 项定向测试覆盖旧条目字节保留、只探新增、探活失败不写、多类型只写成功类型、当时的家族过滤、legacy→V8、V8 输入 auto→V8 等。2026-12-28 按第 10.4 节将 OpenAI 兼容家族改为三类，当前本地验证见第 57 节。完整规则、命令见<a href="独立只新增上游配置生成-20261217.md">独立只新增上游配置生成</a>。此前打包的 dist EXE 尚未随本轮源码更新。</p>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 </section>
 <section id="session-password-foreground-20261218"><h3>42. AnyRouter 保存密码前台丢失与会话错误分流（2026-12-18）</h3><p>Too many active login sessions 属于账号会话上限，停止该账号重试并保留队列。明确 IP 或地区拒绝才触发健康节点筛选和一次重试。</p><p>保存密码选择器遇到 lost_foreground 等前台传输错误时保留未完成状态，下一轮重试，不再误报 field_unavailable。GUI 停止任务前先回收子进程输出，再写中断快照。</p><figure><img src="images/anyrouter-session-ip-flow.png" alt="AnyRouter 会话上限与 IP 错误分流" style="display:block;max-width:100%;height:auto"><figcaption>流程图对应当前本地代码和离线门禁结果，不代表新的真实签到回执。</figcaption></figure><p>依据：保存密码回归 977 项，完整 NoUi 门禁 65 项。</p></section>
 <section id="context-guard-local-runtime-20261220">
@@ -2558,6 +2704,738 @@ docker exec deploy-cpa2sub2api-config-sync-1 sh -c 'cat /app/state/config-sync-s
 </ul>
 </section>
 
+<<<<<<< HEAD
+=======
+<section id="upstream-source-revision-contract-20261221">
+  <h3>47. 上游源码提交一致性验收（2026-12-21）</h3>
+  <p>发布工作流由 resolve job 动态解析 CPA 最新正式 release commit、Sub2API HEAD commit 和 CPAMP HEAD commit。契约检查将同一组精确提交作为显式 ref 验证，报告中的三项 refs 必须与 resolve 输出一致。CPA runtime 二进制与 config-sync 的 CPA/CPAMP 源 pin 使用同一解析结果。</p>
+  <p>根目录 <code>tutorial.html</code> 已加入 push 与 pull-request 的文档路径忽略清单。单独修改或删除该教程不会触发运行镜像工作流；同一推送含代码改动时仍触发。tag、定时和手动触发保持原行为。</p>
+  <p>2026-12-21 在线版本快照为 CLIProxyAPI v8.1.35、Sub2API v0.2.31、CPAMP 稳定版 v1.14.14。构建不写死这些 tag，继续解析精确提交。本地改动，尚未推送或部署。尚未验证远程 Actions、镜像发布、VPS health 或真实请求。</p>
+</section>
+<section id="runtime-upstream-timeouts-20261221">
+  <h3>48. official runtime 上游连接与流空闲超时（2026-12-21）</h3>
+  <p>上游客户端默认连接超时为 30 秒，socket 读空闲超时为 300 秒。总响应时长保持不设限，避免截断持续有数据的长生成。部署可通过 <code>CPA2SUB2API_UPSTREAM_CONNECT_TIMEOUT</code> 和 <code>CPA2SUB2API_UPSTREAM_READ_TIMEOUT</code> 调整，单位为秒，最大 3600 秒；非法或非正值回退默认值。</p>
+  <table><thead><tr><th>故障时点</th><th>runtime 行为</th><th>检查方向</th></tr></thead><tbody>
+    <tr><td>响应头前连接/读取超时</td><td>返回 503，并释放活动请求租约</td><td>检查上游连通性、代理链路和连接超时配置</td></tr>
+    <tr><td>响应头后流读取超时/断开</td><td>关闭不完整流，不发送第二个状态码，不重放已输出内容</td><td>确认缺少完成事件后由客户端按既有有限策略重试</td></tr>
+  </tbody></table>
+  <p>参数样例位于项目 <code>.env.example</code> 和 <code>docs/official-cpa.compose.example.yml</code>。本地 VPS 配置、容器、镜像和生产服务未修改；本地测试不代表真实上游或 VPS 已验证。</p>
+</section>
+<section id="route-error-fingerprint-20261222">
+  <h3>49. 路由错误指纹与持续审计（2026-12-22）</h3>
+  <p>official runtime 对路由范围的成功流和错误响应统一附加 <code>x-cpa-route-id</code>，覆盖上游 4xx/5xx、Persistent 兼容重试失败和图片规范化重试失败。唯一权威值来自已认证的 <code>/r/&lt;route_id&gt;/</code> 路径，runtime 会先移除上游同名头，再写入本地路由摘要。过滤器可用它关联模型/窗口限制证据；它不包含账号名、API Key、Cookie 或管理令牌。</p>
+  <table><thead><tr><th>检查</th><th>结果</th><th>说明</th></tr></thead><tbody>
+    <tr><td>runtime request-error 定向测试</td><td>11 项通过</td><td>502 错误确认附带 route digest</td></tr>
+    <tr><td>cpa2sub2api 全量 unittest</td><td>84 通过，5 跳过</td><td>退出码 0</td></tr>
+    <tr><td>过滤器 Node 回归</td><td>138/138 通过</td><td>错误关联与会话恢复链路已通过本地回归</td></tr>
+  </tbody></table>
+<p>本地改动，尚未推送、构建镜像、部署 VPS 或验证真实 Codex 上游。不要将本地合成测试视为线上账号级自动学习已经生效。</p>
+</section>
+<section id="account-snapshot-source-audit-20261223">
+  <h3>50. 账号快照来源漂移与只读审计（2026-12-23）</h3>
+  <p>2026-12-23 的只读诊断确认 Sub2API 目标账号仍是旧配置快照：279 个账号的 <code>extra.cpa2sub2api_official_runtime.source_sha256</code> 全为 <code>02ab9d5d…</code>，账号 4170 的 <code>model_mapping</code> 仍只有 <code>{gpt-6.3-astra: gpt-6.3-astra}</code>；当前 <code>fsdownload/config.yaml</code> 已无该模型，canonical source 为 <code>645435d3…</code>。当时没有取得 VPS 的 config-sync 状态、日志和回执，因此“ready/targets_synced 与旧快照并存”的原因仍需现场核对，不能从本地代码推断。</p>
+  <table><thead><tr><th>检查</th><th>结论</th><th>说明</th></tr></thead><tbody>
+    <tr><td>现有 <code>--sync</code> 读回</td><td>已覆盖，不是本次缺口</td><td><code>_differences</code> 比较 <code>extra</code>（含 runtime source_sha256 / route_id）与 <code>credentials</code>（含 model_mapping）；最终读回仍为 <code>update</code> 时 <code>phase=verify_failed</code>，config-sync 不会据此写 ready。已加回归测试固定该检测。</td></tr>
+    <tr><td>config-sync 状态</td><td>只证明“本轮同步流程返回成功”</td><td><code>targets_synced</code> 由 <code>status=ready</code> 与 <code>AUTO_SYNC=1</code> 推导；<code>sha</code> 是原始 config 文件 SHA，不是账号上的 canonical source_sha256。VPS 上若是旧配置，状态仍可真实显示 ready。</td></tr>
+    <tr><td>只读审计工具</td><td><code>account_parity.py</code> 已扩展</td><td>比较 runtime <code>source_sha256</code> / <code>route_id</code>；支持显式 <code>--expected-source-sha256</code>、<code>--expected-source-config</code> 或 <code>--planned</code>，报告 stale / missing 与 route 身份不一致。CLI 不联网、不输出凭据。</td></tr>
+    <tr><td>状态字段</td><td>ready 时新增 canonical <code>source_sha256</code></td><td>仅在回执的 <code>source_file_sha256</code> 与当前原始 config <code>sha</code> 相同时写入；不改变成功条件、<code>LAST_SYNCED_SHA</code> 或 <code>targets_synced</code>。需重建 config-sync 镜像后生效。</td></tr>
+  </tbody></table>
+  <p>只读审计示例（先把管理接口的只读账号响应保存为本地 JSON；不要用原始 config 文件 SHA 当作 expected source）：</p>
+  <pre><code>python -B account_parity.py --left accounts.json \
+    --expected-source-config ../config.yaml --fail-on-stale</code></pre>
+  <p>输出 <code>runtime_source.A/B.source_not_matching</code> 为 <code>source_stale + source_missing</code>；<code>--fail-on-stale</code> 在任一被审计账号没有预期 source 时退出 1。<code>--right</code> 省略时按单快照审计；双站对比时同时提供两侧 groups 文件（或都不提供）。<code>--planned</code> 可传 <code>out/generated-release.json</code>，由批次中的 runtime source 推导预期值。native plan 的账号本来没有 runtime marker，审计会如实计为 <code>source_missing</code>，不适用于把 native 部署判成漂移。</p>
+  <p>本机验证：定向 <code>test_account_parity</code> 15 项通过，<code>test_watch_settings</code> 7 项通过，新增 <code>test_classify_detects_stale_official_runtime_source_route_and_mapping</code> 通过；完整 unittest 为 94 项 OK、5 项按环境跳过。定向 pytest（工作区工具目录中的 pytest 9.2.0）分别 31 项通过（含 7 个子测试）和 22 项通过（含 4 个子测试）。</p>
+  <p>边界：<strong>本地改动，尚未推送、构建镜像或部署 VPS</strong>；未修改生产配置、<code>.env</code>、VPS 或 cpa-injector。<code>account_parity.py</code> 当前未打入 Docker 镜像，属于仓库/运维侧只读工具；实际清掉旧快照仍需核对 VPS 的 config.yaml、日志和回执后在维护窗口同步。旧 mapping 只是 compaction 被派到 4170 的路径条件，不是 <code>invalid_prompt</code> 的充分原因。详见 <a href="账号快照来源漂移只读审计-20261223.md">账号快照来源漂移只读审计</a>。</p>
+</section>
+<section class="card" id="cpa-input-placeholder-weight-20261225">
+  <h3>51. CPA 候选输入的停用占位（2026-12-25 UTC）</h3>
+  <p>离线自检通过的 CPA 候选仍需当前契约、目标账号差异检查和线上验证。未发布或同步。 详见 <a href="默认生成零权重占位修复-20261225.md">本地核验说明</a>。</p>
+</section>
+<section class="card" id="model-review-20261226"><h3>52. 模型证据与双站转换（2026-12-26）</h3>
+<p>本地改动，尚未远程更新。离线转换的 40 条停用路由含 37 条占位和 3 条显式停用。网页范围、备用目录分页及双站真实调用尚待核对。</p>
+<img src="images/model-evidence-20261226.svg" alt="人工截图、离线路由与待验项目" style="width:100%;height:auto">
+<p><a href="逐站模型与双站路由核查-20261226.md">逐站差异、源码版本与验收范围</a></p></section>
+
+
+<section class="card" id="incident-20261228"><h3>58. 2026-12-28 连串故障全复盘：不是 config 坏了，是镜像层撞上了 pin 竞态</h3>
+<div class="warn"><b>一句话结论：</b>以前只改 <code>config.yaml</code> 时，自动同步一直走的是“配置变更”路径；今天 Docker Hub 的 <b>同一个 revision 5058cb7 被定时重建</b>（新 digest、CLIProxyAPI v8.1.39/3fd0027、Mihomo v1.19.36），updater 自动 promote 了新 runtime。切换发生在旧长流尚未结束时，config-sync 新进程 8 秒探针拿不到 <code>binary_commit</code>，于是 waiting 到 30 分钟超时回滚；同时本机出口在 12:33 起遇到源站 120 秒无响应头和 Clash TUN 抖动，v39 的重试把故障拉长到 20 多分钟。三条线叠在一起，看起来像“改配置把系统改坏了”，实际不是。</div>
+<figure><a href="images/incident-chain-20261228.svg"><img src="images/incident-chain-20261228.svg" alt="2026-12-28 连串故障时间线：同 revision 重建、第二次 promote、config-sync waiting、30 分钟回滚、13:18 恢复与 14:05 成功请求" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></a><figcaption>图 58-1：2026-12-28 连串故障时间线（UTC；CST=UTC+8）。点击图片查看原图。</figcaption></figure>
+
+<h4 id="why-auto-update-worked-20261228">58.1 以前“只改配置就能自动更新”为什么一直没出错</h4>
+<p>正常路径是：<b>修改 config.yaml → config-sync 检测稳定 SHA → 从 runtime /health 读取 40 位 binary_commit → 按该 commit 固定契约构建 → 激活新 generation → 同步两个 Sub2API 目标并读回核对</b>。这条链路里 <b>runtime 二进制没有变、pin 一直是同一个</b>，只要 runtime 健康可读、配置通过校验，就会自动完成。</p>
+<div class="flow"><span class="step">上传 config.yaml</span><span class="arrow">→</span><span class="step">稳定 SHA</span><span class="arrow">→</span><span class="step">/health 取 pin</span><span class="arrow">→</span><span class="step">按 pin 构建</span><span class="arrow">→</span><span class="step">激活 runtime</span><span class="arrow">→</span><span class="step">同步 TARGET-A/B</span><span class="arrow">→</span><span class="step">ready / 读回</span></div>
+<table><thead><tr><th style="width:19%">维度</th><th>以前：只改 config（稳定）</th><th>今天：叠上了镜像替换（冲突）</th></tr></thead><tbody>
+<tr><td>镜像/二进制</td><td>runtime 不变；pin 不变（仍是 41c5a700）</td><td>Docker Hub latest 被同 revision 定时重建，新 digest 带 v8.1.39/3fd0027；updater 自动 promote</td></tr>
+<tr><td>config-sync 进程</td><td>持续运行，已有 pin；只重新检测配置 SHA</td><td>被 updater 整体替换成 fresh 进程；<code>LAST_RUNTIME_PIN</code> 为空，必须先拿到 runtime 的 40 位 commit</td></tr>
+<tr><td>runtime 激活</td><td>无需重建 consumer</td><td>新二进制与旧 bundle pin 不一致；<code>_ensure_consumer</code> 要 drain/启动，health 探针可能排在 8 秒预算之后</td></tr>
+<tr><td>结果</td><td>自动同步，从未触发 pin 竞态</td><td>waiting → 30 分钟未 ready → 13:12:03 回滚旧镜像；旧 runtime 恢复后立刻拿到 pin，13:18:39 新配置同步完成</td></tr>
+</tbody></table>
+<p class="note">换句话说：<b>config 自动同步没有失效，是 updater 的镜像自动替换与旧长流、8 秒探针发生了竞态</b>。11:35 第一次候选失败用的是旧 279 配置，已经排除“新 282 配置打坏 runtime”。</p>
+
+<h4 id="incident-timeline-20261228">58.2 当天完整时间线（关键回执）</h4>
+<table><thead><tr><th style="width:15%">UTC（CST）</th><th style="width:37%">发生了什么</th><th>证据 / 结果</th></tr></thead><tbody>
+<tr><td>11:02（19:02）</td><td>Docker Hub <code>latest</code> 定时重建：revision 仍 5058cb7，digest 变；runtime 内 CLIProxyAPI 升 v8.1.39/3fd0027、Mihomo v1.19.36</td><td>Docker Hub <code>last_updated</code>；镜像 <code>-h</code> 输出与 layer 检查</td></tr>
+<tr><td>11:35–11:41（19:35–19:41）</td><td>updater 第一次 promote 新候选 → runtime health unhealthy → 自动回滚旧镜像 IDs</td><td>updater 日志：<code>preflight passed; promoting</code>、<code>runtime health is 'unhealthy'; rolling back</code></td></tr>
+<tr><td>12:18:17（20:18）</td><td>本机重新生成 config.yaml（282 账号，96 inactive / 186 active）；后续上传到 VPS</td><td>本机 canonical <code>391d22c5…</code>；VPS 生效 raw sha <code>0ec82271…</code> 需核对是否同一份字节</td></tr>
+<tr><td>12:33:10 / 12:33:18（20:33）</td><td><b>最后两个自然成功请求</b> #141、#140；12:33:22 #143 开始失败</td><td>#139 20:31:34 起；12:33:39 首次 120 秒 <code>upstream_idle_timeout</code></td></tr>
+<tr><td>12:41:34–12:41:47（20:41）</td><td>updater 第二次 preflight 通过（282 配置，contract cpa d7cf8b6）并 promote 候选；config-sync fresh 启动后一直不能拿 pin</td><td>12:41:34 preflight；12:41:47 promote；12:41:59 起 <code>runtime binary commit unavailable</code>；12:53 重启后仍 waiting</td></tr>
+<tr><td>12:45:16 / 12:46:36（20:45/20:46）</td><td>Clash Verge 切节点；出现大量 <code>Failed to close connection after switching proxy</code></td><td>与 ECONNRESET 同秒；注意首个 120s idle 在 20:33:39，早于切节点</td></tr>
+<tr><td>13:02:44（21:02）</td><td>本机 5 个挂起请求全部被取消；filter active=0</td><td>#139/#142/#143/#144 已 failed 或 canceled；#145–149 取消</td></tr>
+<tr><td>13:12:03（21:12）</td><td>updater <code>new release did not become ready in 1800s; rolling back</code>；重建回滚前旧 image IDs</td><td>当前 runtime 变为 <code>cb3e422c…</code>（12-26，v8.1.38/41c5a700）；config-sync <code>b4bc2d37…</code>（12-27）</td></tr>
+<tr><td>13:12:15–13:18:39（21:12–21:18）</td><td>config-sync 13:12:15 started → <b>13:12:28 取到 pin 41c5a700</b> → 13:12:48 stable config → 13:18:39 release ready</td><td>TARGET-A 282 不变；TARGET-B 279→282（更新 263、新增 3）；<code>targets_synced=true</code></td></tr>
+<tr><td>13:51–13:55（21:51–21:55）</td><td>新 release <code>41a4040</code> CI 52307398853 全成功，三镜像已推送；14:19–14:20 自动升级成功</td><td>runtime digest <code>9b8b8990…</code>（v8.1.40/d7cf8b6），config-sync <code>7d5b593e…</code>，updater <code>e69bc9d0…</code></td></tr>
+<tr><td>14:05:42–14:05:57（22:05）</td><td><b>恢复后真实调用 #151：gpt-6.3-astra，success，15.0s</b></td><td>请求 started/finished 日志；<code>lastUpstreamStatus=200</code>、active=0</td></tr>
+<tr><td>14:19:11–14:20:53（22:19–22:20）</td><td>新 updater 镜像启动 → candidate revisions 5058cb7→41a4040 → preflight passed → promote → 成功</td><td>updater <code>promoted latest successfully; release ready for 0ec822…</code>；22:22 CST 公开 <code>/cpa/v1/models</code> 200</td></tr>
+</tbody></table>
+
+<h4 id="pin-race-explained-20261228">58.3 config-sync 为什么会 waiting 30 分钟</h4>
+<ol>
+<li><b>设计是 fail-closed：</b>config-sync 每轮先探 runtime <code>/health</code> 取 <code>binary_commit</code> 或 <code>consumer.commit</code>；只有拿到 40 位十六进制 commit 才构建；fresh 进程的 <code>LAST_RUNTIME_PIN</code> 为空时，拿不到就直接 waiting，不会去读 config、不会 build、也不会 sync。</li>
+<li><b>旧镜像是怎么自动恢复的：</b>13:12 回滚把 runtime 恢复成旧镜像（v8.1.38/41c5a700），旧 consumer 绑定的是旧 bundle；config-sync 重新启动后从 <code>/health</code> 正常拿到 41c5a700，随后按 pin 构建新 282 配置并同步。这个时序正好解释“为什么回滚后反而好了”。</li>
+<li><b>新候选卡在哪里：</b>候选 runtime 被重建时带着旧 CURRENT bundle；新二进制 commit 与旧 bundle 不匹配，consumer 激活/健康检查被拖慢；fresh config-sync 的探针只有 8 秒，拿不到 pin；updater 按设计等 1800 秒后回滚。它属于<b>切换竞态</b>，不是 config 内容校验失败。</li>
+<li><b>已补的修复：</b>41a4040 的 runtime 在 activation lock 被占用时立即返回带 <code>binary_commit</code>/<code>consumer.commit</code> 的 503 <code>starting</code>；updater 默认跳过同 revision 定时重建；README 已补充说明。14:19 新 updater 镜像启动，14:20:53 自动升级成功。</li>
+</ol>
+
+<h4 id="local-outage-layer-20261228">58.4 本机断流层：524、ECONNRESET、SSL 与 Clash、v39</h4>
+<table><thead><tr><th style="width:20%">指标</th><th>2026-12-28 20:33–21:16 CST 实测</th><th>含义</th></tr></thead><tbody>
+<tr><td>请求结果</td><td>#139/#142/#143/#144 各 1312–1628s 后 exhausted；#145–149 被取消；共 9 个 gpt-6.3-astra 0 自然成功</td><td>失败都在 headers 之前；不是输出中断</td></tr>
+<tr><td>HTTP</td><td>524×9、502×4、503×2</td><td>Cloudflare/源站在 120s 内没有给出响应头</td></tr>
+<tr><td>transport</td><td>ECONNRESET×34（全部 before-headers，fresh socket）、<code>upstream_idle_timeout</code> 6×120s、SSL bad record×4</td><td>源站/出口路径层失败；非 400、非 incomplete</td></tr>
+<tr><td>Clash</td><td>全局 TUN，<code>api.chiangma.com → 198.18.0.5</code>，节点“美国 凤凰城 02”；20:34 订阅更新、20:45/20:46 切节点</td><td>TUN/切节点是放大器；20:33 首个 120s idle 早于切节点；直连 WLAN 真 IP 的 /health 1.23s，经 TUN 2–3.7s；曾出现 schannel TLS 握手失败</td></tr>
+<tr><td>v39</td><td>没有 auth_unavailable、HTML、HTTP 400、stream-error 或 incomplete；全部 buffer mode</td><td>v39 没有制造错误；它把 120s/240s header timeout、10 次 transport 重试、outageDelay 叠加成 20–27 分钟等待</td></tr>
+</tbody></table>
+<p><b>恢复后验证：</b>14:05:42 UTC 请求 #151（gpt-6.3-astra）在 14:05:57 UTC success，15.0s，<code>lastUpstreamStatus=200</code>。22:05 CST 的 Codex 截图显示“我先核对当前会话的模型信息。”与 <code>Ctx resume</code> 工具调用；<b>“Ctx resume”是 Codex 本地工具/上下文恢复状态，不是 config-sync 或上游 524</b>；该请求随后成功完成。</p>
+<figure><a href="images/session-20261228-codex-request.png"><img src="images/session-20261228-codex-request.png" alt="2026-12-28 22:05 Codex 截图：用户询问你是什么模型，显示 Ctx resume 工具调用；底部模型为 6.3 Astra Ultra" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px" loading="lazy"></a><figcaption>图 58-2：本次会话的 Codex 现场截图（22:05 CST）。请求 #151 随后在 14:05:57 UTC 成功；Ctx resume 属本地工具态。</figcaption></figure>
+
+<h4 id="max-output-separate-20261228">58.5 max_output_tokens：另一条独立问题线</h4>
+<ul>
+<li>12-26 的五次 <code>response.incomplete / max_output_tokens</code>：input 42.7k–88.3k、output 608–6,809（含 reasoning），总 49k–89k，远低于本机 900,000 守卫线与 1M 上下文。</li>
+<li>最新 CLIProxyAPI / Sub2API 普通 Codex 路径<b>不注入默认 max_output_tokens</b>；CLIProxyAPI 只把正数 1–15 抬到 16（verify ping 专用），Sub2API 对真实 Codex 跳过归一化；<code>response.incomplete</code> 两边都不重试/failover。</li>
+<li><b>自动压缩只缩输入，不会扩大单次输出预算</b>。12-28 当前窗口 0 条 incomplete、maxOutputTokens=null；不能用改 1M/950k、伪造 completed 或重放来“修复”。若自然复现，读 v39 的 request-started <code>maxOutputTokens</code> 与 response-incomplete usage/source 再定位。</li>
+</ul>
+<p style="font-size:13px;color:#60708f">完整证据：<a href="断流与config-sync等待-诊断-20261228.md">断流与 config-sync 等待-诊断-20261228</a>；上游提交：cpamp <code>e8c20afd…</code>、CLIProxyAPI <code>d7cf8b61…</code>、sub2api <code>efc24fdc…</code>（之后 main 有前进）。</p>
+</section>
+
+<section class="card" id="fault-tolerance-20261228"><h3>59. 高容错增强：已落地的六层护栏与 41a4040 镜像更新</h3>
+<figure><a href="images/fault-tolerance-20261228.svg"><img src="images/fault-tolerance-20261228.svg" alt="高容错六层：同 revision 守卫、快速 pin、预检回滚、稳定 SHA 与 pin、本机 v39 出口对照、人工护栏" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></a><figcaption>图 59-1：2026-12-28 之后的高容错护栏。已落地 41a4040 的部分与仍需人工操作的边界分开标出。</figcaption></figure>
+<h4 id="resilience-landed-20261228">59.1 已落地：41a4040 两个关键修复</h4>
+<table><thead><tr><th style="width:21%">护栏</th><th>行为</th><th style="width:24%">验证</th></tr></thead><tbody>
+<tr><td>同 revision 守卫（updater）</td><td>比较旧/新镜像 <code>org.opencontainers.image.revision</code>。runtime 与 config-sync 都只是同 revision 定时重建 → 跳过 promote；真实新 commit 才进入预检/切换；显式 <code>ALLOW_SAME_REVISION_REBUILD=1</code> 才放行。</td><td>41a4040 CI 通过；本地上新 updater 镜像 <code>sh -n</code> 与 grep 确认；防的是今天 5058cb7→新 digest 的两次失败回滚</td></tr>
+<tr><td>快速 pin（runtime /health）</td><td>当 consumer 尚未匹配新 generation 且 <code>activate_lock</code> 被占用，立即返回 503 <code>status:"starting"</code>，带 <code>binary_commit</code>、<code>expected_commit</code>、<code>consumer.commit</code>、<code>pending_generation</code>；ready 结构与 40 位校验不变。</td><td>新增 2 条回归；runtime 相关 26 项通过；config-sync 8s 探针不再排在 30s 激活流程后</td></tr>
+<tr><td>预检 + 30min + 自动回滚</td><td>候选 config-sync 在隔离态先构建；失败不碰旧容器。promote 后等 release ready；失败按旧 image IDs 重建；回滚后旧 runtime 恢复健康。</td><td>11:41 与 13:12 两次回滚均把旧 runtime 恢复；13:12 后 config-sync 自动 ready</td></tr>
+<tr><td>稳定 SHA + pin / 双目标</td><td>只要 config 稳定 SHA；fresh 进程只接受 runtime 暴露的 40 位 commit；拿不到就不读 HEAD、不 build；构建→激活→双目标同步→读回；同步前备份。</td><td>13:18 <code>targets_synced=true</code>；TARGET-A 282 不变，TARGET-B 更新 263 + 新增 3</td></tr>
+<tr><td>本机 v39 与出口对照</td><td>只重试尚未交付的请求，不重放已交付内容；记录请求预算/输出用量；Clash TUN 可直连/WLAN 对照；不掩盖上游 524/502/503。</td><td>#151 success 15s；本轮 0 incomplete；v39 重试把失败拉长是已知副作用，已记录</td></tr>
+<tr><td>人工护栏（当前最重要）</td><td>更新前确认 Codex 空闲、config-sync ready、先发短消息验证；先只更新 updater 镜像；若回滚，停 updater 保留日志；白名单四文件；镜像只走 Docker Hub。</td><td>本次已执行：<code>docker stop deploy-cpa2sub2api-image-updater-1</code> 后，旧镜像稳定在线</td></tr>
+</tbody></table>
+
+<h4 id="release-41a4040-20261228">59.2 新发布 41a4040：内容、digest 与自动升级成功</h4>
+<ul>
+<li><b>提交：</b><code>41a4040d53d1bbb8b36f108c76f900e72d2fa208</code>，<code>fix(runtime): expose pin during activation and skip same-revision rebuild promotion</code>。</li>
+<li><b>CI：</b>run <code>52307398853</code> 全成功（resolve、test 3.9/3.12/3.13、build、config-sync、updater）。</li>
+<li><b>Docker Hub（2026-12-28 13:51–13:55 UTC 推送）：</b><br>runtime <code>swhesong/cpa2sub2api:latest</code> = <code>sha256:9b8b8990…</code>，内嵌 <b>CLIProxyAPI v8.1.40 / d7cf8b6…</b>；<br>config-sync = <code>sha256:7d5b593e…</code>；updater = <code>sha256:e69bc9d0…</code>。</li>
+<li><b>线上当前（14:20:53 自动升级成功）：</b>updater 14:19:11 启动；candidate revisions <code>5058cb7→41a4040</code>；14:19:32 preflight passed + promote；14:20:53 <code>promoted latest successfully</code>、release ready <code>0ec822…</code>。新 runtime 已核对（22:24 CST）：<code>/health</code> 返回 ready，<code>consumer.version=v8.1.40</code>、<code>consumer.commit=d7cf8b619c3f817540e4b9ec5761bf1eec1cf7b2</code>、<code>bound_routes=186</code>；<code>CLIProxyAPI -h</code> 同版本同 commit；当时 <code>active_requests=1</code>。旧镜像 cb3e422c/b4bc2d37 保留作回滚。</li>
+</ul>
+
+<h4 id="image-update-runbook-20261228">59.3 正确的镜像更新步骤（只走 Docker Hub）</h4>
+<div class="step"><div class="n">1</div><div class="body"><b>先验证当前旧镜像链路：</b>发一条短消息，确认 Codex 成功（filter 9/健康 active 归零、lastUpstreamStatus=200）。若仍失败，先查 Clash/TUN 与 25 诊断，不要用换镜像掩盖。</div></div>
+<div class="step"><div class="n">2</div><div class="body"><b>不要重启旧的 updater：</b>旧 updater（12-17 镜像）没有同 revision 守卫，会再次尝试 5058cb7 新 digest。当前保持停止。</div></div>
+<div class="step"><div class="n">3</div><div class="body"><b>决定升级 41a4040 后，先只更新 updater 镜像（带守卫），由它预检、promote、回滚：</b>保持 Codex 空闲（active=0），在 VPS 执行：</div></div>
+<pre><code>cd /opt/deploy
+docker compose --profile official-cpa pull cpa2sub2api-image-updater
+docker compose --profile official-cpa up -d --no-deps --force-recreate cpa2sub2api-image-updater
+docker logs -f --tail 120 deploy-cpa2sub2api-image-updater-1</code></pre>
+<p>应看到 <code>candidate revisions</code> → <code>preflight passed; promoting candidate images</code> → <code>promoted latest successfully; release ready for …</code>。如果出现 <code>runtime health is 'unhealthy'</code> 或 <code>new release did not become ready … rolling back</code>，立刻 <b>stop updater</b> 以阻止下一小时重试，并收集 config-sync/runtime 日志；不要清空 state、不要改 config。</p>
+<div class="step"><div class="n">4</div><div class="body"><b>升级成功后核对：</b>config-sync status 的 <code>status=ready</code>、<code>targets_synced=true</code>，runtime <code>/health</code> 的 <code>consumer.commit</code> 与新 runtime 实际内嵌 commit（新镜像为 d7cf8b6…）一致；<code>sha</code> 与 VPS config.yaml 一致。</div></div>
+<div class="step"><div class="n">5</div><div class="body"><b>手动成对更新（不想让 updater 自动化时）：</b>先 <code>docker inspect -f '{{.Name}} {{.Image}}'</code> 保存旧 image IDs；<code>docker compose --profile official-cpa pull official-cpa-runtime cpa2sub2api-config-sync</code>；<code>docker compose --profile official-cpa up -d --no-deps --force-recreate official-cpa-runtime cpa2sub2api-config-sync</code>；失败按旧 IDs rollback。绝不单独替换 runtime。</div></div>
+<div class="danger"><b>硬约束：</b>VPS 只上传 <code>.env</code>、<code>config.yaml</code>、<code>docker-compose.yml</code>、<code>nginx.conf</code>；不上传脚本、<code>.new</code>、<code>.bak</code>、候选文件或代码。镜像更新只来自 Docker Hub。手动修改 config.yaml 是禁止的。</div>
+<p style="font-size:13px;color:#60708f">当前 VPS 生效配置 raw sha <code>0ec82271…</code> 与本机 canonical <code>391d22c5…</code> 不是同一份字节；先确认是否后来生成并上传的版本，不要贸然用本地文件覆盖。详见诊断报告第七、八节。</p>
+
+<h4 id="future-tolerance-20261228">59.4 还可以继续增强的边界（尚未自动化）</h4>
+<ul>
+<li><b>失败候选记忆：</b>updater 目前回滚后下一周期还会再次尝试同一新 revision；若 41a4040 失败，需要先 stop updater。后续可记录失败 revision/digest 并暂停自动重试。</li>
+<li><b>promote 前 runtime canary：</b>目前预检只构建 config-sync release，未在隔离态启动候选 runtime 并验证 health；后续可先起候选 runtime（独立 state/port）验证再切换。</li>
+<li><b>彻底冻结旧镜像：</b>可在 .env 用旧 runtime/config-sync 的 <code>@sha256:…</code> digest 固定，再更新 updater；不要在未确认 RepoDigests 前操作。</li>
+<li><b>ready 后健康宽限：</b>wait_ready 后目前只检查一次 runtime health；可增加短暂重试，避免健康检查刚启动的瞬时状态触发误回滚。</li>
+<li><b>配置 hash 对账：</b>本机 canonical 与 VPS raw sha 的差异应先确认来源；在 HTML 更新和自动同步验收里列为必查项。</li>
+</ul>
+</section>
+
+<section class="card" id="menu-defaults-20261228"><h3>60. 工具箱菜单 1–28：推荐默认最优状态与“不需每次点”的边界</h3>
+<figure><a href="images/menu-recommended-20261228.svg"><img src="images/menu-recommended-20261228.svg" alt="工具箱菜单推荐默认状态：13 智能分流、15 开机自启、19 上下文守卫、23 CCR MCP、24 CCR 压缩常开；27 主动折叠默认关闭；28 一键预设" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></a><figcaption>图 60-1：推荐默认状态。当前所有“推荐常开”项均已开启；27 主动折叠保持关闭。</figcaption></figure>
+<figure><a href="images/session-20261228-toolbox-menu.png"><img src="images/session-20261228-toolbox-menu.png" alt="用户的 CPA / Codex / Claude Code 工具箱菜单截图，1–27 项；提示原为请选择 0-26" style="width:100%;max-width:760px;height:auto;border:1px solid #d7e3f5;border-radius:14px" loading="lazy"></a><figcaption>图 60-2：本次会话截图里的工具箱菜单。截图中提示仍是 <code>[0-26]</code>；现已修正为 <code>[0-28]</code>，并增加推荐状态与 28 一键预设。点击图片查看原图。</figcaption></figure>
+<h4 id="menu-recommended-20261228">60.1 推荐默认与当前核对</h4>
+<table><thead><tr><th style="width:11%">菜单</th><th style="width:22%">功能</th><th style="width:13%">推荐</th><th>当前 / 持久化</th></tr></thead><tbody>
+<tr><td>13</td><td>智能分流（AgentRouter 过滤，其他直连）</td><td>常开</td><td>filter v39、state=filtering、active=0；routes.json + Codex base_url=127.0.0.1:18181/v1</td></tr>
+<tr><td>15</td><td>开机自动启动</td><td>常开</td><td>Startup VBS 存在；计划任务 CPA-Injector-SmartFilter-Health = Ready</td></tr>
+<tr><td>19</td><td>上下文守卫</td><td>常开</td><td>enabled=true；turnLimit=90、inputItemLimit=800；学习 gpt-6.3-astra 85 轮、gpt-6.2-sol 89 轮；signals=2、nativeCompaction=2/2</td></tr>
+<tr><td>23</td><td>CCR retrieve MCP</td><td>常开</td><td>Codex config.toml 的 [mcp_servers.ccr-retrieve] 指向当前 server 与 store；新 Codex 会话加载</td></tr>
+<tr><td>24</td><td>CCR 持久上下文压缩</td><td>常开</td><td>compression.enabled=true；minChars=2000、minBytes=2048、minRepeat=1、requireRetrieveTool=true、TTL=86400s；已压缩 39 次，CCR 替换 39 次，节省 358,602 bytes</td></tr>
+<tr><td>28</td><td>一键应用推荐最优状态</td><td>按需运行</td><td>13→15→19→23→24；幂等；保留 27 原设置；换机/重置后用一次</td></tr>
+<tr><td>27</td><td>主动折叠窗口</td><td><b>默认关闭</b></td><td>turnWindow 当前为空；会改写可见历史，需要时先看 26 控制页，再用 27 设置</td></tr>
+</tbody></table>
+<p><b>“默认最优开启”≠所有菜单都打开。</b>1–8/22 是一次性/维护；9–12/21/25/26 是只读诊断；14/16/20 是停用入口；18 修复。需要停用某功能时才用；平时不用每次进菜单点。状态写入 <code>context-guard.json</code>、<code>ccr-store.json</code>、Codex <code>config.toml</code>、Startup VBS 与计划任务，重启后保持。</p>
+<div class="ok"><b>本次已改：</b>新增菜单 <b>28 一键应用推荐最优状态</b>；顶部增加推荐默认说明；把错误提示 <code>[0-26]</code> 修正为 <code>[0-28]</code>；恢复 PowerShell 5.1 所需 UTF-8 BOM。<code>cpa-toolbox-context-guard.test.ps1</code> 已通过（含菜单 12、策略写回、进程 drain 守卫）。</div>
+<p style="font-size:13px;color:#60708f">参考：<a href="工具箱推荐默认状态-20261228.md">工具箱推荐默认状态-20261228</a>。当前截图“Ctx resume”与菜单无关，属 Codex 本地工具态。</p>
+</section>
+
+<section class="card" id="session-feature-map-20261228"><h3>61. 本次会话记录、两个子项目功能地图与运维速查</h3>
+<figure><a href="images/two-project-architecture-20261228.svg"><img src="images/two-project-architecture-20261228.svg" alt="cpa-injector 本机请求侧与 cpa2sub2api VPS 发布/路由侧的分工、功能细节和当前实测" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></a><figcaption>图 61-1：两个子项目的职责、功能细节与边界（2026-12-28 实测）。点击图片查看原图。</figcaption></figure>
+
+<h4 id="session-log-20261228">61.1 本次会话的来龙去脉</h4>
+<blockquote><b>用户第一轮：</b>“分析为什么本机 Codex 无法调用 / 出现截图这样的断流，为什么配置文件更新后 VPS 不能自动同步，以及之前的 max_output_tokens 问题；结合最新上游代码和当前 cpa-injector、cpa2sub2api、四个 VPS 配置。”<br><b>用户第二轮：</b>“继续完成剩余全部工作，镜像应该如何更新，同时截图这么多菜单能否保持默认最优开启状态。”<br><b>用户最新：</b>“为什么会出现今天的连串错误？之前只要修改了配置文件，本项目就会自动更新没有出错过。能不能增强本项目的高强容错能力？另外将前述沟通内容包括会话以及本项目存在的功能细节结合两个子项目的图文并茂的HTML进行更新。”</blockquote>
+<table><thead><tr><th style="width:22%">用户问题</th><th>本次查到的结论</th><th style="width:24%">对应动作</th></tr></thead><tbody>
+<tr><td>本机 Codex 无法调用/断流</td><td>12:33 起源站/Cloudflare 120s 无响应头（524/502/503）；34 次 ECONNRESET、6 次 120s idle、4 次 SSL；Clash TUN/切节点是放大器，不是首因；v39 只是把等待拉长</td><td>保留 25 只读诊断；固定节点/直连 A/B；14:05 #151 success 15s 作为恢复证据</td></tr>
+<tr><td>改配置后 VPS 不同步</td><td>config-sync waiting 因为 fresh 进程拿不到 40 位 pin；触发是 updater 同 revision 重建（v8.1.39）→ 新 runtime/旧 bundle pin 不一致 + 长流；30min 回滚后 13:18 ready</td><td>41a4040 快速 pin、updater 同 revision 守卫；本次已发布，并已于 14:20:53 自动升级成功</td></tr>
+<tr><td>max_output_tokens</td><td>12-26 历史：input 42.7k–88.3k、output 0.6k–6.8k，远低于 900k；最新代码无默认输出上限；incomplete 不重试；自动压缩只缩输入</td><td>不盲改 1M/950k；等自然复现按 request-started / incomplete usage 定位；本轮 0 incomplete</td></tr>
+<tr><td>镜像如何更新</td><td>以前只改 config 不会动镜像；今天同 revision 定时重建让 updater 替换 runtime；当时旧镜像 + updater 停止是止血基线；14:19–14:20 已自动升级 41a4040 成功</td><td>先更新 updater 镜像（带守卫）→ 看预检/切换/回滚；或保存旧 IDs 手动成对；白名单四文件</td></tr>
+<tr><td>菜单太多，能否默认最优</td><td>不是全部都要开：推荐组 13+15+19+23+24 当前均已开；27 保守关闭；其余多为一次性/只读/停用</td><td>新增 28 一键推荐（幂等，保留 27）；修提示 [0-28]；文档与状态核对</td></tr>
+</tbody></table>
+
+<h4 id="feature-map-20261228">61.2 两个子项目的功能细节</h4>
+<div class="split">
+<div class="mini-card green"><h4>cpa-injector · 本机请求侧</h4><ul>
+<li><b>智能分流：</b>AgentRouter 模型走本地 filter；其他模型直连。Codex base_url=http://127.0.0.1:18181/v1；VBS + 计划任务开机自启。</li>
+<li><b>过滤 v39：</b>缓冲/流式模式；请求记账、请求预算、重试分类、错误透传；只重试未交付请求；已交付内容不重放。</li>
+<li><b>上下文守卫：</b>90 轮 / 800 输入项；模型级学习值（Astra 85、sol 89）；signals 触发原生压缩；不自动换 session ID。</li>
+<li><b>CCR：</b>持久 store；minChars 2000、minBlockBytes 2048、requireRetrieveTool=true、保留当前轮、TTL 86400s；retrieve MCP 注册。</li>
+<li><b>图片按需回退：</b>只有上游明确报单图字节上限才压缩/重试；无限制直通；不预先压缩。</li>
+<li><b>诊断与菜单：</b>9 状态、10 观测台、11 日志、12 全量回归、25 预算/断流诊断、26/27 轮次窗口；28 一键推荐。</li>
+<li><b>持久化：</b>context-guard.json、context-guard-learned.json、ccr-store.json、routes.json、Codex config.toml。</li>
+</ul></div>
+<div class="mini-card blue"><h4>cpa2sub2api · VPS 服务端</h4><ul>
+<li><b>config-sync：</b>canonical config.yaml → 稳定 SHA → 读 runtime pin → 按 pin 构建 → 激活 → 同步 TARGET-A/TARGET-B → 读回；失败保留旧版本。</li>
+<li><b>official runtime：</b>内嵌 CLIProxyAPI + Mihomo；<code>/cpa/</code> 与 <code>/r/&lt;route&gt;</code>；consumer 绑定 active 路由；/health 有 binary_commit / expected_commit / consumer proof。</li>
+<li><b>updater：</b>Docker Hub latest → config-sync 隔离预检 → promote → 等 ready → runtime health → 失败回滚旧 image IDs；41a4040 新增同 revision 守卫。</li>
+<li><b>契约与 pin：</b>CLIProxyAPI / CPAMP / Sub2API 动态源码核对；只接受 40 位 commit；fresh 进程不拿 HEAD 冒险。</li>
+<li><b>当前数据：</b>282 账号 / 186 active / 96 inactive；TARGET-A 282；TARGET-B 279→282；release sha 0ec822…，source 787b0460…。</li>
+<li><b>边界：</b>VPS 仅四个白名单文件；镜像只走 Docker Hub；不放脚本/候选/备份文件。</li>
+<li><b>当前版本：</b>41a4040 已于 14:20:53 自动升级成功；runtime 内置 v8.1.40/d7cf8b6、config-sync 41a4040；旧镜像 cb3e422c/b4bc2d37 仍可回滚。</li>
+</ul></div>
+</div>
+
+<h4 id="quick-ops-20261228">61.3 运维速查：遇到什么，先做什么</h4>
+<table><thead><tr><th style="width:25%">场景</th><th>第一步</th><th>不要做</th></tr></thead><tbody>
+<tr><td>只修改 config.yaml</td><td>上传后看 config-sync 日志 stable SHA → pin → release ready；核对 targets_synced 与读回计数</td><td>不用重建镜像；不手动改 config；不要因 waiting 直接重装</td></tr>
+<tr><td>要更新镜像</td><td>先更新 updater 镜像（41a4040 带守卫）；看日志；失败自动回滚；仍失败则停 updater 收日志</td><td>不要单独重建 runtime；不要 restart 旧 updater；不要上传脚本</td></tr>
+<tr><td>Codex 断流/无回复</td><td>先看 filter 9/25 与 active；区分 headers 前/后；看 Cloudflare 524 与 Clash 节点；可 WLAN 直连对照</td><td>不要盲目重启所有容器；不要把 524 当 max_output；不要重放已交付内容</td></tr>
+<tr><td>菜单状态</td><td>21 查看守卫；17 查看自启；9 过滤器状态；换机/重置跑 28；26/27 单独调折叠</td><td>不要 27 默认开；不要重复点停用项；不要修改正在运行的 Codex 会话</td></tr>
+<tr><td>配置 hash 不一致</td><td>核对 VPS raw sha 0ec822… 是否你后来生成并上传；同步本机 canonical/mirrors（391d22…）需先确认</td><td>不要在未确认前用本地文件覆盖 VPS config</td></tr>
+<tr><td>max_output_tokens</td><td>收集 v39 request-started 的 maxOutputTokens、response-incomplete 的 usage/source，再按上游/路由定位</td><td>不要把自动压缩当增大输出预算；不要伪造 completed</td></tr>
+</tbody></table>
+<div class="note"><b>本次结论：</b>系统已在 13:18 恢复 config 同步，14:05 恢复本机真实调用；今天的“连串错误”是 <b>镜像同 revision 自动重建 + pin 竞态 + 长流 + Clash 出口抖动</b> 的叠加。高容错的第一原则是保留旧镜像、可回滚、可证据化；第二原则是不要把不同链路混成一个开关。</div>
+<p style="font-size:13px;color:#60708f">关联记录：<a href="断流与config-sync等待-诊断-20261228.md">断流与 config-sync 等待-诊断-20261228</a> · <a href="工具箱推荐默认状态-20261228.md">工具箱推荐默认状态-20261228</a> · 41a4040 CI <code>52307398853</code>。全文只在两个子项目的 docs 中同步；VPS 不新增任何上传文件。</p>
+</section>
+
+
+<section class="card" id="troubleshooting-20261228"><h3>62. 自助排障手册：以后先照这个做（不靠 AI 也能定位）</h3>
+<div class="ok"><b>2026-12-28 22:20 更新：</b>41a4040 已于 <b>14:19–14:20:53 UTC</b> 自动升级成功（22:24 <code>/health</code> 已核对 v8.1.40 / d7cf8b6）：新 updater 启动 → candidate revisions <code>5058cb7→41a4040</code> → 14:19:32 preflight passed / promote → <b><code>promoted latest successfully; release ready for 0ec822…</code></b>。22:22 CST 公开 <code>/cpa/v1/models</code> 200；#151/#152 真实调用 success。自动更新链已恢复，updater 保持运行，不需要再降级或长期手动更新。</div>
+<p>完整独立页：<a href="故障自救手册-20261228.html">《故障自救手册-20261228》</a>（可单独打开、打印、按症状跳转）。下面只放最短路径；以后出问题先照手册，不要先重启一切。取证命令、证据包模板、禁止清单都在手册里。</p>
+<figure><a href="images/recovery-ladder-20261228.svg"><img src="images/recovery-ladder-20261228.svg" alt="恢复阶梯：停手、取证、分层、最小动作、读回验收、固化；禁止清单" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></a><figcaption>图 62-1：所有故障都按这 6 步走；先保可用，再找根因。</figcaption></figure>
+<figure><a href="images/troubleshooting-tree-20261228.svg"><img src="images/troubleshooting-tree-20261228.svg" alt="故障自救流程图：Codex 断流、config 不同步、升级异常、4xx/限额/图片四类症状" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></a><figcaption>图 62-2：四类症状 → 第一轮只读检查 → 处理顺序。</figcaption></figure>
+<h4 id="self-check-20261228">62.1 5 步自救（每次先做）</h4>
+<ol>
+<li><b>停手：</b>不重启全部容器、不清空 state/CURRENT、不手改 config.yaml、不上传脚本/候选/备份到 VPS、不盲目 pull latest。</li>
+<li><b>取证：</b>记时间（UTC+本地）、requestId；抄 filter 健康、config-sync status、runtime /health、updater 日志、image ID/digest。</li>
+<li><b>分层：</b>本机 filter/Clash；Sub2API/Cloudflare；official runtime；config-sync；updater/镜像。一次只查一层。</li>
+<li><b>最小动作：</b>只动证据指向的那一层；一次只做一件事。</li>
+<li><b>读回验收：</b>真实请求 success、active=0、lastStatus=200；config ready/targets_synced；runtime consumer.commit 匹配；updater 无回滚。</li>
+</ol>
+<h4 id="self-index-20261228">62.2 症状索引（直接跳手册）</h4>
+<table><thead><tr><th style="width:32%">你看到的</th><th>先查什么</th><th style="width:20%">手册位置</th></tr></thead><tbody>
+<tr><td>Codex 没回复 / 转圈 / 524 / reset / SSL / incomplete / Ctx resume</td><td>filter 9/25/health → filter.log 事件 → Clash/TUN → VPS runtime /health</td><td><a href="故障自救手册-20261228.html#codex">§1 本机断流</a></td></tr>
+<tr><td>改 config 后 VPS 不同步 / waiting / sync_failed</td><td>config-sync status/log → runtime /health 40 位 pin → 容器内 DNS → active 长流</td><td><a href="故障自救手册-20261228.html#sync">§2 配置不同步</a></td></tr>
+<tr><td>升级异常 / updater 回滚 / 镜像没到最新</td><td>updater logs：candidate revisions、preflight、promote、rolling back；镜像 ID/revision</td><td><a href="故障自救手册-20261228.html#upgrade">§3 升级与回滚</a></td></tr>
+<tr><td>max_output_tokens / 图片 400/413 / 输入项 / 轮次 / 401/403 / 429</td><td>request-started、response-incomplete、上游原话与字节上限</td><td><a href="故障自救手册-20261228.html#limits">§4 限额与图片</a></td></tr>
+<tr><td>本机 config 与 VPS sha 不同</td><td>两边 sha256sum；确认是否为后来生成并上传的那份</td><td><a href="故障自救手册-20261228.html#hash">§5 配置 SHA</a></td></tr>
+<tr><td>升级后 / 每日巡检</td><td>config ready、runtime health、filter 真实请求、updater 无回滚</td><td><a href="故障自救手册-20261228.html#accept">§6 验收清单</a></td></tr>
+<tr><td>还是定位不了</td><td>先收齐“证据包”，不要带管理密钥；按 §7 模板发出来</td><td><a href="故障自救手册-20261228.html#evidence-pack">§7 证据包</a></td></tr>
+</tbody></table>
+<h4 id="self-quickcmds-20261228">62.3 先跑这 5 个只读检查（不要改东西）</h4>
+<pre><code># 本机：过滤器健康（activeRequests / lastUpstreamStatus / transportRetries）
+curl.exe -sS http://127.0.0.1:18181/__codex_filter__/health
+
+# VPS：config-sync 状态 + runtime health + 最近日志
+cd /opt/deploy
+docker exec deploy-cpa2sub2api-config-sync-1 sh -c 'cat /app/state/config-sync-status.json'; echo
+curl -sS -m 10 -i http://127.0.0.1:8381/health
+docker logs --tail 80 deploy-cpa2sub2api-config-sync-1
+docker logs --tail 120 deploy-cpa2sub2api-image-updater-1
+docker exec deploy-official-cpa-runtime-1 /CLIProxyAPI/CLIProxyAPI -h | head -3</code></pre>
+<h4 id="self-rules-20261228">62.4 三条判断规则（12-28 亲历）</h4>
+<ul>
+<li><b>524 / ECONNRESET / SSL 在 headers 前</b> → 源站/Cloudflare 120s 无响应头或 Clash/TUN 出口；不是 <code>max_output_tokens</code>，也不先归咎于 config。首个 120s idle 早于 20:45 切节点，Clash 是放大器。</li>
+<li><b>config-sync waiting</b> → 先看 runtime /health 有没有 40 位 <code>binary_commit</code>；fresh 进程拿不到 pin 不 build。看 updater 是否正在切换/回滚；不要手改 config/state。<code>waiting</code> ≠ config 解析失败。</li>
+<li><b>updater 回滚</b> → 自动保护，不是手动降级；先等回滚完成，若每小时重试才停 updater；恢复自动只需更新 updater 镜像一次（41a4040+），不要长期手更 runtime。</li>
+</ul>
+<div class="warn"><b>绝对不要：</b>清空/手改 state、CURRENT、STAGED；手改 <code>config.yaml</code>；上传脚本/候选/备份文件；单独 pull/recreate runtime；伪造 completed；把 524 当 incomplete。需要分享证据时不要带 <code>SUB2API_ADMIN_KEY</code>、token 或 config 全文。</div>
+<p style="font-size:13px;color:#60708f">完整命令与模板：<a href="故障自救手册-20261228.html">故障自救手册-20261228</a> · <a href="断流与config-sync等待-诊断-20261228.md">诊断报告（第九、十节）</a> · <a href="工具箱推荐默认状态-20261228.md">工具箱推荐默认状态</a>。41a4040 升级成功记录：updater 14:19:11 启动 → 14:19:16 preflight → 14:19:32 promote → 14:20:53 ready；新版 runtime 内置 CLIProxyAPI v8.1.40 / d7cf8b6，请以 <code>/health</code> 的 <code>consumer.commit</code> 与 <code>docker exec ... -h</code> 实际输出核对。</p>
+</section>
+
+<section id="v43-guard"><img src="images/v43-flow.png" style="max-width:100%;height:auto" alt="中断与图片处理流程"><h2>v43 原会话保护 · 2026-12-29</h2><p>本地改动，尚未远程更新。先看请求是否已有输出或工具动作，再核对重试和压缩暂停。图片默认直连，明确单图字节上限才允许一次压缩回退。渠道未绑定时不能归因。下图为合成数据。</p><img loading="lazy" style="max-width:100%;height:auto" src="images/v43-ui.png" alt="观测台历史脱敏和压缩暂停示例"></section><!-- self-rescue-manual-merge-start -->
+<h2 class="tutorial-part" id="part-5"><span class="tp-kicker">阅读分区</span><b>第五部分 · 故障自救手册全量并入</b><small>3 分钟定位 · 四类症状 · v41 / v42 / v43 · v44 接入修复 · v46 停启直连与恢复直连</small></h2>
+<div id="self-rescue-manual">
+<style>
+#self-rescue-manual ol.steps{list-style:none;padding:0;counter-reset:s}
+#self-rescue-manual ol.steps>li{counter-increment:s;position:relative;padding:8px 10px 8px 42px;margin:8px 0;background:#fbfdff;border:1px solid #e3ebf7;border-radius:10px}
+#self-rescue-manual ol.steps>li:before{content:counter(s);position:absolute;left:10px;top:10px;width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
+#self-rescue-manual figure{margin:16px 0}
+#self-rescue-manual figure img{display:block;width:100%;height:auto}
+#self-rescue-manual figcaption{color:var(--muted);font-size:12px;text-align:center;margin-top:6px}
+#self-rescue-manual .card h4{margin:18px 0 8px;font-size:15px}
+#self-rescue-manual .card h3{scroll-margin-top:20px}
+#self-rescue-manual .manual-intro-title{font-size:18px;font-weight:700;margin:0 0 8px;color:var(--ink)}
+#self-rescue-manual .muted{color:var(--muted)}
+#self-rescue-manual .small{font-size:13px}
+</style>
+<section class="card" id="manual-merged-intro">
+<p class="manual-intro-title">故障自救手册（全量并入，含此前未进 VPS 教程的版本）</p>
+<p>本部分把<a href="故障自救手册-20261228.html">《故障自救手册》</a>（2026-12-28 版及后续全部更新）完整并入本图文教程。包含三分钟定位、四类症状、只读取证、§1–§8 操作流程与 §9–§13 的版本事故记录；其中 <b>v41 原生压缩 400、v42 实时学习与“只收文本”账号、v44 接入编码修复、v46 停启直连与恢复直连</b>等此前未完整进入本 VPS 教程的内容，本次一并补齐。</p>
+<ul>
+<li>原文、原图、表格和命令全部保留；只调整标题层级并按 VPS 教程的卡片样式排版，原有 VPS 章节和布局保持不变。</li>
+<li>快速恢复直连见 §13.1；现场截图见 §13.4；修复后 v46 真实流量验证见 §13.5。</li>
+<li>配套报告：<a href="Codex-v46-过滤器停启直连与Codex接入保护-20261230.md">v46 过滤器停启直连与接入保护</a> · <a href="Codex-v44-接入失败与中文乱码修复-20261230.md">v44 接入失败与中文乱码修复</a></li>
+</ul>
+</section>
+<section class="card" id="manual-start">
+<h3>先看这里：3 分钟定位法</h3>
+<div class="ok"><b>今天（2026-12-28）最后的结果：</b>41a4040 已于 <b>14:19–14:20:53 UTC</b> 由 updater 自动预检、切换成功（22:24 <code>/health</code> ready，v8.1.40 / d7cf8b6）；<code>release ready for 0ec822…</code>；22:22 CST 公开 <code>/cpa/v1/models</code> 返回 200。此前 #151（15.0s）、#152（13.6s）真实调用均 success。以后遇到问题，先照本页，不要先重启一切。</div>
+<figure><a href="images/recovery-ladder-20261228.svg"><img src="images/recovery-ladder-20261228.svg" alt="恢复阶梯：停手、取证、分层、最小动作、读回验收、固化；以及七条禁止清单" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></a><figcaption>图 1：任何故障都按这 6 步；先保可用，再找根因。</figcaption></figure>
+<ol class="steps">
+<li><b>先停手：</b>不要重启全部容器，不要清空 state / CURRENT，不要手改 <code>config.yaml</code>，不要上传脚本、<code>.new</code>、<code>.bak</code> 到 VPS。</li>
+<li><b>留证据：</b>记时间（UTC + 本地）、requestId；抄下 filter 健康、config-sync status、runtime /health、updater 最近日志、镜像 ID/digest。</li>
+<li><b>先分层：</b>本机 filter/Clash、Sub2API/Cloudflare、official runtime、config-sync、updater/镜像——一次只查一层。</li>
+<li><b>最小动作：</b>只做当前证据指向的一层；一次只改一个动作。</li>
+<li><b>读回验收：</b>没有 <code>request-finished success</code>、<code>active=0</code>、<code>targets_synced=true</code> 或 <code>consumer.commit</code> 匹配，就不能说“修好了”。</li>
+<li><b>固化：</b>把时间线/证据/动作写进报告或本手册；一次性修复要变成守卫或回归测试。</li>
+</ol>
+</section>
+
+
+<section class="card" id="manual-flow">
+<h3>四类症状：先看哪一项</h3>
+<figure><a href="images/troubleshooting-tree-20261228.svg"><img src="images/troubleshooting-tree-20261228.svg" alt="故障自救流程图：Codex 断流、config 不同步、升级异常、4xx/限额/图片四类症状的检查与处理" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></a><figcaption>图 2：四类症状 → 第一轮只读检查 → 处理顺序。点击图片看大图。</figcaption></figure>
+<table><thead><tr><th style="width:23%">你看到的</th><th>先查</th><th style="width:23%">跳转</th></tr></thead><tbody>
+<tr><td>Codex 没回复、转圈、524、ECONNRESET、SSL、incomplete、Ctx resume</td><td>本机 filter 9/25/health → filter.log 事件 → Clash/TUN → VPS runtime /health</td><td><a href="#manual-codex">§1 本机断流</a></td></tr>
+<tr><td>改了 config.yaml，VPS 不更新；config-sync waiting / sync_failed</td><td>config-sync status/log → runtime /health 40 位 pin → 容器内 DNS → active 长流</td><td><a href="#manual-sync">§2 配置不同步</a></td></tr>
+<tr><td>新版本升级后异常、updater 回滚、镜像没到最新</td><td>updater logs：candidate revisions / preflight / promote / rollback → 镜像 ID/revision</td><td><a href="#manual-upgrade">§3 升级与回滚</a></td></tr>
+<tr><td>max_output_tokens、图片 400/413、输入项 1000、轮次上限、401/403、429</td><td>filter 的 request-started / response-incomplete / 上游原话与字节上限</td><td><a href="#manual-limits">§4 限额与图片</a></td></tr>
+<tr><td>本机 config.yaml 与 VPS sha 不同</td><td>两边 sha256sum；确认哪一份是 cpa-injector 最新生成并上传的</td><td><a href="#manual-hash">§5 配置 SHA</a></td></tr>
+<tr><td>升级成功后 / 每天巡检</td><td>config-sync ready、runtime health、filter 真实请求、updater 无回滚</td><td><a href="#manual-accept">§6 验收清单</a></td></tr>
+<tr><td>还是不知道怎么办</td><td>先按 §7 收齐证据包（不要带管理密钥）；只把证据包发出来</td><td><a href="#manual-evidence-pack">§7 证据包</a></td></tr>
+</tbody></table>
+</section>
+
+
+<section class="card" id="manual-evidence">
+<h3>只读取证（先别动）</h3>
+<p>所有命令都尽量只读；不要打印 <code>SUB2API_ADMIN_KEY</code>、<code>config.yaml</code> 全文、<code>.env</code> 或任何 token。截图/日志如需分享，先遮掉 key、邮箱、账号凭据。</p>
+<h4>本机 Windows（cpa-injector 文件夹中）</h4>
+<pre><code># 过滤器健康：看 filterVersion / state / activeRequests / lastUpstreamStatus / transportRetries
+curl.exe -sS http://127.0.0.1:18181/__codex_filter__/health
+
+# 最近请求事件（只看关键事件；requestId 和时间最重要）
+Get-Content "C:\Users\devin\Desktop\cpa-injector\tools\agentrouter-codex-filter\.runtime\filter.log" -Tail 400 -Encoding UTF8 |
+  Select-String "request-started|request-finished|transport-error|upstream-http-error|response-incomplete|blocked"
+
+# Clash/TUN 路径核对：198.18.* = fake-IP，说明经 Clash TUN
+Resolve-DnsName api.chiangma.com</code></pre>
+<h4>VPS（<code>cd /opt/deploy</code>）</h4>
+<pre><code># 容器与健康
+docker compose --profile official-cpa ps
+docker inspect -f '{{.Name}} status={{.State.Status}} health={{.State.Health.Status}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' \
+  deploy-official-cpa-runtime-1 deploy-cpa2sub2api-config-sync-1
+
+# config-sync 状态（不含密钥）
+docker exec deploy-cpa2sub2api-config-sync-1 sh -c 'cat /app/state/config-sync-status.json'; echo
+
+# runtime /health（宿主机回环端口）
+curl -sS -m 10 -i http://127.0.0.1:8381/health
+
+# config-sync 最近日志；updater 最近日志
+docker logs --tail 80 deploy-cpa2sub2api-config-sync-1
+docker logs --tail 120 deploy-cpa2sub2api-image-updater-1
+
+# 实际内嵌的 CLIProxyAPI 版本与 commit（与 /health 的 consumer.commit 对照）
+docker exec deploy-official-cpa-runtime-1 /CLIProxyAPI/CLIProxyAPI -h | head -3
+
+# 当前镜像 vs Docker Hub latest
+docker inspect -f '{{.Name}} image={{.Config.Image}} id={{.Image}} rev={{index .Config.Labels "org.opencontainers.image.revision"}}' \
+  deploy-official-cpa-runtime-1 deploy-cpa2sub2api-config-sync-1 deploy-cpa2sub2api-image-updater-1</code></pre>
+<div class="note"><b>关键字段：</b>
+<code>filter: activeRequests=0、lastUpstreamStatus=200、transportRetries 不增长</code>；
+<code>config-sync: status=ready、targets_synced=true、sha/source_sha256</code>；
+<code>runtime /health: status=ready、consumer.commit、consumer.version、bound_routes、active_requests</code>；
+<code>updater: candidate revisions / preflight passed / promoted latest successfully / rolling back</code>。
+</div>
+</section>
+
+
+<section class="card" id="manual-codex">
+<h3>§1 本机 Codex 没回复 / 断流 / 转圈</h3>
+<h4>1.1 先看 filter 事件，分清发生段</h4>
+<table><thead><tr><th style="width:23%">filter 里看到</th><th>说明</th><th>先做什么</th></tr></thead><tbody>
+<tr><td><code>request-finished success</code>，但 UI 还转圈</td><td>模型请求已完成；可能是 Codex 本地工具/上下文恢复（如 <b>Ctx resume</b>）、UI 卡住或 MCP 工具耗时</td><td>看 Codex 会话/工具日志；必要时重开 Codex。不要当上游 524。12-28 #151/#152 的 success 即证明请求成功。</td></tr>
+<tr><td>headers 前：<code>upstream_idle_timeout</code> / 524 / 502 / 503 / ECONNRESET / SSL</td><td>源站在 120s 内没有响应头，或本机出口/Clash 抖动；不是 max_output_tokens</td><td>① 记录 requestId、时间与错误统计；② 固定 Clash 节点或暂停 TUN 做 A/B；③ 看 VPS runtime /health 与 logs。</td></tr>
+<tr><td><code>response-incomplete</code> 且 <code>reason=max_output_tokens</code></td><td>单次响应输出预算或模型上下文边界</td><td>查 request-started 的 <code>maxOutputTokens</code>、response-incomplete 的 usage/source；不要用自动压缩或改 1M/950k 来解决。</td></tr>
+<tr><td><code>upstream-http-error</code> 400/401/403/413/429</td><td>上游明确拒绝或限额</td><td>见 <a href="#manual-limits">§4</a>；读上游原话，不重试已交付内容。</td></tr>
+</tbody></table>
+<h4>1.2 12-28 的真实例子（记住这些数量级）</h4>
+<ul>
+<li>20:33–21:16 CST：9 个 gpt-6.3-astra 请求 0 自然成功；120s 无响应头；HTTP 524×9、502×4、503×2；ECONNRESET×34（全部 headers 前）、120s idle×6、SSL bad record×4。</li>
+<li>Clash 全局 TUN，<code>api.chiangma.com → 198.18.0.5</code>；20:45/20:46 切节点产生 reset 爆点；但 20:33:39 首个 120s idle 早于切节点，所以<b>首因是源站/Cloudflare 无响应头，Clash 是放大器</b>。</li>
+<li>v39 的 120s→240s header timeout、10 次 transport 重试、outageDelay 把故障拉长到 20–27 分钟；它没有制造 ECONNRESET。</li>
+</ul>
+<h4>1.3 不要做</h4>
+<ul>
+<li>不要因为 524 去查/改 <code>max_output_tokens</code> 或 1M 阈值；不要伪造 completed；不要重放已交付内容。</li>
+<li>不要刚断流就重启整个 VPS/runtime；先把 filter 9/25、Clash A/B、runtime /health 分开看。</li>
+<li>不要把“改了 config 后刚好断流”直接归因于 config；对照时间线：今天首个 120s idle 发生在 12:33:39，而第一次镜像 promote 在 11:35。</li>
+</ul>
+</section>
+
+
+<section class="card" id="manual-sync">
+<h3>§2 改了 config.yaml，VPS 不自动同步</h3>
+<p>正常路径：<code>config 改动 → config-sync 检测稳定 SHA → 从 runtime /health 取 40 位 binary_commit → 按该 pin 构建 → 激活 → 双目标读回</code>。<b>waiting 通常不是 config 校验失败，而是 fresh config-sync 拿不到 pin。</b></p>
+<h4>2.1 读状态与日志</h4>
+<pre><code>docker exec deploy-cpa2sub2api-config-sync-1 sh -c 'cat /app/state/config-sync-status.json'; echo
+docker logs --tail 80 deploy-cpa2sub2api-config-sync-1</code></pre>
+<table><thead><tr><th style="width:20%">status</th><th>含义</th><th>下一步</th></tr></thead><tbody>
+<tr><td><code>waiting</code></td><td>fresh config-sync 没拿到 runtime 的 40 位 commit；它不会读 HEAD、不会 build</td><td>转 2.2；同时看 updater 是否正在 promote/回滚</td></tr>
+<tr><td><code>ready</code> 且 <code>targets_synced=true</code></td><td>已完成；核对 sha / audit / 双目标读回</td><td>看 2.4；不要重启</td></tr>
+<tr><td><code>ready</code> 但 <code>targets_synced=false</code></td><td>release 构建成功，但某个 TARGET 同步失败</td><td>看 config-sync 下方 TARGET-A/B 错误；不要手改 state</td></tr>
+<tr><td><code>sync_failed</code></td><td>构建/源解析/同步失败</td><td>看日志最后 40 行与 audit；不要改 config.yaml 绕过</td></tr>
+</tbody></table>
+<h4>2.2 waiting 的五步判断</h4>
+<ol class="steps">
+<li><b>先看 updater：</b><code>docker logs --tail 120 deploy-cpa2sub2api-image-updater-1</code>。是否正 candidate/preflight/promote/rollback？如果正在切换，先等它完成或看它是否回滚，不要同时重启。</li>
+<li><b>在 config-sync 容器内查 DNS + /health：</b>
+<pre><code>docker exec -i deploy-cpa2sub2api-config-sync-1 python - &lt;&lt;'PY'
+import urllib.request, urllib.error, socket
+try:
+    print("dns", socket.gethostbyname_ex("official-cpa-runtime"))
+except Exception as e: print("dns-error", type(e).__name__, e)
+try:
+    r = urllib.request.urlopen("http://official-cpa-runtime:8381/health", timeout=45)
+    print(r.status, r.read().decode()[:1500])
+except urllib.error.HTTPError as e:
+    print(e.code, e.read().decode()[:1500])
+except Exception as e:
+    print(type(e).__name__, e)
+PY</code></pre>
+</li>
+<li><b>Docker DNS 失败/网络不通：</b>检查两个容器是否同在 <code>deploy_sub2api-network</code>（runtime 还应在 <code>deploy_default</code>）。这是网络问题，不是 config 内容。</li>
+<li><b>health 返回 503 <code>starting</code>：</b>说明激活/探测/启动中；新 runtime 会立即带 <code>binary_commit</code>；等它完成或让 Codex 空闲，<b>不要</b>直接重启 runtime。Health 一直 45s 超时 → 看 runtime logs/mihomo。</li>
+<li><b>health 200 ready 但 config-sync 仍 waiting：</b>确认 config-sync 日志是否被卡在旧循环/旧进程；本机 active=0 后只重启 config-sync：<code>docker compose --profile official-cpa restart cpa2sub2api-config-sync</code>。</li>
+</ol>
+<h4>2.3 配置 hash 先确认</h4>
+<pre><code>sha256sum /opt/deploy/config.yaml
+# 本机 PowerShell：Get-FileHash .\config.yaml -Algorithm SHA256</code></pre>
+<p>12-28 现场：VPS 生效 raw sha <code>0ec82271…</code>，本机 canonical 当时是 <code>391d22c5…</code>。两者不是同一份字节。先确认哪份是 cpa-injector 最新生成并上传的；<b>不要在未确认前覆盖 VPS config</b>。</p>
+<h4>2.4 验收</h4>
+<ul>
+<li><code>status=ready</code>、<code>targets_synced=true</code>、<code>sha</code> 等于 VPS 的 config sha；audit 与转换一致（12-28：282 total / 186 active / 96 inactive）。</li>
+<li>日志有 <code>release ready</code>，TARGET-A/B 读回核对通过（12-28：TARGET-A 282 不变；TARGET-B 279→282，更新 263、新增 3）。</li>
+</ul>
+</section>
+
+
+<section class="card" id="manual-upgrade">
+<h3>§3 自动升级、回滚与“镜像没到最新”</h3>
+<h4>3.1 自动更新链（41a4040 起）</h4>
+<div class="flow"><span class="step">Docker Hub latest</span><span class="arrow">→</span><span class="step">Watchtower 更新 updater 镜像</span><span class="arrow">→</span><span class="step">比较 revision</span><span class="arrow">→</span><span class="step">same rev? skip</span><span class="arrow">→</span><span class="step">preflight</span><span class="arrow">→</span><span class="step">promote</span><span class="arrow">→</span><span class="step">wait ready（1800s）</span><span class="arrow">→</span><span class="step">keep / rollback</span></div>
+<ul>
+<li><b>同一 revision 的定时重建</b>（例如 5058cb7 今天 11:02 被重新构建的新 digest）→ 新 updater 默认跳过；不替换线上。</li>
+<li><b>真实新 commit（revision 变化）</b> → 自动预检、切换；失败自动回滚旧 image IDs。</li>
+<li><b>回滚不是“手动降级”</b>；是兜底保护。旧镜像会保留；rollback 后 config-sync 通常能拿到旧 runtime 的 pin，随后恢复。</li>
+</ul>
+<h4>3.2 12-28 的两次失败与一次成功</h4>
+<table><thead><tr><th style="width:18%">UTC</th><th>事件</th><th>结果</th></tr></thead><tbody>
+<tr><td>11:35 → 11:41</td><td>旧 updater 自动 promote 同 revision 重建的候选；runtime health unhealthy</td><td>自动回滚旧镜像</td></tr>
+<tr><td>12:41 → 13:12</td><td>再次 promote（282 配置预检通过）；waiting 30min 未 ready</td><td>自动回滚；13:18 config-sync ready</td></tr>
+<tr><td>14:19:11 → 14:20:53</td><td>更新 updater 镜像（41a4040）后启动：candidate revisions <code>5058cb7→41a4040</code>；14:19:16 preflight；14:19:32 promote</td><td><b><code>promoted latest successfully; release ready for 0ec822…</code></b>；22:22 公开 <code>/cpa/v1/models</code> 200</td></tr>
+</tbody></table>
+<h4>3.3 你看到“没有到最新镜像”时</h4>
+<ol class="steps">
+<li><b>看 updater 日志：</b>如果出现 <code>rolling back</code>，当前旧镜像是自动回滚的结果，不是没自动更新。等回滚完成；如果它每小时重试失败候选，先 <code>docker stop deploy-cpa2sub2api-image-updater-1</code>。</li>
+<li><b>核对当前版本：</b><code>docker exec deploy-official-cpa-runtime-1 /CLIProxyAPI/CLIProxyAPI -h | head -3</code> 与 <code>/health</code> 的 <code>consumer.commit</code>。revision label 相同不代表 digest/二进制相同（今天 5058cb7 就有多份镜像）。</li>
+<li><b>恢复自动更新：</b>只更新 updater 镜像（它带守卫和快 pin），然后启动一次：
+<pre><code>cd /opt/deploy
+docker compose --profile official-cpa pull cpa2sub2api-image-updater
+docker compose --profile official-cpa up -d --no-deps --force-recreate cpa2sub2api-image-updater
+docker logs -f --tail 120 deploy-cpa2sub2api-image-updater-1</code></pre>
+看到 <code>candidate revisions</code> → <code>preflight passed</code> → <code>promoted latest successfully</code> 即可。之后保持 updater 运行；不要每个版本手动更新。</li>
+<li><b>仍然失败：</b>不要手动 pull/recreate runtime；收集 updater + config-sync + runtime 日志与当前 image IDs，发出来。可选：把旧镜像 ID 存下用于人工 rollback。</li>
+</ol>
+<h4>3.4 何时才需要手动更新</h4>
+<ul>
+<li>只有 updater 自身已停/旧镜像没有守卫，或你想显式跳过自动更新时才手动 pull/recreate updater 镜像。</li>
+<li>手动成对更新 runtime+config-sync 仅在自动回滚不可用、且你已保存旧 image IDs 时；<b>不要只替换 runtime</b>。VPS 只走 Docker Hub 镜像，不上传任何脚本/候选/备份文件。</li>
+</ul>
+</section>
+
+
+<section class="card" id="manual-limits">
+<h3>§4 图片、输入项、轮次、认证、429 与 max_output_tokens</h3>
+<table><thead><tr><th style="width:24%">上游/现象</th><th>正确规则</th><th>不要做</th></tr></thead><tbody>
+<tr><td>图片 400/413 + 明确“字节上限”</td><td>仅当上限明确、当前内嵌图超限 → 压缩一次并重试；无字节数不猜。</td><td>不预压缩；无限制原样直通；不要把 input item limit 当图片限制。</td></tr>
+<tr><td><code>max_output_tokens</code> / <code>response.incomplete</code></td><td>记录 request-started 的 maxOutputTokens、incomplete 的 usage/reason/source；单次输出预算/模型边界，不重试、不伪造。</td><td>不改 1M/950k 来“解决”；不自动压缩当扩大输出预算；不把 524 当 incomplete。</td></tr>
+<tr><td>1000 输入项上限</td><td>上下文守卫/安全尾部裁剪（最多一次）；保留工具链完整。</td><td>不把图片回退当输入项方案；不盲目清空历史。</td></tr>
+<tr><td>轮次上限（如 105 轮 / gpt-6.3-astra 100 轮）</td><td>记录为 hardTurnLimit，提前触发原生压缩；学习证据写入 modelPolicies。</td><td>不自动换 session ID、不重放已执行工具动作。</td></tr>
+<tr><td>401/403 认证、渠道不可用</td><td>停止盲目重发；查渠道 token/route/账号状态，反馈给上游配置。</td><td>不要把 auth_unavailable 当 transport 重试 10 次。</td></tr>
+<tr><td>429 / 资源限额</td><td>按错误退避 / 资源重试策略；记录 retry-after/原话。</td><td>不并发猛打；不伪造成功；不静默丢请求。</td></tr>
+<tr><td>HTTP 400 通用 <code>upstream_error</code></td><td>保留上游原话给客户端/诊断。</td><td>不把所有 400 一概重试；不覆盖成 200。</td></tr>
+</tbody></table>
+<h4>max_output_tokens 的现场边界</h4>
+<ul>
+<li>12-26 五次 incomplete：input 42,708–88,305（含推理）、output 608–6,809（含 reasoning），总 49k–89k，远低于 900,000 守卫线与 1M 上下文。</li>
+<li>最新 CLIProxyAPI/Sub2API 普通 Codex 路径：不注入默认 max_output_tokens；只把正数 1–15 抬到 16（verify ping 专用）；Sub2API 对真实 Codex 跳过归一化；<code>response.incomplete</code> 两边都不重试/failover。</li>
+<li><b>自动压缩只缩输入，不能扩大单次输出预算</b>。12-28 当前窗口 0 条 incomplete。若复现：按 v39 日志保存 <code>maxOutputTokens</code>、usage、来源、模型再定位；不要伪造 completed。</li>
+</ul>
+</section>
+
+
+<section class="card" id="manual-hash">
+<h3>§5 配置 SHA 不一致时</h3>
+<ol class="steps">
+<li>VPS：<code>sha256sum /opt/deploy/config.yaml</code>；本机：<code>Get-FileHash .\config.yaml -Algorithm SHA256</code>；与 <code>config-sync-status.json</code> 的 <code>sha</code> 对照。</li>
+<li>如果 VPS 的 sha 与 <code>status.sha</code> 相同、但与你本地不同：先确认 VPS 这份来源（是否是后来 cpa-injector 新生成并上传的版本；检查生成时间/来源文件）。</li>
+<li>未经确认不要用本地文件覆盖；如果确认要统一，上传唯一 canonical 后让 config-sync 自动检测稳定 SHA；不要手改 VPS config，也不要把多份旧文件当 canonical。</li>
+<li>12-28 记录：VPS raw sha <code>0ec82271…</code>、source_sha <code>787b0460…</code>；本机 canonical 当时 <code>391d22c5…</code>。这是一个待确认项，不是同步失败。</li>
+</ol>
+</section>
+
+
+<section class="card" id="manual-accept">
+<h3>§6 升级后与日常验收清单</h3>
+<h4>升级后（必做）</h4>
+<ul>
+<li><b>config-sync：</b><code>status=ready</code>、<code>targets_synced=true</code>；TARGET-A/B 读回一致；audit（282 / 186 active / 96 inactive）。</li>
+<li><b>runtime：</b><code>/health</code> 200 ready，<code>consumer.commit</code> 与 <code>CLIProxyAPI -h</code> 的 40 位 commit 一致；<code>external_consumer=false</code>；<code>bound_routes=186</code>。</li>
+<li><b>updater：</b>日志 <code>candidate revisions</code> → <code>preflight passed</code> → <code>promoted latest successfully</code>；没有 <code>rolling back</code>。</li>
+<li><b>本机：</b>filter 9 状态 filtering、active=0、lastStatus=200；发一条短消息，确认 <code>request-finished success</code> 且 transportRetries 不增长。</li>
+<li><b>镜像：</b>核对 runtime/config-sync/updater 的 image ID、revision、实际内嵌 commit；不要只看 tag 或 revision label。</li>
+</ul>
+<h4>每天 / 每周</h4>
+<ul>
+<li>每天：看一次 filter 9/21/25；Codex 无异常就无需操作。</li>
+<li>每周：看 updater 日志是否有 rollback；看 config-sync 是否 ready；确认镜像 tag 与运行镜像 digest；备份 config.yaml。</li>
+<li>看到 <code>waiting</code> 不必慌：先看 updater 是否正在切换；等 30 分钟回滚窗口；同时查 runtime /health 与 active。</li>
+</ul>
+<pre><code># 一条命令做日常只读体检（宿主可直接复制）
+cd /opt/deploy
+docker compose --profile official-cpa ps
+docker exec deploy-cpa2sub2api-config-sync-1 sh -c 'cat /app/state/config-sync-status.json'; echo
+curl -sS -m 10 http://127.0.0.1:8381/health; echo
+docker logs --since 2h deploy-cpa2sub2api-image-updater-1 2&gt;&amp;1 | grep -E 'preflight|promot|roll|unhealthy|ready' | tail -n 20</code></pre>
+</section>
+
+
+<section class="card" id="manual-evidence-pack">
+<h3>§7 证据包：收齐这些再找人/AI</h3>
+<p>把下面模板填好（替换尖括号内容）；<b>不要附 config.yaml 全文、.env、管理密钥、token、账号凭据</b>。多数问题看前 6 行就能定位。</p>
+<pre><code>【现象】&lt;哪个功能/哪一步失败，何时开始&gt;
+【时间线】&lt;UTC 与本地时间；最后一次成功/第一次失败&gt;
+【requestId】&lt;本机 filter requestId（若有）&gt;
+【本机 filter】v=__ state=__ active=__ lastStatus=__ transportRetries=__ signals=__ compressed=__
+【最近事件】&lt;request-started / transport-error / upstream-http-error / response-incomplete，最近 5–10 条关键字段&gt;
+【Clash/DNS】api.chiangma.com → &lt;198.18.0.5 或真实 IP&gt;；当前节点/是否切节点
+【config-sync】status=__ sha=__ source_sha=__ targets_synced=__ audit=__
+【config-sync 日志】&lt;最后 5 行关键行：waiting / pin / stable config / release ready / error&gt;
+【runtime /health】status=__ consumer.version=__ consumer.commit=__ bound_routes=__ active_requests=__
+【CLIProxyAPI -h】&lt;3 行版本与 commit&gt;
+【updater】&lt;candidate revisions / preflight / promoted / rolling back 的关键行&gt;
+【镜像】runtime=__ config-sync=__ updater=__（image id / revision / created）
+【已做动作】&lt;按时间顺序，包含是否重启过容器、是否改过 config&gt;
+【未做/不能做】&lt;例如未上传脚本、未清空 state&gt;</code></pre>
+<div class="warn"><b>什么时候才需要找 AI/同事：</b>① 证据包齐全后仍无法匹配本手册的任一判断；② 候选新版本真实失败，需要改代码/加守卫；③ 需要发布新镜像（Docker Hub/CI）或修改默认策略。不要在没有证据包时先重启或改配置。</div>
+</section>
+
+
+
+<section class="card" id="manual-known-state">
+<h3>§8 2026-12-28 22:20 CST 已知状态（下次对照）</h3>
+<table><thead><tr><th style="width:26%">项目</th><th>值</th></tr></thead><tbody>
+<tr><td>配置同步</td><td><code>ready</code>、<code>targets_synced=true</code>；sha <code>0ec82271…</code>、source <code>787b0460…</code>；282 账号 / 186 active / 96 inactive；TARGET-A 282 不变；TARGET-B 279→282（更新 263、新增 3）</td></tr>
+<tr><td>自动升级</td><td>41a4040 于 14:20:53 UTC <code>promoted latest successfully; release ready for 0ec822…</code>；runtime 已核对（22:24 CST）：/health ready、consumer.version=v8.1.40、commit=d7cf8b619c3f817540e4b9ec5761bf1eec1cf7b2、bound_routes=186；-h 同版本同 commit；当时 active_requests=1</td></tr>
+<tr><td>本机调用</td><td>#151 success 15.0s、#152 success 13.6s（gpt-6.3-astra）；filter v39、requests=152、active=0、lastStatus=200、transportRetries=55 未再增长</td></tr>
+<tr><td>待确认</td><td>① 本机 canonical <code>391d22c5…</code> vs VPS <code>0ec82271…</code> 是否同一份生成版本；② 用一条新短消息确认升级后的真实调用</td></tr>
+</tbody></table>
+<p style="color:#60708f;font-size:13px">配套文件：<a href="VPS%E5%85%A8%E9%93%BE%E8%B7%AF%E9%83%A8%E7%BD%B2%E4%B8%8E%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-20261209.html">主图文教程</a> · <a href="%E6%96%AD%E6%B5%81%E4%B8%8Econfig-sync%E7%AD%89%E5%BE%85-%E8%AF%8A%E6%96%AD-20261228.md">完整诊断报告</a> · <a href="%E5%B7%A5%E5%85%B7%E7%AE%B1%E6%8E%A8%E8%8D%90%E9%BB%98%E8%AE%A4%E7%8A%B6%E6%80%81-20261228.md">工具箱推荐默认状态</a>。本手册会随事故复盘更新；看到症状先从这里查，不要先重启一切。</p>
+</section>
+
+
+<section class="card" id="manual-native-compaction-400-20261229">
+<h3>§9 2026-12-29：原生压缩被单个上游账号 HTTP 400 拒绝（v41）</h3>
+<div class="warn"><b>现象：</b>Codex 旧会话显示 <code>Compaction interrupted</code> → <code>Upstream request failed</code>，底部模型 <code>6.3 Astra Persistent</code>；观测台看到 request #73 失败、类型“原生压缩”、错误码 <code>upstream_error</code>。这不是 <code>max_output_tokens</code>，不是 524/断网，也不是 config-sync。</div>
+<ul>
+<li><b>直接证据：</b>10:14–10:16 CST 的 4 个失败全部是 Codex 原生压缩（<code>nativeCompaction:true</code>），HTTP 400；Sub2API 管理端 ops 四条记录全部指向同一个账号 <code>CODEX-api.pirten.com-c60e0aaf</code>（account_id 4342，昨天 13:18 新同步的 api.pirten.com），不是四个不同账号。</li>
+<li><b>不是全局上下文容量：</b>同一个 4342 账号的普通请求正常（10:14:32 input 98,932 成功）；其他账号的成功压缩有 97,037 与 279,385 input；4 次失败都在 4342 且都在 headers 前 6–13 秒返回 400，<code>maxOutputTokens:null</code>。</li>
+<li><b>为什么重复：</b>v40 只把 <code>invalid_prompt</code> 视为压缩失败；generic HTTP 400 <code>upstream_error</code> 没写入 <code>compactionFailures</code>。所以 #52→#58（同 87 轮/345 items，26 秒后）与 #67→#73（同 86 轮/300 items，42 秒后）在同一窗口反复触发。</li>
+<li><b>v41 修复：</b>仅对原生压缩的 HTTP 400 <code>upstream_error</code> 做最多 2 次账号级重放（fresh request，共 3 次尝试；Sub2API weighted round-robin 会选到其他账号）；全部失败后按 windowKey 记录 <code>failureSource=generic_http_400</code> 并暂停本窗口主动压缩 6 小时；普通生成请求的 400 行为不变，quota/auth/model 排除规则不变。测试 258/258 通过。</li>
+<li><b>遇到同类现象：</b>看 <code>native-compaction-request</code> / <code>http-error</code> / <code>compaction-http400-retry</code> / <code>context-guard-compaction-failed</code>；用管理端 ops 日志查 <code>account_name</code>，不要只看通用 “Upstream request failed”。若某账号反复拒绝，可在 cpa-injector 配置源中调整该站点的模型优先级/排除后重新生成 config；不要在 VPS 手改 config，也不要改 1M/950k 阈值。</li>
+</ul>
+<p>完整时间线、账号分布、请求编号与修复代码：<a href="Codex%E5%8E%9F%E7%94%9F%E5%8E%8B%E7%BC%A9400-%E8%B4%A6%E5%8F%B7%E6%80%A7%E6%8B%92%E7%BB%9D%E4%B8%8Ev41-20261229.md">Codex 原生压缩 400 · 账号性拒绝与 v41</a>。查看当前过滤器版本：<code>curl.exe -sS http://127.0.0.1:18181/__codex_filter__/health</code> 的 <code>filterVersion</code>（修复后应为 41）；安全重载由 autostart watcher 在 active=0 时执行，不打断活动流。</p>
+</section>
+
+
+<section class="card" id="manual-codex-learning-v42-20261229">
+<h3>§10 2026-12-29：实时学习与“只收文本”账号 400（v42/v43）</h3>
+<div class="warn"><b>现象：</b>Codex 旧会话再次出现 <code>Compaction interrupted</code> / <code>Upstream request failed</code>；管理端还有一条 400 提示“本站只收文本，请去掉图片、音频、文件等非文本内容”。两者都发生在同一个账号 <code>CODEX-api.pirten.com-c60e0aaf</code>（4342），不是本机网络或全局模型限额。</div>
+<ul>
+<li><b>本机日志↔上游账号：</b>Codex 会话的 6 次 Turn error 与 Sub2API 单条错误详情按时间/模型关联，全部指向 4342：10:14–10:16 四次、10:28 一次（仅文本）、10:57 一次（不支持上下文压缩）。详情原文为“本站不支持上下文压缩，请直接新开一个会话继续…”。</li>
+<li><b>为什么 v40 没挡住：</b>v40 只对原生压缩做 generic 400 暂停；普通请求中含图片/文件时遇到 4342 的通用 400 直接返回给 Codex；而 Sub2API 对 HTTP 400 不做账号 failover。</li>
+<li><b>v42 修复：</b>① 原生压缩 400 保留 v41 的 2 次账号级重放；② 对含 <code>input_image</code>/<code>input_file</code>/<code>input_audio</code> 的非原生压缩请求，generic 400 最多再重放 2 次，纯文本和已绑定请求不重放；③ 新增 <code>codex-observer.cjs</code>，实时读取 Codex 会话、CC Switch 日志、过滤器日志与只读 Sub2API 详情，学习渠道能力与模型限额。</li>
+<li><b>观测台：</b>菜单 10 新增“实时学习 · 本机 Codex 日志 → 渠道能力与限额”卡片：<code>api.pirten.com</code> 显示仅文本/不支持原生压缩/要求直接新开会话；<code>keyruo.com</code> 显示 105 回合；<code>agentrouter.org</code> 显示输入项 1000；还能看到 Codex 报错↔上游账号证据链和“能力 400 重试恢复/失败”。</li>
+<li><b>工具箱：</b>菜单 29 立即学习，菜单 30 查看状态；智能分流守护进程每 60 秒后台刷新，不进入过滤器热路径。保留原工具函数，新增动作 <code>codex-observer-scan/status</code>。</li>
+<li><b>配置漂移：</b>观测到 14 个渠道；<code>api.pirten.com</code> 不在本地 <code>config.yaml</code>（228 条 base-url）和 <code>accounts.txt</code>（108 条账号）中。只告警、不自动改配置、不读取账号密钥进状态文件；不要在 VPS 手改 config。</li>
+<li><b>边界：</b>未移植 <code>magpie-pirten-turn-guard</code> 的 Windows Terminal 自动接管；不自动在后台启动拥有本机权限的新 Codex 进程。优先用提前压缩/账号重试避免硬上限；若全失败，Codex 仍可能要求新会话。</li>
+</ul>
+<p>验证与完整证据：<a href="Codex%E9%94%99%E8%AF%AF%E5%85%A8%E9%87%8F%E6%8E%92%E6%9F%A5%E4%B8%8Ev42%E5%AE%9E%E6%97%B6%E6%B8%A0%E9%81%93%E5%AD%A6%E4%B9%A0-20261229.md">Codex 错误全量排查、账号能力规避与 v42 实时学习</a>。运行版本以 <code>filterVersion</code> 为准；v42 已并入 v43，并于 12:14 在 active=0 后安全重载生效。学习器状态：<code>node tools/agentrouter-codex-filter/codex-observer.cjs status</code> 或工具箱 30。</p>
+<figure><img src="images/codex-v43-live-learning-dashboard-20261229.png" alt="v43 实时学习、渠道能力与 Codex 报错证据链" style="max-width:100%;height:auto"><figcaption>真实运行中的 v43 观测台（2026-12-29 12:15）；学习器已实时加载本机证据。</figcaption></figure>
+</section>
+
+
+<section id="manual-filter-v40-20261229" class="card"><h3>2026-12-29 · v40 请求诊断</h3><p>本地改动，尚未远程更新。过滤器 v40 在改写历史前固定会话和窗口，按本轮响应渠道核对容量，区分主动折叠、拒绝后折叠和原生压缩。图片先传原图，仅在明确单图字节限制且可安全重发时尝试一次。网关仅在兼容回退完整成功后记忆参数。运行版本以工具箱第 9 项为准。缺少 completed 状态的 response.done 不计成功，原样保留且不重发。超长未闭合 SSE 帧转直通，下一帧恢复解析。</p><p><a href="Codex-v40-%E4%BA%94%E9%A1%B9%E7%9B%AE%E8%81%94%E6%9F%A5-20261229.md">五项目来源、排查与验证范围</a></p><figure><img src="images/codex-filter-v40-20261229.png" alt="模拟请求的原始与实发项及压缩统计" style="max-width:100%;height:auto"><figcaption>模拟数据，非生产流量。</figcaption></figure></section>
+
+<section id="manual-v43-guard" class="card"><img src="images/v43-flow.png" style="max-width:100%;height:auto" alt="中断与图片处理流程"><h3>v43 原会话保护 · 2026-12-29</h3><p>本地改动，尚未远程更新。先看请求是否已有输出或工具动作，再核对重试和压缩暂停。图片默认直连，明确单图字节上限才允许一次压缩回退。渠道未绑定时不能归因。下图为合成数据。</p><img loading="lazy" style="max-width:100%;height:auto" src="images/v43-ui.png" alt="观测台历史脱敏和压缩暂停示例"></section>
+<section class="card"><h3>2026-12-29 · v44 本机过滤器</h3><p>工具箱第 25 项核对启动段与失败请求。关闭时先结束观测台事件流。原生压缩按本次监听统计。<a href="Codex-v44-%E6%9C%AC%E5%9C%B0%E5%B7%A5%E5%85%B7%E6%8F%90%E8%AE%AE%E4%B8%8E%E5%81%9C%E6%9C%BA%E6%A0%B8%E9%AA%8C-20261229.md">本地工具提议恢复条件与仅本地扫描</a></p></section>
+
+<section class="card" id="manual-v44-access"><h3>§11 2026-12-30：菜单 13 接入失败、中文乱码与 import-plan 警告（v44 历史）</h3>
+<p><b>状态：</b>本节记录 v44 阶段的读回编码与误重启问题，相关修复已并入 v46；随后发现的停启直连与 Codex 旧进程绕过见 §12。</p>
+<p>根因：中文控制台按 GBK(936) 解码 Node 的 UTF-8 输出，含中文的 <code>filter.cjs status</code> JSON 解析失败。菜单 29/30 因此乱码；菜单 13 与旧 watcher 把健康过滤器误判为异常，反复停止/重启并报“无法确认新实例已接管”。<code>sub2api plan not found</code> 是可选 import-plan 缺失的独立提示，不是启动失败原因。</p>
+<ul>
+<li><b>读回编码：</b>工具箱统一以 UTF-8 读取 Node 状态、观察器和诊断输出，保留退出码；启动时同时设置控制台输出编码。</li>
+<li><b>保护现场：</b>18181 已连通但状态不可读时保留进程与配置并返回；watcher 端口已连通时不再启动替代实例。</li>
+<li><b>清理误报：</b>缺失的可选 import-plan 静默跳过；只有所有来源都没有模型才报错。未创建含密钥的计划文件。</li>
+</ul>
+<p>验证：GBK 控制台下 PowerShell 5.1/7 的菜单 30、上下文守卫中文正常；健康实例执行菜单 13 约 3.5/3.8 秒返回“已在运行，跳过重复启动”且 PID 不变；受控冷启动分别 9.3 秒（PS7）与 8.2 秒（PS5.1），无 import-plan 警告、无“无法确认”；新 watcher 已恢复，过滤器 16:28 UTC 后无重启。过滤器 299 项、工具箱连续性 29 项、编码 9 项、模型更新器 3 项及上下文守卫测试通过。</p>
+<p><b>当前注意：</b>23:38:53 启动的 Codex 桌面端进程在过滤器停止间隙首次请求（23:39:41），之后一直直连 <code>api.chiangma.com</code>，所以截图 1 有持续工作、截图 2 活跃为 0。过滤器服务本身在运行；截图 2 是请求表，不是进程列表。请在当前工作保存/结束后完全退出 Codex（含后台进程）再重开，新请求才会重新走 18181；不要直接结束正在工作的进程。</p>
+<p><a href="Codex-v44-%E6%8E%A5%E5%85%A5%E5%A4%B1%E8%B4%A5%E4%B8%8E%E4%B8%AD%E6%96%87%E4%B9%B1%E7%A0%81%E4%BF%AE%E5%A4%8D-20261230.md">完整证据、直连时间线与复核文件</a>。</p>
+</section>
+
+<section class="card" id="manual-v46-route-continuity"><h3>§12 2026-12-30：停启恢复直连、Codex 长驻绕过与 v46 接入保护</h3>
+<p><b>根因：</b>过滤器的所有停止路径原来都会把 Codex 配置恢复为直连；23:38:59 升级停启留下 2 分 16 秒窗口，23:38:53 启动的 Codex 进程在 23:39:41 首次直连，此后即使过滤器 23:41:15 重新挂回 18181，它也不热重载，继续绕过防中断、自动压缩、学习和统计。观测台只统计进入 18181 的请求，因此看不到这些工作。v45 在 00:40:27 再次停启，暴露同类 6 秒空档。</p>
+<ul>
+<li><b>停止语义：</b><code>stop --if-idle</code>（工具箱、watcher、升级）默认保留 18181 路由，返回 <code>restored:false</code>；只有普通 <code>stop</code>（菜单 14 / <code>smart-stop</code>）恢复直连。可加 <code>--keep-config</code> 或 <code>--restore-config</code>。信号退出也保留路由。</li>
+<li><b>接入时间：</b><code>routes.json</code> 保存 <code>attachedAt</code>，status/health 暴露 <code>configAttachedAt</code>；空闲重启不会重置，显式恢复后重新接入才更新。</li>
+<li><b>绕过检测：</b>菜单 31 或 <code>-Action codex-route-check</code> 比较正在运行的 <code>codex.exe</code> 启动时间与接入时间；旧进程会列出 PID/时间并提示完整退出重开。菜单 9、13 也会出现警告。</li>
+<li><b>watcher 自愈：</b>启动过滤器或开启开机自启时保证 watcher 存在；计划任务在 watcher 缺失时检查完后自动重生 watcher。</li>
+</ul>
+<p><b>实测：</b>v46 空闲停止返回 <code>restored:false</code>，<code>config.toml</code> 全程保持 <code>http://127.0.0.1:18181/v1</code>，<code>attachedAt=2026-12-29T16:53:53Z</code> 跨重启未变；过滤器 323 项、工具箱接入检查 20 项通过。当前 PID 12136、v46、<code>filtering</code>，watcher PID 5984；00:56 复查时 Codex 尚未重新打开，01:00 重开后实测流量已经经过过滤器（见 §13）。</p>
+<p><b>现在：</b>直接打开 Codex；它启动于本次接入之后，会从 18181 读取配置。打开后运行菜单 31 验证，并发一次请求确认观测台“最近请求”增长。如果检测到旧进程：保存任务后完全退出 Codex（含后台进程）再重开。不要用普通 <code>stop</code> 做升级步骤。<a href="Codex-v46-%E8%BF%87%E6%BB%A4%E5%99%A8%E5%81%9C%E5%90%AF%E7%9B%B4%E8%BF%9E%E4%B8%8ECodex%E6%8E%A5%E5%85%A5%E4%BF%9D%E6%8A%A4-20261230.md">完整日志时间线、修复与验证</a>。</p>
+</section>
+
+<section class="card" id="manual-v42-v46-history">
+<h3>§13 2026-12-29–30：沟通背景、v42–v46 演进与“以后如何恢复直连”</h3>
+<p class="muted">本节补齐前几轮沟通的背景、版本账本、现场截图、恢复直连方法和当前实测；《故障自救手册》已整体并入《VPS 全链路部署与故障排查》第五部分，包含此前 VPS 教程未收录的 v41/v42、v44 接入修复与 v46 直连带。</p>
+
+<h4>13.1 直接回答：如何恢复直连？</h4>
+<div class="warn"><b>要明确恢复直连，用菜单 14（“停止智能分流并恢复直连”）。</b>它会停止过滤器，并把 <code>config.toml</code> 中当前 provider 的 <code>base_url</code> 还原为原地址。命令行等效：<code>-Action smart-stop</code>，或在过滤器目录执行普通 <code>node .\filter.cjs stop</code>。<b>“不打开/不启动过滤器”本身不等价于直连：</b>v46 起，空闲/自动停启与信号退出默认保留 18181 路由（返回 <code>restored:false</code>），配置可能仍指向一个已停止的过滤器；若之前开启过菜单 15，开机自启/计划任务还可能重新启动它。</div>
+<ol class="steps">
+<li><b>现在就要直连：</b>鼠标选择工具箱菜单 <b>14</b>；或运行 <code>-Action smart-stop</code>；或本机过滤器目录运行普通 <code>node .\filter.cjs stop</code>。停止后 <code>custom</code> 的 <code>base_url</code> 应回到 <code>https://api.chiangma.com/v1</code>（或你原来的地址）。</li>
+<li><b>过滤器已经停了，但配置仍指向 18181：</b>再执行普通 <code>node .\filter.cjs stop</code>（会读取 <code>.runtime\routes.json</code> 恢复），或显式执行 <code>node .\filter.cjs stop --if-idle --restore-config</code>。不要用 <code>stop --if-idle</code> 期待恢复直连——它的新语义是保留路由。</li>
+<li><b>不要再自动启动：</b>菜单 14 设置的停止标记会让 watcher 与计划任务保持停用，直到再次菜单 13 / <code>smart-start</code>；要彻底关闭开机自启，再执行菜单 <b>16</b>（<code>-Action smart-autostart-off</code>）。</li>
+<li><b>Codex 正在运行时：</b>Codex 不热重载已读到/已使用的 provider 地址。先保存任务，完全退出 Codex 桌面端（含托盘/后台 <code>codex.exe</code>），完成菜单 14 后再重新打开，才会真正按直连配置工作。只停过滤器而不重开 Codex，可能让旧进程继续向已停止的 18181 发请求而失败。若该进程本来就已经直连，则保持直连即可。</li>
+<li><b>重新启用过滤器：</b>菜单 13 或 <code>-Action smart-start</code>，再完全退出并重开 Codex。若存在早于本次接入启动的 Codex 进程，菜单 31 会提示；按提示重开即可。</li>
+</ol>
+<table>
+<thead><tr><th style="width:34%">操作</th><th>停止行为</th><th>配置动作 / 返回</th></tr></thead>
+<tbody>
+<tr><td>菜单 14 / <code>-Action smart-stop</code> / 普通 <code>filter.cjs stop</code></td><td>停止并排空当前请求</td><td>恢复原地址；<code>restored:true</code></td></tr>
+<tr><td><code>stop --if-idle</code>、watcher/工具箱自动停启、待重载、升级停启</td><td>仅在空闲时停止（防中断）</td><td>保留 18181；<code>restored:false</code>；日志 <code>config-preserved</code></td></tr>
+<tr><td><code>stop --if-idle --restore-config</code></td><td>仅在空闲时停止</td><td>显式恢复原地址；<code>restored:true</code></td></tr>
+<tr><td><code>stop --keep-config</code></td><td>非空闲也允许停止（显式维护）</td><td>保留 18181；<code>restored:false</code></td></tr>
+<tr><td><code>SIGINT</code> / <code>SIGTERM</code>（进程信号）</td><td>退出</td><td>保留 18181，避免停启空档导致 Codex 静默直连</td></tr>
+<tr><td>菜单 13 / <code>-Action smart-start</code></td><td>启动过滤器</td><td>将配置挂回 18181，记录/保留接入时间</td></tr>
+</tbody>
+</table>
+<pre><code># 以本机默认路径为例。恢复直连（任选一种；推荐菜单 14）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\devin\Desktop\cpa-injector\tools\launcher\cpa-toolbox.ps1" -Action smart-stop
+
+cd C:\Users\devin\Desktop\cpa-injector\tools\agentrouter-codex-filter
+node .\filter.cjs stop
+
+# 若过滤器已停、配置仍指向 18181（读取 routes.json 恢复）
+node .\filter.cjs stop
+# 或显式：
+node .\filter.cjs stop --if-idle --restore-config
+
+# 重新开启智能分流
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\devin\Desktop\cpa-injector\tools\launcher\cpa-toolbox.ps1" -Action smart-start
+
+# 关闭开机自启（彻底不让它自动启动）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\devin\Desktop\cpa-injector\tools\launcher\cpa-toolbox.ps1" -Action smart-autostart-off
+
+# 检查是否存在早于本次接入启动的 Codex 进程（菜单 31；0=正常，2=需处理）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\devin\Desktop\cpa-injector\tools\launcher\cpa-toolbox.ps1" -Action codex-route-check
+
+# 只读核对 model_provider 和 base_url（不输出密钥）
+Select-String -Path "$env:USERPROFILE\.codex\config.toml" -Pattern '^model_provider\s*=|^base_url\s*='
+</code></pre>
+<div class="note"><b>怎么看读回：</b><code>[model_providers.custom]</code> 的 <code>base_url</code> 是 <code>https://api.chiangma.com/v1</code> → Codex 读取时走直连；是 <code>http://127.0.0.1:18181/v1</code> 且过滤器运行 → 走过滤器。<code>stop --if-idle</code> 的“保留”不是永久直连开关；它服务于自动重启，避免 Codex 启动时读到直连并长期缓存。</div>
+
+<h4>13.2 两轮沟通与两起故障</h4>
+<table>
+<thead><tr><th style="width:24%">时间 / 触发</th><th>用户反馈或现场</th><th>定位与处理</th></tr></thead>
+<tbody>
+<tr><td>2026-12-29</td><td>v41 原生压缩被 4342 拒绝；v42 实时学习和“只收文本”账号 400；v43 原会话保护与观测台验收。</td><td>逐项定位到账号能力/上游 400；v41 最多 2 次账号级重放，v42 实时学习 + 非文本 generic 400 最多 2 次账号级重放，v43 加入输出后不盲重放、按需图片压缩、压缩暂停和历史脱敏。详见 §9、§10 与 v40/v43 条目。</td></tr>
+<tr><td>2026-12-30 约 00:16</td><td>用户：“项目出现重大BUG，现在项目无法接入，接入失败”，附菜单 13 失败与菜单 29/30 中文乱码截图；命令行出现 <code>sub2api plan not found</code>。</td><td>GBK(936) 控制台误读 Node UTF-8 的 status/观察器 JSON，旧 watcher 与菜单 13 误判不健康并反复停启。v44 统一 UTF-8 读回、端口连通时保留现场、缺失的 import-plan 静默跳过。§11。</td></tr>
+<tr><td>2026-12-30 约 00:37</td><td>用户：“为什么截图1这么多工作，截图2一个进程都没有”。</td><td>截图 1 的 Codex 确实在工作；23:38:53 启动的进程在 23:39:41 首次直连，绕过了过滤器。最后一次经 18181 的请求在 23:38:29；过滤器 23:38:59 停启、23:41:15 挂回，但 Codex 不热重载。</td></tr>
+<tr><td>2026-12-30 约 00:49</td><td>用户：“如果codex继续工作很快就会出错……请你全面排查日志并修复”。</td><td>完整回看 <code>filter.log</code>、<code>logs_2.sqlite</code>、metrics/routes 和进程启动时间；确认 23:38:59–00:18:49 共 22 次停启；v45 00:40:27 再次停启 6 秒。实现 v46：受管停启保留 18181、记录 <code>attachedAt</code>、菜单 31 旧进程检测、watcher 自愈。</td></tr>
+<tr><td>2026-12-30 约 01:08</td><td>用户：询问恢复直连，要求把此前沟通、背景、方案、命令以及故障自救手册全部并入两个子项目的图文 HTML。</td><td>新增 §13 与 VPS 图文第五部分；完整补录此前未进 VPS 的 v41/v42 等版本记录，原有布局与源码保持不变。</td></tr>
+</tbody>
+</table>
+
+<h4>13.3 版本演进与“此前未并入 VPS 教程”的补录</h4>
+<table>
+<thead><tr><th style="width:17%">版本 / 时间</th><th>核心问题或能力</th><th>结果与边界</th></tr></thead>
+<tbody>
+<tr><td>v40 / 12-29</td><td>请求分阶段诊断、原生压缩计数、工具提议与断流观测。</td><td>为 v41/v42 提供现场证据；原 v40 段保留。</td></tr>
+<tr><td>v41 / 12-29</td><td>4342 账号拒绝原生压缩（HTTP 400 generic），同一窗口反复 Compaction interrupted。</td><td>仅原生压缩最多 2 次账号级重放；仍失败则记录 <code>generic_http_400</code> 并暂停本窗口主动压缩 6 小时。普通 400 与配额/认证/模型排除规则不变。</td></tr>
+<tr><td>v42 / 12-29</td><td>本机 Codex/CC Switch/Sub2API 只能看到通用错误；非文本请求遇 4342“只收文本”不被重试。</td><td>新增 <code>codex-observer.cjs</code> 实时学习；含图片/文件/音频的非原生压缩 generic 400 最多 2 次账号级 fresh replay；纯文本/已绑定不重放；配置漂移只告警。</td></tr>
+<tr><td>v43 / 12-29</td><td>原会话在输出/工具动作后断流不得盲重放；图片与上下文压缩需要更细边界。</td><td>原会话保护、按需图片压缩、窗口级压缩暂停、Pirten 历史脱敏适配（默认关闭）和在线重试契约；观测台显示学习证据。</td></tr>
+<tr><td>v44 / 12-29–30</td><td>本地工具提议恢复、观测台停机与原生压缩计数；随后发现菜单 13/29/30 的 GBK 乱码与误重启。</td><td>v44 发布 + 00:25 接入编码修复；旧 watcher 在 23:41–00:18 反复停启。v44 的 299 项测试于当时通过。</td></tr>
+<tr><td>v45 / 12-30 00:40</td><td>用户输入保护、连续用户消息/附件工具链保护等候选并入并部署。</td><td>00:40:27–00:40:33 停启 6 秒；旧的 23:38 进程仍直连；无检测与连续性时间。v45 的 322 项测试在切换前通过。</td></tr>
+<tr><td>v46 / 12-30 00:53</td><td>自动/空闲停启恢复直连导致 Codex 长期绕过；观测台看不到直连；watcher 可能消失。</td><td><code>stop --if-idle</code> 保留 18181；普通 stop 恢复直连；<code>attachedAt</code>/<code>configAttachedAt</code>；菜单 31 / <code>codex-route-check</code>；watcher 自愈。过滤器 323/323、工具箱接入检查 20 项通过。</td></tr>
+</tbody>
+</table>
+<p class="small muted">此前未写入本 VPS 图文教程的旧版本记录（v41、v42 的完整原因/动作、§1–§8 三分钟定位与取证流程、§11 的接入编码修复、§12 的 v46 停启直连）已随本节和手册并入第五部分；原有 VPS 章节与函数/变量/注释未改。</p>
+
+<h4>13.4 现场截图：为什么“Codex 在工作、过滤器活跃为 0”</h4>
+<figure><img loading="lazy" src="images/codex-bypass-working-20261230.png" alt="用户截图：Codex 桌面端显示 Working 56m51s" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 13-1　修复前用户截图：Codex 桌面端正在工作（Working 56m51s）。这张图是应用内会话视图，不代表请求经过过滤器。用户提供。</figcaption></figure>
+<figure><img loading="lazy" src="images/codex-bypass-filter-zero-20261230.png" alt="用户截图：过滤器观测台活跃 0，仅有检测请求" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 13-2　修复前用户截图：过滤器观测台“活跃 0”，最近请求只有停止前旧记录和 00:18 的本地探测；这是请求表，不是进程表。用户提供。</figcaption></figure>
+<p>两图并不矛盾：Codex 进程（PID 18712）在 23:39:41 起直连 <code>https://api.chiangma.com/v1/responses</code>，没有进入 18181，所以过滤器活跃为 0；其 56 分 51 秒计时也正好从约 23:39 开始。</p>
+
+<h4>13.5 修复后实测（01:00–01:08）</h4>
+<figure><img loading="lazy" src="images/codex-v46-filter-active-20261230.png" alt="修复后 v46 观测台：活跃 7，最近请求正在经过过滤器" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"><figcaption>图 13-3　修复后 2026-12-30 01:07:57 真实观测台：版本 v46、活跃 7；最近请求 #68–#61 由过滤器处理（含进行中与成功）。表格中模型下的“直连”表示过滤器把非 AgentRouter 模型转发到 CPA 的路由，并非绕过过滤器。</figcaption></figure>
+<ul>
+<li><b>实际接入：</b>Codex 于 01:00:17 重新启动（PID 21328），晚于过滤器 00:53:53 的配置接入时间；01:04 菜单 31 输出“未发现启动期绕过”。当时过滤器 <code>active=3</code>、<code>requests=34</code>；01:07:57 截图显示 <code>active=7</code>，最近请求编号已到 68，说明新 Codex 流量确实经过过滤器。</li>
+<li><b>停启不暴露直连：</b>v46 空闲停止返回 <code>{running:false, state:"stopped", restored:false}</code>；停止期间 <code>config.toml</code> 保持 <code>http://127.0.0.1:18181/v1</code>，<code>routes.json</code> 的 <code>attachedAt</code> 保持 <code>2026-12-29T16:53:53Z</code>；经工具箱重启后 PID 12136、v46、<code>filtering</code>，接入时间未变。</li>
+<li><b>守护：</b>watcher 在测试停靠后经工具箱重启自动恢复（当前 PID 5984）；计划任务在 watcher 缺失时也能在检查完成后自动重生。</li>
+<li><b>回归：</b>过滤器 <code>npm run check</code> 通过，<code>npm test</code> 323/323；PowerShell 5.1/7：编码 9、连续性 29、接入检查 20、上下文守卫 PASS；模型更新器 3 项通过。</li>
+</ul>
+<pre><code># 2026-12-30 01:04 实测的只读检查命令
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\devin\Desktop\cpa-injector\tools\launcher\cpa-toolbox.ps1" -Action codex-route-check
+# 输出：
+# [Codex 接入检查]
+#   过滤器运行中；本次配置接入时间：2026-12-30 00:53:53
+#   Codex 进程：PID 21328（启动 2026-12-30 01:00:17）
+# [正常] 检测到的 Codex 进程均启动于本次配置接入之后，未发现启动期绕过。
+</code></pre>
+
+<h4>13.6 文档范围与边界</h4>
+<ul>
+<li><b>本轮（文档）未改源码：</b>只更新图文 HTML、README 与报告，未修改任何函数、变量、注释或 VPS 文件；v46 源码为上一轮验证版本。</li>
+<li><b>没有绕过保护：</b>v46 的规则不是自动杀掉 Codex，而是避免停启制造直连窗口、记录接入时间、在发现早于接入启动的进程时给出明确警告与可验证恢复步骤。是否重启正在工作的 Codex 仍由用户决定。</li>
+<li><b>未发起收费模型响应探测；</b>观测台请求计数与 Codex 实际流量已经证明新进程经过过滤器；上游端到端回复质量不在本手册保证范围。</li>
+<li><b>完整材料：</b><a href="Codex-v44-%E6%8E%A5%E5%85%A5%E5%A4%B1%E8%B4%A5%E4%B8%8E%E4%B8%AD%E6%96%87%E4%B9%B1%E7%A0%81%E4%BF%AE%E5%A4%8D-20261230.md">v44 接入失败与中文乱码修复</a> · <a href="Codex-v46-%E8%BF%87%E6%BB%A4%E5%99%A8%E5%81%9C%E5%90%AF%E7%9B%B4%E8%BF%9E%E4%B8%8ECodex%E6%8E%A5%E5%85%A5%E4%BF%9D%E6%8A%A4-20261230.md">v46 过滤器停启直连与接入保护</a> · <a href="%E6%95%85%E9%9A%9C%E8%87%AA%E6%95%91%E6%89%8B%E5%86%8C-20261228.html">故障自救手册</a> · <a href="VPS%E5%85%A8%E9%93%BE%E8%B7%AF%E9%83%A8%E7%BD%B2%E4%B8%8E%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-20261209.html">VPS 全链路部署与故障排查</a></li>
+</ul>
+</section>
+
+</div>
+<!-- self-rescue-manual-merge-end -->
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 </main></div></div>
 <script>
 document.querySelectorAll('pre').forEach(function(pre){var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='复制';b.onclick=function(){var t=pre.innerText.replace(/^复制\s*/,'');navigator.clipboard.writeText(t).then(function(){b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1200)}).catch(function(){b.textContent='复制失败'})};pre.appendChild(b)})
@@ -2585,6 +3463,7 @@ document.querySelectorAll('pre').forEach(function(pre){var b=document.createElem
   const groups=[]; let group=null;
   headings.forEach(h=>{
     const level=Number(h.tagName.slice(1));
+<<<<<<< HEAD
     if(level===2){group={heading:h,id:h.id,title:(h.classList.contains('tutorial-part')&&h.querySelector('b')?h.querySelector('b').textContent:h.textContent).trim(),children:[]};groups.push(group);}
     else if(level===3 && group){group.children.push({heading:h,id:h.id,title:h.textContent.trim()});}
   });
@@ -2592,6 +3471,19 @@ document.querySelectorAll('pre').forEach(function(pre){var b=document.createElem
   let _gi=-1,_ci=-1;
   for(const h of outline){
     if(h.tagName==='H2'){_gi++;_ci=-1;}
+=======
+    if(level===2){
+      if(!h.classList.contains('tutorial-part')){group=null;return;}
+      group={heading:h,id:h.id,title:(h.querySelector('b')?h.querySelector('b').textContent:h.textContent).trim(),children:[]};groups.push(group);
+    }
+    else if(level===3 && group){group.children.push({heading:h,id:h.id,title:h.textContent.trim()});}
+  });
+  // Map every H4 detail heading to its parent chapter for keyword search (TOC shows 篇 → 章, not hundreds of details).
+  const groupByHeading=new Map(groups.map((g,i)=>[g.heading,i]));
+  let _gi=-1,_ci=-1;
+  for(const h of outline){
+    if(h.tagName==='H2'){_gi=groupByHeading.has(h)?groupByHeading.get(h):-1;_ci=-1;}
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
     else if(h.tagName==='H3' && _gi>=0){_ci++; if(groups[_gi]?.children[_ci]) groups[_gi].children[_ci].keywords='';}
     else if(h.tagName==='H4' && _gi>=0 && _ci>=0 && groups[_gi]?.children[_ci]) groups[_gi].children[_ci].keywords+=' '+h.textContent.trim();
   }
@@ -2689,6 +3581,7 @@ document.querySelectorAll('pre').forEach(function(pre){var b=document.createElem
 
 
 
+<<<<<<< HEAD
 <section id="upstream-source-revision-contract-20261221">
   <h3>47. 上游源码提交一致性验收（2026-12-21）</h3>
   <p>发布工作流由 resolve job 动态解析 CPA 最新正式 release commit、Sub2API HEAD commit 和 CPAMP HEAD commit。契约检查将同一组精确提交作为显式 ref 验证，报告中的三项 refs 必须与 resolve 输出一致。CPA runtime 二进制与 config-sync 的 CPA/CPAMP 源 pin 使用同一解析结果。</p>
@@ -2730,4 +3623,71 @@ document.querySelectorAll('pre').forEach(function(pre){var b=document.createElem
   <p>本机验证：定向 <code>test_account_parity</code> 15 项通过，<code>test_watch_settings</code> 7 项通过，新增 <code>test_classify_detects_stale_official_runtime_source_route_and_mapping</code> 通过；完整 unittest 为 94 项 OK、5 项按环境跳过。定向 pytest（工作区工具目录中的 pytest 9.2.0）分别 31 项通过（含 7 个子测试）和 22 项通过（含 4 个子测试）。</p>
   <p>边界：<strong>本地改动，尚未推送、构建镜像或部署 VPS</strong>；未修改生产配置、<code>.env</code>、VPS 或 cpa-injector。<code>account_parity.py</code> 当前未打入 Docker 镜像，属于仓库/运维侧只读工具；实际清掉旧快照仍需核对 VPS 的 config.yaml、日志和回执后在维护窗口同步。旧 mapping 只是 compaction 被派到 4170 的路径条件，不是 <code>invalid_prompt</code> 的充分原因。详见 <a href="账号快照来源漂移只读审计-20261223.md">账号快照来源漂移只读审计</a>。</p>
 </section>
+=======
+<section id="codex-incomplete-20261226">
+  <h2>2026-12-26 Codex max_output_tokens incomplete 诊断</h2>
+  <p>本机截图中的 Responses 终态为 <code>response.incomplete</code>，<code>incomplete_details.reason=max_output_tokens</code>。按 <a href="https://developers.openai.com/api/docs/guides/reasoning?api-mode=responses&amp;site_locale=en">OpenAI Responses 推理指南</a>，该原因既可能来自输出 token 上限，也可能表示上下文窗口已满，不能单凭错误字符串判定是哪一项先到边界。usage 的 output tokens 包含推理 token。</p>
+  <ul>
+    <li>两次本机失败 usage 分别为 input/output <code>79,705 / 1,208</code>（合计 <code>80,913</code>）和 <code>81,855 / 608</code>（合计 <code>82,463</code>）。本机配置是 <code>model_context_window=1,000,000</code>、<code>model_auto_compact_token_limit=950,000</code>，过滤器代码计算的有效压缩线为 <code>900,000</code>、信号值为 <code>900,001</code>。失败用量远低于该线。</li>
+    <li>本机三个会话中有五次失败，按 turn ID 关联的 input/output（其中 reasoning）/total 分别为 <code>42,708/6,809(2,553)/49,517</code>、<code>47,711/1,534(434)/49,245</code>、<code>79,705/1,208(348)/80,913</code>、<code>81,855/608(365)/82,463</code>、<code>88,305/1,126(276)/89,431</code>。本机有效压缩线为 <code>900,000</code>，五次均远低于该线，约 82K 不是固定硬上限证据。</li>
+    <li>“新会话几轮”与大输入并不矛盾，两条失败请求的 input 已分别达到约 80K。过滤器状态的 <code>agentrouterRequests=0</code> 只排除 AgentRouter 分支，不能排除 Sub2API。当前 Codex custom provider 经 <code>127.0.0.1:18181/v1</code> 转到 <code>api.chiangma.com</code>，活动路由备份记录原始和过滤后的 base path 都是 <code>/v1</code>，没有 <code>/r/</code>。项目路由记录将根路由交给 Sub2API、<code>/r/</code> 交给 official runtime。失败时具体 endpoint 和线上容器版本未按 request ID 留证。</li>
+    <li>“新会话几轮”与大输入并不矛盾，失败请求已有 42K–88K 输入。过滤器状态的 <code>agentrouterRequests=0</code> 只排除 AgentRouter 分支，不能排除 Sub2API。当前 Codex custom provider 经 <code>127.0.0.1:18181/v1</code> 转到 <code>api.chiangma.com</code>，活动路由备份记录原始和过滤后的 base path 都是 <code>/v1</code>，没有 <code>/r/</code>。项目路由记录将根路由交给 Sub2API、<code>/r/</code> 交给 official runtime。15:59:41 的 incomplete 与过滤器 requestId 4335 的 Astra direct 请求失败相隔约 29 ms，按时间和模型高度疑似同一请求，但缺少共享 ID，线上容器版本仍未核实。</li>
+    <li>项目 README 记录过 2026-12-15 对 <code>gpt-6.3-astra @ ai.chatflowsai.com</code> 的历史探测，300,001 tokens 返回 HTTP 200，950,001 返回 HTTP 502。它是不同主机与日期的探测，不能用于证明当前 <code>api.chiangma.com</code> 路由上限。</li>
+    <li>当前 main 代码边界已核对：<a href="https://github.com/cpamp-hq/cpamp/commit/0b7a8c15a198f840da35a5f7fcde92069b270585">CPAMP</a> 反向代理不改 Responses body；<a href="https://github.com/router-for-me/CLIProxyAPI/commit/41c5a700726273757b3b754fea054f6ebc31e68d">CLIProxyAPI</a> 只把 Codex 显式输出预算 1–15 提升到 16；<a href="https://github.com/Wei-Shaw/sub2api/commit/c14f577e87fa1fcea28d9b4c1a88f17658d03ae6">Sub2API</a> 普通 Responses 保留非 null 的显式预算，compact 路径才移除该字段。普通调用不会因 usage 自动 compact。</li>
+  </ul>
+  <p>cpa-injector 过滤器 v24 本地源码已补充脱敏的请求级显式 <code>max_output_tokens</code> 和响应 incomplete reason/usage 观测。新日志需在活动请求自然结束后安全重启并验证。此处不修改 Codex 的 1M/950K 配置，也不固化 72K 或其他推断阈值，直到请求级预算、实际 endpoint 与线上 Sub2API 版本有证据。</p>
+  <p>cpa-injector 过滤器 v24 本地源码已补充脱敏的请求级显式 <code>max_output_tokens</code> 和响应 incomplete reason/usage 观测。重启等待 10 分钟时仍有 6–8 个活动请求，因此没有停服务，当前运行实例仍为 v23。此处不修改 Codex 的 1M/950K 配置，也不固化 72K 或其他推断阈值，直到请求级预算、实际 endpoint 与线上 Sub2API 版本有证据。</p>
+  <p>Git 归属已复核：本地 cpa2sub2api 的 <code>origin</code> 指向 HyskoaMorroh fork，分支是 <code>clean-runtime-fix</code>。本地 HEAD 为 <code>7aaa71bc94943d8fdd5742590085228165a466c0</code>，远端同名分支为 <code>a35017415d9328b81bd5ab38f521df778c050eb3</code>，该 origin 没有 <code>main</code> 分支。Wei-Shaw/sub2api 官方 <code>main</code> 为 <code>c14f577e87fa1fcea28d9b4c1a88f17658d03ae6</code>。本次仅有本地文档变更，尚未远程更新、推送或部署。</p>
+  <p>完整证据与未验证项见 <a href="Codex-max_output_tokens-incomplete与过滤器阈值-20261226.md">诊断记录</a>。</p>
+</section>
+
+<section id="dynamic-upstream-image-acceptance-20261226">
+  <h2>2026-12-26 在线源码契约与图片超限回归</h2>
+  <ul>
+    <li>CLIProxyAPI 的 build contract 在构建时解析 GitHub 最新发布的 release，CPAMP 与 Sub2API 解析在线 main，然后检查来源提交一致。测试不再把 CLIProxyAPI commit 固定写在回环测试里，改为读取实际编译二进制的版本输出并据此做 runtime health 断言。此处提交号只代表当次检查快照。</li>
+    <li>带本机编译 adapter 的 Sub2API 全套 unittest 通过 102 项，跳过 6 项可选依赖测试。覆盖指定图片字节上限后只调整超限内嵌图、重新签发 PIN、流式响应的及时转发，以及没有上限时保持请求原样。</li>
+    <li>识别到上游明确单图大小数值限制时才压缩超限内嵌图。HTTP 400/413 和内容交付前带明确限制的 200 SSE response.failed 可以进入解析。没有限制、图片没超限或错误未给出具体上限时，不做图片修改。外部图片 URL 不改写。</li>
+    <li>附件中的 Maximum of 1000 items allowed in input 属于输入项计数。它由过滤器独立的明确数值限制学习与一次性尾部裁剪路径处理，不应调用图片压缩。</li>
+    <li>本地源码和测试尚未推送或部署。VPS、镜像和线上真实上游行为未在本轮修改或验收。</li>
+  </ul>
+  <p>详细证据见 <a href="Codex-max_output_tokens-incomplete与过滤器阈值-20261226.md">本地诊断记录</a> 与 <a href="dynamic-source-contracts.md">在线源码契约规则</a>。</p>
+</section>
+<section id="upstream-hard-limit-and-image-pass-through-20261226"><h3>53. 上游硬限额与图片直连规则（2026-12-26）</h3>
+<ul><li>cpa-injector 的明确会话轮次拒绝会留在当前请求里并进入观测，不换 session ID 自动重放。明确输入项上限时才学习相应模型/可识别账号策略，常规触发原生压缩信号，紧急硬拒绝最多裁剪连贯尾部重试一次。</li>
+<li>Maximum of N items 是 input 项数。该信号不会启动图片压缩。只有上游明确返回单图字节上限、且 request body 内联图确实超限时才压缩对应内联图片。没有大小限制或未解析出明确字节数时保留原始请求。</li>
+<li>构建策略是 CLIProxyAPI 在线解析最新 GitHub release，CPAMP 与 Sub2API 在线解析当前 main，再校验解析到的源码 commit 和生成契约一致。2026-12-26 22:02 UTC 核验的 release/main refs 与当前本地 contract 一致，不作为永久 pin。</li>
+<li>过滤器本地源代码回归已更新到 167 项通过。22:18 UTC 运行进程仍为 v24、有 2 个活动请求，故未加载 v28。无推送或 VPS 配置修改。</li></ul>
+<p>细节见 <a href="Codex-max_output_tokens-incomplete与过滤器阈值-20261226.md">2026-12-26 诊断记录</a>。</p></section>
+<section id="image-limit-negation-regression-20261226"><h3>54. 图片额度否定句回归（2026-12-26）</h3>
+<ul><li>修正了额度解析器将 no limit for image size, got 4 MB 或 image is not limited 误识别为 4 MB 上限的问题。否定语义不再触发有损压缩或第二次请求。</li>
+<li>补充了 image exceeds 5 MB 的正向额度文案解析和环回回归。只有上游明确给出正向单图字节限制、且初次响应为 400/413 时才压缩重试。</li></ul>
+</section>
+<section id="codex-image-and-limit-boundaries-20261227"><h3>55. Codex 上游限额与图片回退边界（2026-12-27）</h3>
+<p><img src="images/Codex断流限额处理路径-20261227.png" alt="输入项、会话轮次、输出预算、流中断、认证和单图大小的独立处理路径" style="width:100%;height:auto;border:1px solid #d7e3f5;border-radius:14px"></p>
+<ul>
+<li>1000 input 项和 105 次模型回复由上下文守卫学习和提前压缩。图片规范化不改变输入项数量或会话轮次。</li>
+<li>只有上游明确返回正向单图字节限制，且至少一张内嵌图超过该限制时，runtime 才压缩超限图片并重试。没有单图限制时，原请求体直连。远程图片 URL 不抓取、不改写。</li>
+<li>HTTP/2 和最长流时长失败按当前重试边界处理。内容交付后不重放。无可用认证和模型不可用不伪装成图片大小错误。</li>
+<li>2026-12-27 19:40 UTC 当前源码快照为 CLIProxyAPI v8.1.39 / 3fd0027da3ff6dd85e2f8d9e5d07a7c0e0908789、Sub2API efc24fdc0bc22376cb0c5652960c4637269155b9、CPAMP f911170fc74c24216ad8bb68178b5e06ee551b17。构建继续动态解析上游来源。</li>
+<li>相关 Python unittest 模块通过，official CPA loopback 有 6 项环境跳过。没有修改生产配置、VPS、镜像或上游账号。</li>
+</ul>
+<p>完整边界见 <a href="Codex断流限额与图片回退-20261227.md">限额与图片回退记录</a> 和 <a href="dynamic-source-contracts.md">动态源码契约记录</a>。</p></section>
+<section id="codex-followup-validation-20261227"><h3>56. 2026-12-27 全量断流与图片回退回归</h3>
+<p>过滤器 npm run check 通过，Node 回归 192/192 通过。Sub2API 全量 Python unittest 105 项通过且没有跳过。此前缺少 CLIProxyAPI 二进制而跳过的环回项，已用动态从 GitHub 当前 release 下载构建的临时测试二进制补验。测试不访问真实模型。</p>
+<p>图片回归确认了条件边界：只有响应明确报告正向单图字节上限，且内嵌图确实超限，才压缩并有限重试。无单图上限、否定限额文案和远程图片 URL 维持直连。上游最长流时间或 HTTP/2 故障在已有输出后不能安全重放，仍需上游恢复或人工续接。</p>
+<p>动态源码的本次核验快照为 CLIProxyAPI v8.1.39 / 3fd0027da3ff6dd85e2f8d9e5d07a7c0e0908789、Sub2API efc24fdc0bc22376cb0c5652960c4637269155b9、CPAMP f911170fc74c24216ad8bb68178b5e06ee551b17。构建流程继续按线上 release 与分支解析，快照不作为长期固定版本。没有更新 VPS 或发布镜像。</p>
+</section>
+<section id="review-20261228" style="max-width:94%;margin:auto;overflow-wrap:anywhere"><h3>57. 2026-12-28 逐站并集与双站候选</h3><p>2026-12-28 本地候选覆盖 26 站，19 站重算、7 站保持原样。核查范围为 30 站、120 个站点与类型组合。网页通过完整性验收 0 站，在线目录 40 组中 25 组完整。规则前并集 180 条，按站点和型号去重后 95 条。</p><p>人工历史图页有 15 组可比，4 组相同、11 组不同。候选由已采集的库存离线生成，不能证明所有网页采集完成或模型实际可调用。未上传、同步或上线。</p><p>主项目 2,094 项，通过 2,049、跳过 45。下游 128 项，通过 122、跳过 6。两套测试均无失败。此前日期的统计只对应当时版本。</p><p><a href="网页并集与双站候选验收-20261228.md">逐类型路由和差异</a> · <a href="一次性双站生成与并发一致性-20261228.md">一次性服务说明</a></p><section id="followup-20261228-credential-history"><h3>2026-12-28 逐凭据历史回退</h3><p>没有本轮完整目录时，只按同站点、同类型、同地址和同凭据绑定查找历史清单，并再按当前矩阵与规则过滤。不得跨凭据借用。明确拒绝、停用、零权重和全量排除不被历史型号重开。</p><figure><img src="images/credential-history-fallback-20261228.png" alt="凭据历史回退仅在本凭据范围内保留合规型号" style="max-width:100%;height:auto"></figure><p>本轮 RunAnytime 两条 OpenAI 兼容凭据分别保留自己的 gpt-6-astra。此处记录本地候选，不代表线上同步或调用成功。</p></section><section id="followup-20261228-one-shot"><h3>2026-12-28 一次性服务生成与双站并发</h3><p>默认运行只生成本地文件，不连接目标账号、不激活 Runtime。只有显式双站同步参数才读取两站目标并同步。同步计划对两站使用同一有效并发值，优先采用命令行 --concurrency，其次 settings.json 的 default_concurrency，缺省为 3。</p><figure><img src="images/one-shot-dualsync-concurrency-20261228.png" alt="一次性服务只生成默认与双站同步的统一并发流程" style="max-width:100%;height:auto"></figure><p>目标失败时停止后续操作并保留每站报告与备份；此前已成功的目标可能已有变更，因此不承诺跨站原子回滚。一次性服务不会激活 Runtime。当前仅完成本地源码和隔离测试核验。</p></section></section>
+<section id="filter-v40-20261229"><h2>2026-12-29 · v40 请求诊断</h2><p>本地改动，尚未远程更新。过滤器 v40 在改写历史前固定会话和窗口，按本轮响应渠道核对容量，区分主动折叠、拒绝后折叠和原生压缩。图片先传原图，仅在明确单图字节限制且可安全重发时尝试一次。网关仅在兼容回退完整成功后记忆参数。运行版本以工具箱第 9 项为准。缺少 completed 状态的 response.done 不计成功，原样保留且不重发。超长未闭合 SSE 帧转直通，下一帧恢复解析。</p><p><a href="Codex-v40-五项目联查-20261229.md">五项目来源、排查与验证范围</a></p><figure><img src="images/codex-filter-v40-20261229.png" alt="模拟请求的原始与实发项及压缩统计" style="max-width:100%;height:auto"><figcaption>模拟数据，非生产流量。</figcaption></figure></section>
+<section id="catalog-20261229" style="max-width:94%;margin:auto;overflow-wrap:anywhere"><h3>65. 2026-12-29 网页、在线目录与候选核对 · B、C 版历史核对</h3><p><strong>历史记录。</strong>本节沿用早批编号和统计，现行结果见<a href="#catalog-priority-e-20261229">E 版核验</a>。</p><p>本地改动，尚未远程更新。以下为北京时间 2026 年 12 月 29 日的独立批次，旧批数据仅供追溯。</p><img style="width:100%;max-width:1500px;height:auto" alt="网页、目录、候选与本地下游核对" src="images/catalog-review-20261229.png"><p>按站点与模型原名合并网页清单和在线目录，先与人工清单比对，再按站点矩阵、协议、权限和两段式版本规则生成。网页 55 条，在线 100 条，重合 9 条，并集 146 条。31 站共 124 个类型组合。人工对照使用留存的 104 图转录及 54 页索引，原 PDF 未在桌面找到。15 组可比，4 组一致，11 组有差异。人工型号不补入配置。</p><p>12 次网页记录中，只有 CCLL 通过登录核验并回读 6 项。12ZX 公开页 46 项，主站遇人机验证停止。UltraRouter 公开页 3 项，登录未核验。FreeGG 首次停在通行密钥选择，复测报告清理失败。AnyRouter 遇会话限制。普通采集不点标记已读、不再显示等控件，返回后核对原窗口、进程、地址和焦点，分别记录导航失败原因及尝试次数。</p><p>Sub2API 仅查在线模型目录。仅明确为 LinuxDo 登录受限、符合矩阵且未遇人机验证的站点可使用对应截图。Facai 走 GitHub 和通行密钥，禁探 API。</p><p>20 站 42 组目录中，27 组非空，1 组完整空，5 组返回 403，4 组返回 503，5 组传输失败。失败不计作空目录。离线参数 --batch-directory-evidence 可重复指定同批回执。需核对源配置、凭据与地址绑定、类型、时间、完整性及型号。28 份匹配，27 份非空目录参与本批代表范围计算。旧凭据目录仅用于其自身。</p><p>本地候选共 290 条凭据，原有 279 条，新增 11 条。冻结保留原模型及全量排除权重。93 条原全量排除均未重开。22 条 AgentRouter Claude 停用占位保留原 is-compat、空别名、零权重和全量排除。14 条原缺别名的停用占位补空别名。</p><p>本地转换启用 184 条、停用 106 条，启用映射 452 对。默认解析遇 403，指定 CPAMP_REF=v1.14.14 后由项目原生解析器完成，三仓提交核对一致。候选位于主项目 out/continuation-20261228-authorized/verified-run/catalog-review-4/delivery-b/verified/normal/config.official.yaml，同级上层的 conversion-tag 为转换结果。文件含私密配置，不外发。未执行推理、同步或上线。</p><p>桌面依次查看《CPA-规则前偏差-20261229-c.xlsx》《CPA-逐站实际模型与下游核对-20261229-b.xlsx》《CPA-差异逐条追溯-20261229-b.xlsx》。按站点和类型筛选，再用凭据编号查下游及来源。前批仅供追溯。</p><p>gogo 新增 5 条 Gemini 凭据不再借用站点旧目录，均以零权重停用。Jarvis、OpenMinds、OmniAI 的原有凭据不再借用其他凭据的历史目录。明确拒绝、停用、零权重或全量排除不能凭历史重开。</p><p>67 项差异中，仅程序 40 项有 10 项启用，仅人工 27 项有 9 项启用。后者涉及 13 条凭据与型号记录。来源表列命中依据，历史网页及代表范围均不能证明该凭据本轮实测可用。</p><p>按截图筛选词核对后，AnyRouter 图 42 和 43 各有 4 项一致，另 30 条在筛选范围外。15 组可比中 6 组一致、9 组仍有 37 条差异。另有 13 组缺证，不能计作一致。原表保留规则前全量数据。</p><p>37 条差异中，程序独有 10 条均启用。人工独有 27 条中有 9 条命中同凭据历史目录并启用，18 条未生成。差异集中在 gogo 20 条、星驰 6 条、K40 5 条、Chatflows 3 条、Free Hiyo 2 条、apikey.casa 1 条。gogo 的 Claude 本轮目录仅有 claude-opus-5-5，人工原有 16 项。无法仅凭目录差异确定权限或下架原因。</p><p>站点配方表未单列的 7 站中，api.duduplus.cv、apifuli.com、jarvisai.to、keyruo.com 按项目《站点分类与模型来源》、free.pirten.com 按本批公开设置回执归为 Sub2API，仅查在线目录。jianzhile.vip 禁止登录与检测。hollow.kz.ci 两类目录均遇 TLS 错误，平台待核实。9 组临时失败复查仍有 4 组 HTTP 503、3 组 TLS、2 组 DNS 错误。未重试 5 组 HTTP 403。</p><p>桌面《CPA-同筛选复核与目录复测-20261229-c.xlsx》列出复核明细。打开《CPA-逐站模型核对-20261229-c.html》，筛选“需核查”可定位 9 组，展开查看网页、在线及人工原名。c 版逐站覆盖表按配方、项目矩阵及本批回执列出 31 站网页状态。</p><p>本地改动，尚未远程更新。c 版只使用本批验收的完整网页，登录页还须核验身份。公开页与登录页按各自协议标签归类，去重后与同站同类型在线目录取并集。按站点和原名去重，网页 55 ＋ 在线 100 − 重合 9 ＝ 146 条。按站点、类型和原名去重，网页 13 ＋ 在线 186 − 重合 11 ＝ 188 条。同名可跨类型，12ZX 的 46 项缺少协议标签，仅计入站点原名。</p><img style="width:100%;max-width:1480px;height:auto" src="images/catalog-union-20261229-c.png" alt="两种原名并集统计及网页归类流程"><p>报表回归 8 项通过。CCLL 两页各 6 项且相同。重算后 454 条逐型号证据与 b 版一致。复核历史输入使用改动前的 Compose 备份，保留当前文件新增的三项连接保活参数。逐站实际模型与逐条追溯仍查 b 版。</p><div id="review-1730" style="overflow-wrap:anywhere"><h4>2026-12-29 17:30 北京时间 · 逐型号复核</h4><p>桌面《CPA-差异与缺证逐型号复核-20261229.xlsx》逐项列出 37 条差异、239 条缺证原名及 452 条启用映射。同名 PDF 为 Excel 原生导出，5 张表共 67 页。原批次未改动。</p><p>按站点、类型、上游原名去重，195 条启用原名中 75 条命中本轮同类型并集，120 条未命中。对应 452 条启用映射中分别为 197 和 255 条。同名命中也不能证明该凭据可调用。</p><p>120 条中，65 条见于缺证组的人工记录，9 条为同筛选差异中的人工独有项，46 条对应人工记录未列出。换按本站原名查，4 条在 12ZX 公开页可见但无协议标签，116 条在本轮本站并集未见。两种拆分不能相加。</p><p>13 组缺证共 239 条人工原名，65 条在候选启用，174 条未生成。暂停 9 组、禁探 1 组。其余 3 组在北京时间 17:30 各复测一次 Codex 免费目录，api666.zzzcoding.org 的 TLS 连接失败，openminds.one 返回 HTTP 503，sub.omniai.cc 的 DNS 解析失败。未取得新目录，不能认定下架。</p></div><p>主项目使用官方 V8 原版程序与 CCLL 公开回执重跑 2137 项，2092 项通过，43 项跳过，模拟登录返回及浏览器退出各超时一次。原样单独复测相关两模块，6 项全通过。43 项跳过包含历史审计脚本缺失 38 项、旧启动器快照缺失 2 项及已废止规则 3 项。下游带本批适配器运行 143 项，全部通过。客户端调用进度见后续双站分组与调用核查。</p></section>
+<section><h2>2026-12-29 · v44 本机过滤器</h2><p>工具箱第 25 项核对启动段与失败请求。关闭时先结束观测台事件流。原生压缩按本次监听统计。<a href="Codex-v44-本地工具提议与停机核验-20261229.md">本地工具提议恢复条件与仅本地扫描</a></p></section><section id="arm-group-audit-20261229" style="max-width:94%;margin:auto;overflow-wrap:anywhere"><h3>63. 2026-12-29 双站分组与客户端调用核查 · 早批现场核查</h3><p><strong>历史记录。</strong>本节沿用早批编号和统计，现行结果见<a href="#catalog-priority-e-20261229">E 版核验</a>。</p><p>本地改动，尚未远程更新。核查时间为 2026-12-29 08:06–08:29 UTC（北京时间 16:06–16:29）。本批替代早批“3 个同名组成员不同”的判断。ARM1 的五个 OpenAI 组在本批均关联同一批 116 个账号。前后为不同时间的只读快照，不能据此断定变动原因。</p><img style="display:block;width:100%;max-width:1200px;height:auto" src="images/arm-group-audit-20261229.png" alt="两侧组名匹配，逐账号核对成员，去重后独立检查启停"><p>按未删除组复核，ARM1 有 8 组，ARM2 有 6 组。6 个同名组中 4 个成员不同，2 个成员相同。计入缺组后，282 个账号中 190 个分组关联不同，92 个相同。第 4 组还存在启停差异。</p><p>两台容器使用同一代表账号查询免费目录，均返回 HTTP 200，各 3 项，含 gpt-6.2-sol。ARM1 客户端于 07:14:12 UTC 单次调用 /v1/responses，HTTP 200，返回模型与请求相符，状态 completed，输出 OK。ARM2 尚未发送推理请求，缺少已确认归属本站的客户端授权。</p><p>使用 <code>account_parity.py</code> 同时提供两站账号和分组快照。在 <code>group_audit</code> 分开查看缺组、缺成员及未知关联。先核实组的业务授权，不自动补权。<a href="双站分组与调用核查-20261229.md">逐组明细、复核命令与限制</a></p></section>
+<section id="stream-stages-20261229" style="max-width:94%;margin:2em auto;overflow-wrap:anywhere;padding-bottom:5rem">
+<h3>64. 2026-12-29 调用中断与保活配置</h3>
+<p>本地改动，尚未远程更新。先用 CPA 工具箱第 9 项核对运行版本，再用第 25 项核对同一启动段内的 524、原生压缩失败、重试恢复及停止原因。旧版没有等待明细时，保留未知结论。</p>
+<img src="images/stream-stages-20261229.png" style="width:100%;max-width:780px;height:auto" alt="响应头前查等待时长，响应头后查重试安全性，输出交付后避免重放">
+<p>待上传的 docker-compose.yml 已把 .env 中普通流、图片流、图片非流保活间隔传给 Sub2API，分别为 15、15、10 秒。显式 0 关闭相应保活。构建核对同一提交的配置与范围。首个响应头前的等待仍需独立定位。部署前运行 <code>docker compose config --quiet</code>，核对镜像、生成契约和实际健康检查版本。不要外发完整配置。</p>
+<p>工具箱第 25 项新增传输重试受阻统计。第 25 项按请求统计流内 internal_server_error、未交付本地工具提议、旧日志工具类型未知、错误后重试恢复与最终失败。同一请求只记首次明确阻断，跨进程分开统计。旧日志未记录原因时显示 unknown。策略禁用为 policy，TLS 配置为 tls，发送后风险为 sent，服务端动作或不明内容为 action-or-unknown，已交付为 forwarded，协议不支持为 protocol，绑定请求为 bound，上游拒绝重放为 upstream-veto。多项条件同时成立时只报告首个匹配项。</p>
+<p>图片先原图直连。仅在上游明确单图字节限制且请求可安全重发时压缩一次。<a href="Codex-v44-本地工具提议与停机核验-20261229.md">查看现场证据与回退步骤</a></p></section>
+<section id="catalog-priority-e-20261229" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere"><h3>66. 2026-12-29 目录优先级、失败回退与双站核验</h3><p class="note"><b>现行口径：</b>规则前只取网页目录与在线检测目录的并集。历史段落中的“同站任意 Key”传播规则不再作为本批生成依据。按本凭据本批完整目录、同端点同协议同权限的完整代表目录交集、本人合规历史回退依次处理。</p><p>本地改动，尚未远程更新。E 版以本凭据本批完整目录为先，其次核对同站、同端点、同协议、同权限范围的完整代表目录，多份取交集。503 或不完整回执不视为成功。无适用新证据时只回退本人合规历史或原有启用型号。明确拒绝、停用、零权重和全量排除不据此重开。</p><img style="display:block;width:100%;height:auto" src="images/catalog-priority-20261229-e.png" alt="本人本批目录、同权限代表交集和本人历史的使用顺序"><ol><li>打开桌面《CPA-逐站模型核对-20261229-e.html》，筛选“需核查”，应有 9 组。展开记录核对同筛选的 37 项差异。另选“缺证”查看 13 组。</li><li>在《CPA-逐站模型与偏差核对-20261229-e.xlsx》查看“逐凭据变动”和“446条启用来源”。编号 149 改用 gpt-6.3-astra。原有 93 条全量排除均保留。</li><li>切换至“两站逐账号”，按 Codex 和目标命中筛选，再按当批组号核对“两站分组”。2026-12-29 13:14 UTC 含停用组回读。两站各 282 条托管账号，使用相同的共享 HTTPS 路由。分组 92 条一致、117 条确认不同、73 条关联未知。快照 153 的启停与调度不同。目标 gpt-6.2-sol 每站 15 条 Codex 精确映射通过可见调度条件。ARM2 尚缺本站客户端实测，暂不能确认故障原因和账号参数完全一致。</li><li id="arm2-request-errors-20261229"><strong>ARM2 已有失败记录</strong>。ARM2 已按 <code>gpt-6.2-sol</code> 精确筛查 2026-11-29 16:26:51 至 2026-12-29 16:26:51（UTC）的后台错误列表，两段均为 HTTP 200、0 条匹配。该结果仅覆盖所查列表，ARM2 真实客户端调用仍待验收。 查询使用现有管理权限，只读取列表汇总。未查询详情、未读取请求正文、未向 ARM2 发送推理，也未修改线上配置。列表保留范围、未写入型号的记录及前置代理失败均未核实。空列表无法确定此前故障原因，也无法证明调用成功。</li></ol><p><a href="模型采集与候选核对-20261229.md">采集、筛选与候选</a>　<a href="双站分组与调用核查-20261229.md">两站明细及调用边界</a></p></section>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 </body></html>

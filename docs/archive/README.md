@@ -1,3 +1,3 @@
-# Archived tutorials
+# 归档教程
 
-Current tutorial: `../VPS全链路部署与故障排查-20261209.html`.
+当前唯一教程是 `../VPS全链路部署与故障排查-20261209.html`。本目录只保留历史版本，不作为操作入口。

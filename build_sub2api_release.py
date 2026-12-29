@@ -325,9 +325,9 @@ def _redact(value, _inside_headers: bool = False):
 # ---------------------------------------------------------------------------
 # 线上契约：字段名、平台取值、请求头规则都从 GitHub 上的源码读
 # ---------------------------------------------------------------------------
-SUB2API_REPO = os.environ.get("SUB2API_REPO", "") or "Wei-Shaw/sub2api"
-CPA_REPO = os.environ.get("CPA_REPO", "") or "router-for-me/CLIProxyAPI"
-CPAMP_REPO = os.environ.get("CPAMP_REPO", "") or "cpamp-hq/cpamp"
+SUB2API_REPO = os.environ.get("SUB2API_REPO", "").strip() or "Wei-Shaw/sub2api"
+CPA_REPO = os.environ.get("CPA_REPO", "").strip() or "router-for-me/CLIProxyAPI"
+CPAMP_REPO = os.environ.get("CPAMP_REPO", "").strip() or "cpamp-hq/cpamp"
 CPAMP_REF = os.environ.get("CPAMP_REF", "") or "latest"
 PRIORITY_FORMS = {
     "frontend/src/components/account/CreateAccountModal.vue": "form.priority",
@@ -517,9 +517,12 @@ def _fetch(url: str, *, offline: bool = False, timeout: int = 30, final_url: boo
     raise ContractError("取不到 %s（%s），本机也没有上一次成功的缓存。请检查到 GitHub 的网络后重试。" % (url, error))
 
 
-def _latest_release_tag(repo: str, offline: bool):
+def _latest_release_tag(repo: str, offline: bool, *, require_online: bool = False):
     """最新 release 的 tag。走 releases/latest 的跳转，不占 GitHub API 配额。"""
-    final, info = _fetch("https://github.com/%s/releases/latest" % repo, offline=offline, final_url=True)
+    fetch = _current_github_text if require_online else _fetch
+    final, info = fetch("https://github.com/%s/releases/latest" % repo, offline=offline, final_url=True)
+    if require_online and not final.lower().startswith(("https://github.com/%s/releases/tag/" % repo).lower()):
+        raise ContractError("GitHub release resolved outside the requested repository")
     match = re.search(r"/releases/tag/([^/?#]+)$", final.strip())
     if not match:
         raise ContractError("无法从 %s 的 releases/latest 解析出最新版本号" % repo)
@@ -581,6 +584,10 @@ def _current_github_text(url, *, offline=False, final_url=False):
             raise SourceMissing("GitHub 源文件不存在：" + url, {"source": "online"}) from None
         raise ContractError("读取 GitHub 源码失败：HTTP %s %s" % (exc.code, url)) from None
     except (OSError, UnicodeError, http.client.HTTPException) as exc:
+        # Distinguish TLS validation errors from ordinary transport failures.
+        kind = type(getattr(exc, "reason", exc)).__name__
+        if kind in ("SSLCertVerificationError", "SSLError"):
+            raise ContractError("读取 GitHub 源码失败：SSLerror %s" % url) from None
         raise ContractError("读取 GitHub 源码失败：%s %s" % (type(exc).__name__, url)) from None
     return text, {"source": "online", "fetched_at": _dt.datetime.now(_dt.timezone.utc).isoformat()}
 
@@ -639,6 +646,113 @@ def verify_contract(*, sub2api_ref: str | None = None, offline: bool = False, cu
     return _read_contract(sub2api_ref, False, heads, target)
 
 
+# Source paths are relative to the exact commit resolved for this build, never
+# to an independently selected branch or to a sibling checkout.
+_ROUTE_HEADER_PATHS = (
+    "backend/internal/util/responseheaders/responseheaders.go",
+    "backend/internal/config/config.go",
+    "backend/internal/service/response_header_filter.go",
+    "backend/internal/service/openai_gateway_service.go",
+    "backend/internal/service/openai_gateway_passthrough.go",
+    "backend/internal/service/openai_gateway_response_handling.go",
+)
+
+
+def _route_header_contract(texts):
+    """Describe source defaults only. Deployments can override them independently."""
+    def invalid():
+        raise ContractError("无法从本次 Sub2API 源码确认响应头白名单，需复核渠道学习范围。")
+
+    name = "x-cpa-route-id"
+    code = {key: re.sub(r'//[^\n]*|/\*.*?\*/', '', val, flags=re.S) for key, val in texts.items()}
+    short = {key: re.sub(r'\s+', '', val) for key, val in code.items()}
+    for file, markers in {
+        'responseheaders.go': ('ifcfg.Enabled{', 'rangecfg.AdditionalAllowed{', 'rangecfg.ForceRemove{',
+                               'filter.forceRemove[lower]', 'filter.allowed[lower]'),
+        'response_header_filter.go': ('responseheaders.CompileHeaderFilter(cfg.Security.ResponseHeaders)',),
+        'openai_gateway_service.go': ('responseHeaderFilter:compileResponseHeaderFilter(cfg)',),
+        'openai_gateway_passthrough.go': ('writeOpenAIPassthroughResponseHeaders(', 's.responseHeaderFilter)',
+                                          'responseheaders.WriteFilteredHeaders(dst,src,filter)'),
+        'openai_gateway_response_handling.go': ('responseheaders.WriteFilteredHeaders(', 's.responseHeaderFilter)'),
+    }.items():
+        if any(marker not in short.get(file, '') for marker in markers):
+            invalid()
+    match = re.search(r'(?ms)^\s*var\s+defaultAllowed\s*=\s*map\[string\]struct\s*\{\s*\}\s*\{(.*?)^\s*\}',
+                      code.get('responseheaders.go', ''))
+    if not match:
+        invalid()
+    body = match.group(1)
+    entries = re.findall(r'"([a-zA-Z0-9-]+)"\s*:\s*\{\s*\}\s*,', body)
+    if not entries or re.sub(r'"[a-zA-Z0-9-]+"\s*:\s*\{\s*\}\s*,', '', body).strip():
+        invalid()
+    defaults = short.get('config.go', '')
+
+    def field(key, pattern):
+        values = re.findall(r'viper\.SetDefault\("security\.response_headers\.' + key + r'",(' + pattern + r')\)', defaults)
+        if len(values) != 1:
+            invalid()
+        return values[0]
+
+    enabled = field('enabled', r'true|false') == 'true'
+    def listed(key, header):
+        value = field(key, r'\[\]string\{(?:"[a-zA-Z0-9-]+"(?:,|(?=\})))*\}')
+        return header in [v.lower() for v in re.findall(r'"([^"]+)"', value)]
+
+    def permitted(header):
+        extra = listed('additional_allowed', header)
+        removed = listed('force_remove', header)
+        return (header in entries or (enabled and extra)) and not (enabled and removed)
+
+    retry_header = 'x-cpa-image-retried'
+    return {"header": name, "default_allowed": permitted(name), "enabled_by_default": enabled,
+            "image_retry_header": retry_header, "image_retry_default_allowed": permitted(retry_header),
+            "configurable": True, "source_only": True}
+
+
+def _stream_keepalive_contract(source):
+    """Read gateway configuration from the same revision as the response filter."""
+    def invalid():
+        raise ContractError("无法核验 Sub2API 保活字段、环境映射或取值范围，请复核本次上游源码。")
+
+    code = re.sub(r'//[^\n]*|/\*.*?\*/', '', source, flags=re.S)
+    compact = re.sub(r'\s+', '', code)
+    if ('viper.AutomaticEnv()' not in compact or 'viper.AllowEmptyEnv(true)' in compact or
+            'viper.SetEnvKeyReplacer(strings.NewReplacer(".","_"))' not in compact):
+        invalid()
+    settings = {}
+    for name in ('stream_keepalive_interval', 'image_stream_keepalive_interval',
+                 'image_nonstream_keepalive_interval'):
+        fields = re.findall(r'(?m)^\s*(\w+)\s+int\s+\x60mapstructure:"' + name + r'"\x60', code)
+        defaults = re.findall(r'viper\.SetDefault\("gateway\.' + name + r'",(\d+)\)', compact)
+        if len(fields) != 1 or len(defaults) != 1:
+            invalid()
+        field = re.escape('c.Gateway.' + fields[0])
+        bounds = re.findall('if' + field + r'!=0&&\(' + field + r'<(\d+)\|\|' + field + r'>(\d+)\)\{return', compact)
+        if len(bounds) != 1 or not re.search('if' + field + r'<0\{return', compact):
+            invalid()
+        lower, upper = map(int, bounds[0])
+        default = int(defaults[0])
+        if not 0 < lower <= upper or (default and not lower <= default <= upper):
+            invalid()
+        settings['GATEWAY_' + name.upper()] = {'default': default, 'min': lower, 'max': upper, 'allow_zero': True}
+    return settings
+
+
+def _read_route_header_contract(commit, fetch, sources):
+    from concurrent.futures import ThreadPoolExecutor
+    def load(path):
+        url = "https://raw.githubusercontent.com/%s/%s/%s" % (SUB2API_REPO, commit, path)
+        text, info = fetch(url, offline=False)
+        return path, text, dict(info, what="%s@%s:%s" % (SUB2API_REPO, commit, path))
+
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        rows = list(workers.map(load, _ROUTE_HEADER_PATHS))
+    result = _route_header_contract({path.rsplit('/', 1)[-1]: text for path, text, _ in rows})
+    result['keepalive'] = _stream_keepalive_contract(next(text for path, text, _ in rows if path.endswith('/config/config.go')))
+    sources.extend(info for _, _, info in rows)
+    return dict(result, commit=commit)
+
+
 def _read_contract(sub2api_ref, offline, current_heads=None, target_commit=None):
     """到线上核对本工具用到的全部字段名，并解析出平台取值与请求头规则。
 
@@ -651,9 +765,15 @@ def _read_contract(sub2api_ref, offline, current_heads=None, target_commit=None)
     fetch = _current_github_text if current else _fetch
     fetched_early = {}      # 探测时已经取到的内容：后面核对同一个文件时直接用，不再取第二遍
     cpa_session_placeholder = None
+    route_header = None
     if current:
         refs = dict(current_heads)
         refs[SUB2API_REPO] = target_commit
+        route_header = _read_route_header_contract(target_commit, fetch, sources)
+        if not route_header["default_allowed"]:
+            notes.append("Sub2API 源码默认不透传 x-cpa-route-id。缺少可信渠道标识时，过滤器仅按会话窗口学习。")
+        if not route_header["image_retry_default_allowed"]:
+            notes.append("Sub2API 源码默认不透传 x-cpa-image-retried。双层图片回退前需验证实际链路或指定唯一回退层。")
         path = "internal/util/header_helpers.go"
         helper, info = fetch("https://raw.githubusercontent.com/%s/%s/%s" % (CPA_REPO, refs[CPA_REPO], path))
         token = re.search(r'\btarget\s*:=\s*"(\$[^"\\]+)"', _function_body(helper, "func replaceCPASessionID("))
@@ -835,6 +955,7 @@ def _read_contract(sub2api_ref, offline, current_heads=None, target_commit=None)
                               "value": limits.get("maxHeaderOverrideValueLength", 8192)},
             "header_variable_open": variable_open, "header_variable_known": variable_known,
             "request_scope_template": scope_template, "cpa_session_placeholder": cpa_session_placeholder,
+            "response_route_header": route_header,
             "name_sync_extra_key": name_sync_key, "name_sync_known": name_sync_known,
             "v8_providers": v8_providers, "v8_all_providers": sorted(v8_all), "notes": notes, "offline": offline,
             # 可选功能没探测清楚也不算「全部在线取得」。
@@ -2883,10 +3004,86 @@ def preflight_target_versions(targets: list[dict]) -> str:
     return "v" + versions[0][1]
 
 
+def _one_shot_targets(args):
+    """Resolve exactly the two deployment bindings, never workstation settings."""
+    if os.environ.get("CPA2SUB2API_EXPECTED_TARGETS", "").strip() != "2":
+        raise SyncError("一次性同步须明确要求两个目标，未连接站点")
+    settings = {"sub2api_targets": [
+        {"name": "chiangma", "base_url_env": "SUB2API_BASE_URL", "admin_key_env": "SUB2API_ADMIN_KEY"},
+        {"name": "siffcity", "base_url_env": "SUB2API_SIFFCITY_BASE_URL", "admin_key_env": "SUB2API_SIFFCITY_ADMIN_KEY"},
+    ]}
+    targets = resolve_target_specs(args, settings=settings)
+    if len(targets) != 2 or len({target["admin_key"] for target in targets}) != 2:
+        raise SyncError("一次性同步须分别配置两站管理凭据，未连接站点")
+    origins = set()
+    for target in targets:
+        try:
+            u = urllib.parse.urlsplit(target["base_url"])
+            if (not u.hostname or u.scheme not in ("http", "https") or u.username is not None
+                    or u.query or u.fragment or u.path.rstrip("/") or u.port == 0):
+                raise ValueError
+            origins.add((u.scheme, u.hostname.lower().rstrip("."), u.port or (443 if u.scheme == "https" else 80)))
+        except ValueError:
+            raise SyncError("一次性同步的管理地址必须是有效的站点根地址，未连接站点") from None
+    if len(origins) != 2:
+        raise SyncError("两站管理入口重复，未连接站点")
+    return targets
+
+
+def _one_shot_consumer(bundle=None, *, config_path=None):
+    """Read only the running consumer. Never stage, activate or retry a sync."""
+    import official_cpa_runtime as runtime
+    origin = os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_HEALTH_ORIGIN", "").strip()
+    # /health may promote STAGED or start a consumer. Never fall back to it,
+    # including by redirect, when inspecting an already running generation.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    try:
+        endpoint = runtime._origin(origin) + "/health/current"
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        with opener.open(endpoint, timeout=15) as response:
+            if response.status != 200 or response.geturl() != endpoint:
+                raise ValueError
+            payload = response.read(65537)
+            if len(payload) > 65536:
+                raise ValueError
+            health = json.loads(payload)
+    except (OSError, ValueError, runtime.OfficialRuntimeError):
+        raise SyncError("一次性同步无法核对 Runtime 内部健康状态，停止且不激活") from None
+    if (not isinstance(health, dict) or health.get("status") != "ready" or health.get("stale")
+            or health.get("official_cpa") is not True or health.get("external_consumer") is not False
+            or not isinstance(health.get("consumer"), dict)):
+        raise SyncError("一次性同步要求现有官方 Runtime 已就绪，停止且不激活")
+    consumer = health["consumer"]
+    commit = consumer.get("commit")
+    if (not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}", commit)
+            or health.get("expected_commit") != commit or health.get("binary_commit") != commit
+            or type(consumer.get("pin_protocol")) is not int or consumer["pin_protocol"] != 1
+            or type(consumer.get("bound_routes")) is not int or consumer["bound_routes"] <= 0
+            or not all(isinstance(health.get(field), str) and re.fullmatch("[0-9a-f]{64}", health[field])
+                       for field in ("generation", "source_sha256"))
+            or consumer.get("source_sha256") != health["source_sha256"]):
+        raise SyncError("Runtime 二进制提交、源摘要、路由绑定或协议未通过核验，停止且不激活")
+    if bundle is not None:
+        if not bundle or not bundle.get("routes"):
+            raise SyncError("一次性同步没有可核对的 Runtime 路由，停止且不激活")
+        runtime.validate_bundle(bundle)
+        active = sum(not route["disabled"] for route in bundle["routes"].values())
+        if (bundle["cpa_sources"].get(CPA_REPO) != commit or bundle["sha256"] != health["generation"]
+                or bundle["source_sha256"] != health["source_sha256"] or active != consumer["bound_routes"]
+                or not config_path or Path(config_path).read_bytes() != bundle["source_yaml"].encode("utf-8")):
+            raise SyncError("一次性同步的配置、提交、代次或有效路由数与现有 Runtime 不符，停止且不激活")
+    return commit
+
+
 def sync_targets(targets: list[dict], plan: list, args, contract: dict,
-                 empty_credential_scopes, output_dir: str) -> int:
+                 empty_credential_scopes, output_dir: str, *, before_target=None) -> int:
     """Apply one reviewed plan to isolated targets, stopping on the first failure."""
     for target in targets:
+        if before_target is not None:
+            before_target()
         target_directory = os.path.join(output_dir, "targets", target["slug"])
         try:
             os.makedirs(target_directory, exist_ok=True)
@@ -2989,6 +3186,8 @@ def main(argv=None) -> int:
                         help="正式转换要求在线核对源码。查看离线历史记录请使用 tool.py upstream inspect")
     parser.add_argument("--direct", action="store_true",
                         help="直通转换：按 config.yaml 生成目标支持的账号配置，并报告已识别的模型能力差异（推荐）")
+    parser.add_argument("--one-shot", action="store_true",
+                        help="一次性服务，默认仅生成。显式双站同步只允许使用已就绪的同一代次，永不激活")
     parser.add_argument("--show-models", action="store_true", help="只列出 [16] 每个账号的请求名、上游模型名和启停状态")
     parser.add_argument("--sanitized-output", default="")
     parser.add_argument("--full-output", default="",
@@ -3030,6 +3229,14 @@ def main(argv=None) -> int:
                         help="把同步明细写到这个 JSON 文件（不含密钥）。不给时写到输出文件所在的目录：预演是 %s，"
                              "执行是 %s" % (PREVIEW_REPORT_NAME, SYNC_REPORT_NAME))
     args = parser.parse_args(argv)
+    if args.one_shot:
+        if (not args.direct or args.offline or args.show_models or args.sync_preview
+                or args.target_url or args.admin_key_file or args.sync_report
+                or args.prune_foreign or args.mirror_upstreams or args.allow_mass_delete
+                or args.overload_cooldown_minutes or args.all_targets != args.sync or args.yes != args.sync):
+            parser.error("一次性服务只允许 --direct 生成，或明确 --sync --yes --all-targets 双站同步")
+        if os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME") != "official":
+            raise SyncError("一次性服务须明确使用官方 Runtime")
     if args.offline and os.environ.get("CPA2SUB2API_ALLOW_CACHED_CONTRACTS") != "1":
         raise ContractError("正式转换需要在线读取 GitHub 源码，离线缓存仅供诊断；"
                             "如已人工核对缓存，可设置 CPA2SUB2API_ALLOW_CACHED_CONTRACTS=1。")
@@ -3082,7 +3289,7 @@ def main(argv=None) -> int:
         targets = []
         if args.sync or args.sync_preview:
             if args.all_targets:
-                targets = resolve_target_specs(args)
+                targets = _one_shot_targets(args) if args.one_shot else resolve_target_specs(args)
                 target_ref = preflight_target_versions(targets)
                 target_directory = os.path.join(output_dir, "targets")
                 for target in targets:
@@ -3120,7 +3327,9 @@ def main(argv=None) -> int:
                     target_ref = "v" + str(version["version"]).lstrip("v")
                 else:
                     raise ContractError("无法核对目标 Sub2API 的版本，已停止预演或同步。")
-        contract = verify_contract(sub2api_ref=target_ref, offline=args.offline, current=True)
+        pin = _one_shot_consumer() if args.one_shot and args.sync else None
+        contract = verify_contract(sub2api_ref=target_ref, offline=args.offline, current=True,
+                                   **({"cpa_ref": pin} if pin else {}))
         concurrency = args.concurrency
         if concurrency <= 0:
             try:
@@ -3129,6 +3338,9 @@ def main(argv=None) -> int:
             except Exception:
                 concurrency = 3
         report: dict = {}
+        if args.one_shot and args.sync:
+            # Apply the same effective plan to existing accounts at both sites.
+            args.concurrency = max(1, concurrency)
         empty_credential_scopes = set()
         site_source = {"enforce_concurrency": args.concurrency > 0}
         runtime_bundle = {}
@@ -3171,6 +3383,7 @@ def main(argv=None) -> int:
                                 **({"current_heads": contract["current_heads"], "target_ref": target_ref}
                                    if contract.get("current_heads") else {}),
                                 "online": contract["all_online"], "sources": contract.get("sources", 0),
+                                "response_route_header": contract.get("response_route_header"),
                                 "reused_recent": contract.get("reused_recent", 0),
                                 "cached_sources": contract.get("cached_sources", 0),
                                 "oldest_cached_at": contract.get("oldest_cached_at")},
@@ -3236,7 +3449,11 @@ def main(argv=None) -> int:
         receipt["site_import_output"] = site_path
         if runtime_bundle and runtime_bundle.get("routes"):
             import official_cpa_runtime
-            receipt["official_cpa_runtime_export"] = official_cpa_runtime.export_bundle(runtime_bundle)
+            if args.one_shot:
+                official_cpa_runtime.validate_bundle(runtime_bundle)
+                receipt["runtime_staged"] = False
+            else:
+                receipt["official_cpa_runtime_export"] = official_cpa_runtime.export_bundle(runtime_bundle)
             routes = runtime_bundle["routes"]
             _write_json(runtime_receipt_path, {
                 "format": "cpa2sub2api-official-release-receipt",
@@ -3252,6 +3469,20 @@ def main(argv=None) -> int:
             }, "官方 Runtime 生成回执")
         receipt["official_cpa_runtime_receipt"] = runtime_receipt_path
     print(json.dumps(receipt, ensure_ascii=False))
+
+    if args.one_shot:
+        if not args.sync:
+            return 0
+        if client is None or len(targets) != 2 or not runtime_bundle or not plan:
+            raise SyncError("一次性同步缺少双站目标、账号计划或 Runtime 代次，停止且不激活")
+
+        def verify_running_generation():
+            _one_shot_consumer(runtime_bundle, config_path=args.config)
+
+        # A failure on the second target must not restart the first. The two
+        # per-target reports/backups remain in this run's own output directory.
+        return sync_targets(targets, plan, args, contract, empty_credential_scopes,
+                            output_dir, before_target=verify_running_generation)
 
     if args.sync and runtime_bundle and client is not None:
         try:

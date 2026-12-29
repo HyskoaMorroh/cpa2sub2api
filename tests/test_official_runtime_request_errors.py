@@ -11,6 +11,15 @@ import official_cpa_runtime as runtime
 
 
 class InvalidRuntimeRequestTests(unittest.IsolatedAsyncioTestCase):
+    def test_only_authenticated_route_can_supply_learning_headers(self):
+        aliases = ['x-cpa-route-id', 'X-CPA-ACCOUNT-ID', 'x-cpa-account-fingerprint',
+                   'x-sub2api-account-id', 'x-account-id', 'x-upstream-account', 'x-cpa-route-fingerprint']
+        headers = [(k, 'upstream-value') for k in aliases] + [('X-Request-Id','preserve')]
+        for route in [None,'not-a-route','b'*40]:
+            result=runtime._append_route_id(headers,route)
+            self.assertEqual(result,[('X-Request-Id','preserve')] + ([('x-cpa-route-id',route)] if route=='b'*40 else []))
+        self.assertFalse(runtime._headers(dict(headers[:-1]),request=True))
+
     def test_upstream_timeout_keeps_long_total_streams_bounded_by_connect_and_idle_read(self):
         with patch.dict(
             "os.environ",
@@ -42,6 +51,7 @@ class InvalidRuntimeRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(timeout.sock_read, 300.0)
 
     async def test_upstream_stream_idle_timeout_closes_the_incomplete_response_cleanly(self):
+        from aiohttp import ClientPayloadError
         from aiohttp import web
         from aiohttp.test_utils import TestClient, TestServer
 
@@ -68,11 +78,42 @@ class InvalidRuntimeRequestTests(unittest.IsolatedAsyncioTestCase):
             response = await client.get(rf"/r/{route_id}/v1/responses")
             self.assertEqual(response.status, 200)
             self.assertEqual(response.headers.get("x-cpa-route-id"), route_id)
-            body = await response.read()
-            self.assertIn(b"response.created", body)
-            self.assertNotIn(b"response.completed", body)
+            with self.assertRaises(ClientPayloadError):
+                await response.read()
         finally:
             await client.close()
+
+
+    async def test_image_followup_socket_failure_preserves_retry_veto(self):
+        with tempfile.TemporaryDirectory(prefix='cpa-image-followup-') as state_dir:
+            service = runtime.OfficialRuntime(state_dir)
+            service.bound_bundle = lambda: {'sha256': 'b'*64, 'binding': {'cpa_base_url':'https://fixture.invalid'},
+                'source_document': {'access':{'api-keys':['fixture-client']}}, 'control_token':'fixture-control','routes':{}}
+            async def ready(_bundle):
+                return None
+            service._ensure_consumer = ready
+            attempts = []
+            class Client:
+                @contextlib.asynccontextmanager
+                async def request(self, *args, **kwargs):
+                    attempts.append(kwargs['data'])
+                    if len(attempts) > 1:
+                        raise asyncio.TimeoutError('private-fixture')
+                    async def read():
+                        return b'{"error":{"message":"maximum image size of 16384 bytes"}}'
+                    yield SimpleNamespace(status=413,headers={},read=read)
+            service.client = Client()
+            body = b'{"model":"fixture","input":[{"type":"input_image"}]}'
+            request = SimpleNamespace(method='POST', headers={'Authorization':'Bearer fixture-client'},
+                 rel_url=SimpleNamespace(raw_path='/cpa/v1/responses',raw_query_string=''),read=lambda:self._read_body(body))
+            with patch.object(runtime,'_image_retry_body',return_value=b'converted'):
+                response = await service.forward(request)
+            self.assertEqual(attempts,[body,b'converted'])
+            self.assertEqual(response.status,503)
+            self.assertEqual(response.headers.get('x-cpa-image-retried'),'1')
+            self.assertEqual(response.headers.get('x-should-retry'),'false')
+            self.assertNotIn(b'private-fixture',response.body)
+            self.assertEqual(service.active,0)
 
     async def test_upstream_connect_timeout_before_headers_returns_503_and_releases_the_request_lease(self):
         with tempfile.TemporaryDirectory(prefix="cpa-runtime-connect-timeout-") as state_dir:
@@ -107,6 +148,10 @@ class InvalidRuntimeRequestTests(unittest.IsolatedAsyncioTestCase):
             response = await service.forward(request)
 
             self.assertEqual(response.status, 503)
+            self.assertEqual(json.loads(response.body)["error"]["code"], "upstream_idle_timeout")
+            self.assertNotIn(b"fixture connect timeout", response.body)
+            self.assertNotIn('x-should-retry', response.headers)
+            self.assertNotIn('x-cpa-image-retried', response.headers)
             self.assertEqual(service.active, 0)
 
     async def test_invalid_route_json_returns_400_and_releases_the_request_lease(self):
@@ -353,161 +398,122 @@ class InvalidRuntimeRequestTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(service.pending_refs, {})
             self.assertEqual(service.active, 0)
 
-    async def test_streaming_only_image_limit_error_is_downscaled_to_the_reported_cap_and_retried_once(self):
-        import base64
-        import io
-        import random
-
-        from PIL import Image
-
-        pixels = random.Random(7).randbytes(768 * 768 * 3)
-        image = Image.frombytes("RGB", (768, 768), pixels)
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
-        raw_image = buffer.getvalue()
-        self.assertGreater(len(raw_image), 1024 * 1024)
-        data_url = "data:image/png;base64," + base64.b64encode(raw_image).decode("ascii")
-        payload = {"model": "gpt-5.4", "stream": True, "input": [
-            {"role": "user", "content": [{"type": "input_image", "image_url": data_url}]}]}
-        body = json.dumps(payload).encode("utf-8")
-        message = f'model "gpt-5.4" rejects images larger than 1048576 bytes (got {len(raw_image)} bytes)'
-        failed = {"type": "response.failed", "response": {"status": "failed", "error": {
-            "message": message, "param": "input", "type": "invalid_request_error"}}}
-        error_event = ("event: response.failed\ndata: " + json.dumps(failed) + "\n\n").encode("utf-8")
-        success_chunks = [
-            b'data: {"type":"response.created","response":{"status":"in_progress"}}\n\n',
-            b'data: {"type":"response.output_text.delta","delta":"ok"}\n\n',
-            b'data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n',
-        ]
-
-        class FakeContent:
-            def __init__(self, chunks):
-                self.chunks = list(chunks)
-
-            async def iter_any(self):
-                for chunk in self.chunks:
-                    yield chunk
-
-        class UpstreamResponse:
-            def __init__(self, status, chunks):
-                self.status = status
-                self.headers = {"content-type": "text/event-stream", "X-CPA-Route-ID": "c" * 40}
-                self.content = FakeContent(chunks)
-                self.chunks = chunks
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_args):
-                return None
-
-            async def read(self):
-                return b"".join(self.chunks)
-
-            def close(self):
-                return None
-
-        calls = []
-
-        class UpstreamClient:
-            def request(_self, method, target, **kwargs):
-                calls.append(kwargs.get("data") or b"")
-                if len(calls) == 1:
-                    # Break the SSE events across arbitrary chunk boundaries.
-                    first = b'data: {"type":"response.created","response":{"status":"in_progress"}}\n\n'
-                    return UpstreamResponse(200, [first, error_event[:47], error_event[47:]])
-                return UpstreamResponse(200, success_chunks)
-
-        with tempfile.TemporaryDirectory(prefix="cpa-runtime-stream-image-") as state_dir:
-            service = runtime.OfficialRuntime(state_dir)
-            route_id = "a" * 40
-            bundle = {
-                "sha256": "b" * 64,
-                "binding": {"cpa_base_url": "https://fixture.invalid"},
-                "source_document": {"access": {"api-keys": []}},
-                "routes": {route_id: {
-                    "token": "fixture-route-token", "disabled": False,
-                    "pin": {"header_names": [], "headers_sha256": "c" * 64},
-                    "identity": ["codex", "https://fixture.invalid", "d" * 64],
-                    "models": ["gpt-5.4"], "model_mapping": {},
-                }},
-            }
-            service.bound_bundle = lambda: bundle
-
-            async def ensure_consumer(_bundle):
-                return None
-
-            service._ensure_consumer = ensure_consumer
-            service.consumer_generation = bundle["sha256"]
-            service.consumer_pin = b"fixture-pin"
-            service.consumer_routes = {route_id: "fixture-auth"}
-            service.client = UpstreamClient()
-            streamed = []
-
-            async def fake_stream(_request, upstream, *, route_id=None, prefix=b""):
-                rest = b"".join([chunk async for chunk in upstream.content.iter_any()])
-                streamed.append(prefix + rest)
-                return SimpleNamespace(status=upstream.status, body=prefix + rest)
-
-            request = SimpleNamespace(
-                method="POST",
-                headers={"Authorization": "Bearer fixture-route-token"},
-                rel_url=SimpleNamespace(raw_path=f"/r/{route_id}/v1/responses", raw_query_string=""),
-                read=lambda: self._read_body(body),
-            )
-            with patch.object(runtime, "_pin_header", return_value="fixture-signed-pin"), \
-                    patch.object(runtime, "_stream_response", side_effect=fake_stream):
-                result = await service.forward(request)
-
-            self.assertEqual(len(calls), 2, "a streaming image limit must trigger one rewritten retry")
-            first = json.loads(calls[0])
-            second = json.loads(calls[1])
-            first_url = first["input"][0]["content"][0]["image_url"]
-            second_url = second["input"][0]["content"][0]["image_url"]
-            self.assertEqual(base64.b64decode(first_url.split(",", 1)[1]), raw_image)
-            self.assertLessEqual(len(base64.b64decode(second_url.split(",", 1)[1])), 1048576)
-            self.assertEqual(result.status, 200)
-            self.assertEqual(len(streamed), 1)
-            self.assertIn(b"response.completed", streamed[0])
-            self.assertNotIn(b"response.failed", streamed[0])
-            self.assertEqual(service.active, 0)
-
-    async def test_normal_sse_prefix_is_forwarded_without_retry(self):
-        class FakeContent:
-            def __init__(self, chunks):
-                self.chunks = list(chunks)
-
-            async def iter_any(self):
-                for chunk in self.chunks:
-                    yield chunk
-
-        class UpstreamResponse:
-            status = 200
-            headers = {"content-type": "text/event-stream"}
-
-            def __init__(self):
-                self.content = FakeContent([
-                    b'data: {"type":"response.created","response":{"status":"in_progress"}}\n\n',
-                    b'data: {"type":"response.output_text.delta","delta":"hello"}\n\n',
-                    b'data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n',
-                ])
-
-        upstream = UpstreamResponse()
-        limit, prefix = await runtime._peek_sse_image_limit(upstream)
-        self.assertIsNone(limit)
-        rest = b"".join([chunk async for chunk in upstream.content.iter_any()])
-        combined = prefix + rest
-        self.assertIn(b"response.created", combined)
-        self.assertIn(b"response.output_text.delta", combined)
-        self.assertIn(b"response.completed", combined)
-
     @staticmethod
     async def _read_body(body):
         return body
 
 
 class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_disconnected_queued_client_never_dispatches_or_leaks_a_lock(self):
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+        with tempfile.TemporaryDirectory() as state_dir:
+            service = runtime.OfficialRuntime(state_dir)
+            route_id, generation, scope = 'a' * 40, 'b' * 64, 'queued'
+            bundle = {'sha256': generation, 'binding': {'cpa_base_url': 'https://fixture.invalid'},
+                      'source_document': {'access': {'api-keys': []}},
+                      'routes': {route_id: {'token': 'fixture-token', 'disabled': False,
+                          'pin': {'header_names': [], 'headers_sha256': 'c' * 64},
+                          'identity': ['codex', 'https://fixture.invalid', 'd' * 64],
+                          'models': ['m'], 'model_mapping': {}}}}
+            service.bound_bundle = lambda: bundle
+            async def ensure(_bundle): pass
+            service._ensure_consumer = ensure
+            service.consumer_generation = generation
+            service.consumer_pin = b'fixture-pin'
+            service.consumer_routes = {route_id: 'fixture'}
+            calls = []
+            service.client = SimpleNamespace(request=lambda *a, **kw: calls.append(1))
+            key = (generation, route_id, scope)
+            lock = await service._acquire_scope(key)
+            app = web.Application()
+            app.router.add_post('/{path:.*}', service.forward)
+            async with TestServer(app, handler_cancellation=True) as server:
+                reader, writer = await asyncio.open_connection(server.host, server.port)
+                try:
+                    payload = b'{"model":"m","input":"test"}'
+                    writer.write((f'POST /r/{route_id}/v1/responses HTTP/1.1\r\nHost: localhost\r\n'
+                                  f'Authorization: Bearer fixture-token\r\n{runtime.SCOPE_HEADER}: {scope}\r\n'
+                                  f'Content-Length: {len(payload)}\r\n\r\n').encode() + payload)
+                    await writer.drain()
+                    async def wait_lease(count):
+                        while service.pending_refs.get(key) != count:
+                            await asyncio.sleep(0.005)
+                    await asyncio.wait_for(wait_lease(2), 2)
+                    self.assertEqual(service.active, 1)
+                    writer.close()
+                    await writer.wait_closed()
+                    await asyncio.wait_for(wait_lease(1), 2)
+                    self.assertEqual(service.active, 0)
+                finally:
+                    writer.close()
+                    await service._release_scope(key, lock)
+                self.assertEqual(calls, [])
+                self.assertFalse(service.pending or service.pending_refs)
+
+    async def test_activation_is_joined_under_the_lock_if_initiating_client_disconnects(self):
+        with tempfile.TemporaryDirectory() as state_dir:
+            service = runtime.OfficialRuntime(state_dir, consumer_binary='fixture')
+            service._probe_consumer_binary = lambda: ('fixture', '1.0', 'a' * 40)
+            entered, finished = asyncio.Event(), asyncio.Event()
+            async def activate(_bundle, _version):
+                entered.set()
+                await finished.wait()
+                self.assertTrue(service.activate_lock.locked())
+            service._activate_drained_consumer = activate
+            task = asyncio.create_task(service._ensure_consumer({'sha256': 'b' * 64, 'cpa_sources': {}}))
+            await asyncio.wait_for(entered.wait(), 2)
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertTrue(service.activate_lock.locked())
+            finished.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertFalse(service.activate_lock.locked())
+
+    def test_proof_is_bounded_and_ignores_compressed_or_invalid_input(self):
+        event = b'data: {"type":"response.completed"}\n\n'
+        proof = runtime._FallbackCompletion({'content-type': 'text/event-stream'})
+        proof.feed(b'data: {"type":"response.output_text.delta"}\r\n\r\n' * 5000 + event)
+        self.assertTrue(proof.finish())
+        for extra, data in [({'Content-Encoding':'gzip'}, event), ({}, b'Z' * (4 * runtime._ERROR_PREFIX_BYTES) + event),
+                            ({}, b'data: {"type":1}\n\n' + event)]:
+            proof = runtime._FallbackCompletion({'Content-Type': 'text/event-stream', **extra})
+            proof.feed(data)
+            self.assertFalse(proof.finish())
+            self.assertLessEqual(len(proof.pending), runtime._ERROR_PREFIX_BYTES)
+
+    def test_production_entry_cancels_handlers_when_clients_disconnect(self):
+        with tempfile.TemporaryDirectory() as state_dir, patch('aiohttp.web.run_app') as launch:
+            runtime.main(['--state-dir', state_dir])
+            self.assertIs(launch.call_args.kwargs.get('handler_cancellation'), True)
+
     async def test_rejected_gpt63_persistent_is_retried_at_max_then_cached_for_that_route_only(self):
+        await self.exercise_fallback(b'{"status":"completed","output":[]}', True)
+        await self.exercise_fallback(b'event: response.completed\r\ndata: {"type":"response.completed","response":{"status":"completed"}}\r\n\r\ndata: [DONE]\n\n', True, stream=True)
+        await self.exercise_fallback(b'data: {"type":"response.done","response":{"status":"completed"}}\n\n', True, stream=True)
+
+    async def test_incomplete_or_uncertain_success_never_changes_later_requests(self):
+        for wire, stream, error in [
+                (b'', False, None), (b'{"status":"failed"}', False, None),
+                (b'{"status":"completed","error":{"code":"refused"}}', False, None),
+                (b'{"status":"completed","response":{"status":"incomplete"}}', False, None),
+                (b'{}', False, None), (b'not-json', False, None),
+                (b'data: [DONE]\n\n', True, None),
+                (b'data: {"type":"response.failed"}\n\n', True, None),
+                (b'data: {"type":"response.incomplete"}\n\n', True, None),
+                (b'data: {"type":"response.cancelled"}\n\n', True, None),
+                (b'data: {"type":"response.done"}\n\n', True, None),
+                (b'event: response.failed\ndata: {"type":"response.completed"}\n\n', True, None),
+                (b'data: {"type":"response.completed","response":{"status":"failed"}}\n\n', True, None),
+                (b'data: {"type":"response.completed"}\n\ndata: {"type":"response.failed"}\n\n', True, None),
+                (b'data: {"type":"response.completed"}\n\ndata: {', True, None),
+                (b'data: {"type":"response.completed"}\n\n', True, ConnectionResetError),
+                (b'data: {"type":"response.completed"}\n\n', True, asyncio.CancelledError)]:
+            with self.subTest(wire=wire, error=error):
+                await self.exercise_fallback(wire, False, stream=stream, error=error)
+
+    async def exercise_fallback(self, wire, learns, *, stream=False, error=None):
         with tempfile.TemporaryDirectory(prefix="cpa-runtime-persistent-") as state_dir:
             service = runtime.OfficialRuntime(state_dir)
             route_id = "a" * 40
@@ -534,7 +540,13 @@ class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 def __init__(self, status, body):
                     self.status = status
                     self.body = body
-                    self.headers = {"content-type": "application/json"}
+                    self.headers = {"Content-Type": "text/event-stream" if stream else "application/json"}
+                    self.content = self
+                async def iter_any(self):
+                    for i in range(0, len(self.body), 7):
+                        yield self.body[i:i+7]
+                    if len(calls) == 2 and error:
+                        raise error()
                 async def __aenter__(self):
                     return self
                 async def __aexit__(self, *_args):
@@ -547,37 +559,50 @@ class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             class UpstreamClient:
                 def request(_self, method, target, **kwargs):
                     calls.append(json.loads(kwargs.get("data")))
-                    return UpstreamResponse(400, rejection) if len(calls) == 1 else UpstreamResponse(200, b"recovered persistent-compatible response")
+                    return UpstreamResponse(400, rejection) if len(calls) == 1 else UpstreamResponse(200, wire)
 
             service.client = UpstreamClient()
             body = json.dumps({"model": "gpt-6.3-astra", "input": "hi", "reasoning": {"effort": "disabled", "experimental": {"persistent": {"scope": "turn"}}}}).encode()
             async def forward_once():
                 request = SimpleNamespace(
-                    method="POST", headers={"Authorization": "Bearer fixture-route-token"},
+                    method="POST", headers={"Authorization": "Bearer fixture-route-token", runtime.SCOPE_HEADER: "scope"},
                     rel_url=SimpleNamespace(raw_path=f"/r/{route_id}/v1/responses", raw_query_string=""),
                     read=lambda: self._read_body(body),
                 )
                 return await service.forward(request)
-            async def stream_response(_request, upstream):
-                return SimpleNamespace(status=upstream.status, body=await upstream.read())
+            class Sink:
+                def __init__(self, status, headers):
+                    self.status, self.body = status, bytearray()
+                async def prepare(self, request): pass
+                async def write(self, chunk): self.body.extend(chunk)
+                async def write_eof(self): pass
+                def force_close(self): pass
 
             stderr = io.StringIO()
             with patch.object(runtime, "_pin_header", return_value="fixture-signed-pin"), \
-                    patch.object(runtime, "_stream_response", side_effect=stream_response):
+                    patch('aiohttp.web.StreamResponse', Sink):
                 with contextlib.redirect_stderr(stderr):
-                    first = await forward_once()
-                self.assertEqual(first.status, 200)
+                    if error is asyncio.CancelledError:
+                        with self.assertRaises(error):
+                            await forward_once()
+                    else:
+                        first = await forward_once()
+                        self.assertEqual(first.status, 200)
+                        self.assertEqual(bytes(first.body), wire)
+                self.assertFalse(service.pending_refs)
+                self.assertFalse(service.pending)
+                self.assertEqual(bool(service._persistent_downgrades), learns)
                 self.assertEqual(len(calls), 2)
                 self.assertEqual(calls[0]["reasoning"]["effort"], "disabled")
                 self.assertIn("experimental", calls[0]["reasoning"])
                 self.assertEqual(calls[1]["reasoning"]["effort"], "max")
                 self.assertNotIn("experimental", calls[1]["reasoning"])
                 self.assertEqual(service.active, 0)
-                # A later request on the same route/model is downgraded before sending (no extra 400 attempt).
+                # A later request only uses the fallback after a complete, delivered success.
                 again = await forward_once()
                 self.assertEqual(again.status, 200)
                 self.assertEqual(len(calls), 3)
-                self.assertEqual(calls[2]["reasoning"]["effort"], "max")
+                self.assertEqual(calls[2]["reasoning"]["effort"], "max" if learns else "disabled")
                 self.assertIn("model=gpt-6.3-astra", stderr.getvalue())
                 self.assertNotIn(route_id, stderr.getvalue())
 
@@ -660,10 +685,6 @@ class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 async def __aenter__(self): return self
                 async def __aexit__(self, *_args): return None
                 async def read(self): return self.body
-                class content:
-                    @staticmethod
-                    async def iter_any():
-                        yield b"native persistent response"
             calls = []
             class UpstreamClient:
                 def request(_self, method, target, **kwargs):
@@ -672,8 +693,7 @@ class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             body = json.dumps({"model": "gpt-6.3-astra", "input": "hi", "reasoning": {"effort": "disabled", "experimental": {"persistent": {"scope": "turn"}}}}).encode()
             request = SimpleNamespace(method="POST", headers={"Authorization": "Bearer fixture-route-token"},
                 rel_url=SimpleNamespace(raw_path=f"/r/{route_id}/v1/responses", raw_query_string=""), read=lambda: self._read_body(body))
-            async def stream_response(_request, upstream, *, route_id=None, prefix=b""):
-                return SimpleNamespace(status=upstream.status, body=prefix + await upstream.read())
+            async def stream_response(_request, upstream): return SimpleNamespace(status=upstream.status, body=await upstream.read())
             with patch.object(runtime, "_pin_header", return_value="fixture-signed-pin"), \
                     patch.object(runtime, "_stream_response", side_effect=stream_response):
                 response = await service.forward(request)

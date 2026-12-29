@@ -51,6 +51,49 @@ class Parity(unittest.TestCase):
         self.assertEqual(out["runtime_key_fingerprint"],"not_verified")
         self.assertNotIn("a"*64,str(out))
 
+    def test_missing_group_and_missing_member_are_distinct(self):
+        a, b = sample(), sample()
+        a['group_ids'] = [10, 11]
+        b['group_ids'] = [21, 22]
+        left = [{'id': 10, 'name': 'private-a'}, {'id': 11, 'name': 'private-b'},
+                {'id': 12, 'name': 'private-c'}]
+        right = [{'id': 20, 'name': 'private-b'}, {'id': 21, 'name': 'private-c'},
+                 {'id': 22, 'name': 'private-d'}]
+        before = deepcopy((a, b, left, right))
+        audit = compare(([a], left), ([b], right))['group_audit']
+        self.assertEqual((a, b, left, right), before)
+        self.assertNotIn('private-', str(audit))
+        change, = audit['changes']
+        self.assertEqual(change['missing_group_B'], [1])
+        self.assertEqual(change['missing_member_B'], [2])
+        self.assertEqual(change['missing_member_A'], [3])
+        self.assertEqual(change['missing_group_A'], [4])
+
+    def test_equal_totals_different_members_and_order(self):
+        a, b = runtime_sample(), runtime_sample(key_sha='b' * 64)
+        b['group_ids'] = []
+        c, d = deepcopy(a), deepcopy(b)
+        c['group_ids'], d['group_ids'] = [], [10]
+        groups = [{'id': 10, 'name': 'common'}]
+        rows = compare(([a,b], groups), ([d,c], groups))['group_audit']['changes']
+        self.assertEqual([row['missing_member_B'] for row in rows], [[1], []])
+        self.assertEqual([row['missing_member_A'] for row in rows], [[], [1]])
+        self.assertNotEqual(rows[0]['account_ref'], rows[1]['account_ref'])
+
+    def test_unresolved_membership_is_not_permission_drift(self):
+        for value in (None, [12], [True], [10,10]):
+            a, b = sample(), sample()
+            a['group_ids'] = value
+            groups = [{'id': 10, 'name': 'common'}]
+            audit = compare(([a], groups), ([b], groups))['group_audit']
+            self.assertEqual(audit['unknown'][0]['sides'], ['A'])
+            self.assertFalse(audit['changes'])
+
+    def test_empty_group_not_assigned(self):
+        audit = compare(([], [{'id': 1, 'name': 'empty'}]), ([], []))['group_audit']
+        self.assertEqual(audit['missing_group_B'], [1])
+        self.assertFalse(audit['changes'])
+
     def test_separate_scope(self):
         a=sample(); b=deepcopy(a); b["concurrency"]=1; b["group_ids"]=[]; b["credentials"]["model_mapping"]={}
         out=compare(([a],[{"id":10,"name":"one"}]),([b],[]))

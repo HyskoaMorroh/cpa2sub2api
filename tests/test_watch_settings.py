@@ -105,5 +105,10 @@ class WatchSettings(unittest.TestCase):
     def test_build_activates_before_target_sync_only(self):
         source = (Path(__file__).resolve().parents[1] / "build_sub2api_release.py").read_text(encoding="utf8")
         self.assertEqual(source.count("activate_bundle(runtime_bundle)"), 1)
-        self.assertLess(source.index("activate_bundle(runtime_bundle)"),
-                        source.index("sync_targets(targets, plan, args"))
+        # The isolated service must exit before the legacy readiness/activation path.
+        isolated = source.index("return sync_targets(targets, plan, args")
+        normal = source.index("completed = sync_targets(targets, plan, args")
+        activation = source.index("activate_bundle(runtime_bundle)")
+        self.assertLess(isolated, activation)
+        self.assertLess(activation, normal)
+        self.assertIn("before_target=verify_running_generation", source[isolated:activation])

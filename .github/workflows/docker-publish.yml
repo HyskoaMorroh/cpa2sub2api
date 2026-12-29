@@ -94,6 +94,9 @@ jobs:
       cpa_version: ${{ steps.resolve.outputs.cpa_version }}
       sub2api_commit: ${{ steps.resolve.outputs.sub2api_commit }}
       cpamp_commit: ${{ steps.resolve.outputs.cpamp_commit }}
+      cpa_repo: ${{ steps.resolve.outputs.cpa_repo }}
+      cpamp_repo: ${{ steps.resolve.outputs.cpamp_repo }}
+      sub2api_repo: ${{ steps.resolve.outputs.sub2api_repo }}
     steps:
       - uses: actions/checkout@v4
       - name: 解析 GitHub 最新上游提交
@@ -111,9 +114,9 @@ jobs:
           CPA_COMMIT: ${{ steps.resolve.outputs.cpa_commit }}
           CPAMP_COMMIT: ${{ steps.resolve.outputs.cpamp_commit }}
           SUB2API_COMMIT: ${{ steps.resolve.outputs.sub2api_commit }}
-          SUB2API_REPO: ${{ vars.SUB2API_REPO }}
-          CPA_REPO: ${{ vars.CPA_REPO }}
-          CPAMP_REPO: ${{ vars.CPAMP_REPO }}
+          SUB2API_REPO: ${{ steps.resolve.outputs.sub2api_repo }}
+          CPA_REPO: ${{ steps.resolve.outputs.cpa_repo }}
+          CPAMP_REPO: ${{ steps.resolve.outputs.cpamp_repo }}
         run: python scripts/check_upstream_contract.py
 
   # ── 先测再构建。测试失败就不该产出镜像 ────────────────────────────
@@ -189,6 +192,9 @@ jobs:
       - name: 发布验收回归（合成配置、本机回环）
         run: python -m unittest discover -s tests -p test_release_acceptance.py
 
+      - name: 上游解析与源码绑定回归
+        run: python -m unittest discover -s tests -p test_upstream_ci_scripts.py
+
       - name: 推荐流程回归（不联网，干净检出即可通过）
         # 脱敏发布树不携带测试夹具；有完整测试的检出才执行门禁。
         run: |
@@ -207,7 +213,7 @@ jobs:
             exit 0
           fi
           if [ "${{ matrix.python }}" != "3.9" ]; then python -c "import aiohttp"; fi
-          python -m unittest tests.test_direct_v8_fidelity tests.test_official_cpa_runtime
+          python -m unittest tests.test_direct_v8_fidelity tests.test_official_cpa_runtime tests.test_stream_abort
 
       - name: 旧流程回归集（手动触发时才跑，仅供参考）
         # 这一组要读 .upstream_cache 里事先联网准备好的已审查源码缓存。缓存不进版本库，
@@ -249,10 +255,10 @@ jobs:
       DOCKERHUB_READY: >-
         ${{ ((vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME) != ''
              && secrets.DOCKERHUB_TOKEN != '') && 'yes' || '' }}
-      # Source repositories are repository variables, not hardcoded in the image.
-      SUB2API_REPO: ${{ vars.SUB2API_REPO }}
-      CPA_REPO: ${{ vars.CPA_REPO }}
-      CPAMP_REPO: ${{ vars.CPAMP_REPO }}
+      # Use the same validated repository identities for smoke tests and both builds.
+      SUB2API_REPO: ${{ needs.resolve.outputs.sub2api_repo }}
+      CPA_REPO: ${{ needs.resolve.outputs.cpa_repo }}
+      CPAMP_REPO: ${{ needs.resolve.outputs.cpamp_repo }}
     steps:
       - name: Mask private event emails
         shell: bash
@@ -293,8 +299,8 @@ jobs:
       - name: 检查镜像构建变量
         shell: bash
         run: |
-          if [ -z "${{ vars.PYTHON_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_GO_IMAGE }}" ] || [ -z "${{ vars.SUB2API_REPO }}" ] || [ -z "${{ vars.CPA_REPO }}" ] || [ -z "${{ vars.CPAMP_REPO }}" ]; then
-            echo "::error::缺少仓库变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE / OFFICIAL_CPA_GO_IMAGE / SUB2API_REPO / CPA_REPO；本工作流不内置镜像或源码仓库，请先在 Settings → Variables 配置。"
+          if [ -z "${{ vars.PYTHON_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_IMAGE }}" ] || [ -z "${{ vars.OFFICIAL_CPA_GO_IMAGE }}" ]; then
+            echo "::error::缺少镜像变量 PYTHON_IMAGE / OFFICIAL_CPA_IMAGE / OFFICIAL_CPA_GO_IMAGE。源码仓库由前置步骤解析并验证。"
             exit 1
           fi
 
@@ -309,7 +315,12 @@ jobs:
             PYTHON_IMAGE=${{ vars.PYTHON_IMAGE }}
             OFFICIAL_CPA_IMAGE=${{ vars.OFFICIAL_CPA_IMAGE }}
             OFFICIAL_CPA_GO_IMAGE=${{ vars.OFFICIAL_CPA_GO_IMAGE }}
+            CPA_REPO=${{ needs.resolve.outputs.cpa_repo }}
+            CPAMP_REPO=${{ needs.resolve.outputs.cpamp_repo }}
+            SUB2API_REPO=${{ needs.resolve.outputs.sub2api_repo }}
             CPA_SOURCE_COMMIT=${{ needs.resolve.outputs.cpa_commit }}
+            CPAMP_SOURCE_COMMIT=${{ needs.resolve.outputs.cpamp_commit }}
+            SUB2API_SOURCE_COMMIT=${{ needs.resolve.outputs.sub2api_commit }}
             CPA_SOURCE_VERSION=${{ needs.resolve.outputs.cpa_version }}
           load: true
           push: false
@@ -522,7 +533,12 @@ jobs:
             PYTHON_IMAGE=${{ vars.PYTHON_IMAGE }}
             OFFICIAL_CPA_IMAGE=${{ vars.OFFICIAL_CPA_IMAGE }}
             OFFICIAL_CPA_GO_IMAGE=${{ vars.OFFICIAL_CPA_GO_IMAGE }}
+            CPA_REPO=${{ needs.resolve.outputs.cpa_repo }}
+            CPAMP_REPO=${{ needs.resolve.outputs.cpamp_repo }}
+            SUB2API_REPO=${{ needs.resolve.outputs.sub2api_repo }}
             CPA_SOURCE_COMMIT=${{ needs.resolve.outputs.cpa_commit }}
+            CPAMP_SOURCE_COMMIT=${{ needs.resolve.outputs.cpamp_commit }}
+            SUB2API_SOURCE_COMMIT=${{ needs.resolve.outputs.sub2api_commit }}
             CPA_SOURCE_VERSION=${{ needs.resolve.outputs.cpa_version }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}

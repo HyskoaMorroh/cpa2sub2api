@@ -57,7 +57,11 @@ image_id() {
 }
 
 image_revision() {
-  docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null || true
+  revision="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null || true)"
+  # Docker renders an absent label as <no value>. It cannot prove identity.
+  case "$revision" in ''|*[!0-9a-fA-F]*) return 0 ;; esac
+  [ "${#revision}" -eq 40 ] || return 0
+  printf '%s\n' "$revision"
 }
 
 wait_ready() {

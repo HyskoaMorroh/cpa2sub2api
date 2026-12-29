@@ -2,7 +2,12 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>cpa2sub2api · 上下文守卫与上游自动轮换协作说明</title>
 <style>body{margin:0;background:#0b1118;color:#e8eef5;font-family:"Microsoft YaHei","Segoe UI",sans-serif;line-height:1.75}main{max-width:1080px;margin:auto;padding:32px 24px 70px}h1{font-size:28px}h2{margin-top:38px;border-left:5px solid #4fd1c5;padding-left:12px}h3{color:#b7e8e2}code{background:#1c2430;color:#d0c7ff;padding:2px 6px;border-radius:4px}pre{background:#070b10;border:1px solid #2b3948;border-radius:8px;padding:14px;overflow:auto;color:#a6e3d6}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #2b3948;padding:8px;vertical-align:top}th{background:#182b3b}.card{background:#141d27;border:1px solid #2b3948;border-radius:12px;padding:16px 20px;margin:14px 0}.note{border-left:5px solid #f6c453;background:#1d200f;padding:12px 16px;border-radius:8px}.cap{color:#9fafc0;font-size:13px}svg{width:100%;height:auto;background:#0d1620;border:1px solid #2b3948;border-radius:12px}a{color:#7cd4ff}</style></head>
+<<<<<<< HEAD
 <body><main>
+=======
+<body>
+<details style="max-width:90%;margin:1em auto;padding:1em;background:#fff;color:#173047"><summary>2026-12-28 · 连续性与图片回退（本地改动，尚未远程更新）</summary><p>工具箱 9 核对运行版本，10 查看请求，26 查看轮次。原图直连，明确单图超限且无输出才回退。检查 x-cpa-image-retried 与 x-cpa-route-id 透传。</p><a href="Codex连续性与图片按需回退-20261228.md">查看验收与回退说明</a><img style="display:block;width:100%;max-width:960px" alt="隔离轮次演示" src="images/codex-20261228-turns-chrome.png"></details><main>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <h1>cpa2sub2api · 上下文守卫与上游自动轮换协作说明</h1>
 <p class="cap">日期：2026-12-20 · 配套 cpa-injector 过滤器，不修改 Sub2API 服务端源码</p>
 <div class="note"><b>边界：</b>cpa2sub2api 主要负责把 CPA 凭据转换成 Sub2API 账号/配置。真实账号选择由 Sub2API 调度器完成；本机过滤器不直接改账号优先级。</div>
@@ -90,6 +95,29 @@
 <div class="card"><p>cpa-injector 的完整缓冲响应超过 <code>CPA_FILTER_RESPONSE_SPOOL_THRESHOLD_BYTES</code>（默认 8 MiB）后落到本机 0600 临时文件，完成、重试、取消和异常都会清理。写盘失败返回 <code>response_buffer_spool_failed</code>，不会因未捕获的 SSE 回调异常退出过滤器。</p>
 <p>health/dashboard 新增 <code>responseBufferSpills</code> 与 <code>responseBufferSpillBytes</code>。它们只表示资源保护统计，不表示响应被截断或账号已切换。Sub2API/runtime 不读取本地缓冲文件，账号选择仍由原有 priority 分桶和冷却状态决定。</p>
 <p>本轮过滤器 <code>npm test</code> 为 122/122。cpa2sub2api Python unittest 执行 52 项，47 项通过，5 项因缺少本机 CPA 适配器二进制跳过。没有修改本仓库调度代码或 VPS。</p></div>
+<<<<<<< HEAD
 </main>
 
+=======
+
+<section id="session-addendum-20261228" style="max-width:1080px;margin:30px auto 0;padding:0 4px">
+<h2>2026-12-28 会话补记：配置自动同步、updater 回滚与 41a4040</h2>
+<div style="border:1px solid #2d3948;border-left:5px solid #f6c453;background:#1d210f;padding:12px 16px;border-radius:8px;margin:14px 0"><b>结论：</b>这次不是 <code>config.yaml</code> 让自动同步失效。updater 在同 revision 5058cb7 定时重建后自动 promote 新 runtime（CLIProxyAPI v8.1.39/3fd0027、Mihomo v1.19.36）；旧长流未结束 + 新二进制/旧 bundle pin 不一致 + config-sync fresh 进程 8 秒探针拿不到 binary_commit → waiting。updater 30 分钟未 ready 后于 13:12:03 自动回滚旧镜像（v8.1.38/41c5a700）；13:12:28 config-sync 拿到 pin，13:18:39 ready。</div>
+<ul>
+<li><b>同步结果：</b>config-sync <code>status=ready</code>、<code>targets_synced=true</code>、sha <code>0ec82271…</code>、source <code>787b0460…</code>；TARGET-A 282 不变；TARGET-B 279→282（更新 263、新增 3）；audit 282/186 active/96 inactive。</li>
+<li><b>11:35 第一次候选失败用的是旧 279 配置</b>，12:41 预检 282 配置通过；因此不是新配置打坏 runtime，而是镜像层自动替换与 pin 竞态的叠加。</li>
+<li><b>41a4040 已于 14:20:53 自动升级成功：</b>CI 52307398853 通过；runtime <code>9b8b8990…</code>（v8.1.40/d7cf8b6）、config-sync <code>7d5b593e…</code>、updater <code>e69bc9d0…</code>；当前线上已自动切到 41a4040（14:20:53），updater 保持运行；旧镜像保留可回滚。新 updater 默认跳过同 revision 定时重建，runtime /health 在激活锁占用时立即返回 binary_commit；失败仍自动回滚。</li>
+<li><b>更新顺序：</b>先更新 updater 镜像（带守卫）→ 看 preflight/promote/rollback；或保存旧 image IDs 后成对更新 runtime+config-sync；若回滚，先 stop updater，避免下一小时重试。VPS 只上传四个白名单文件；镜像只走 Docker Hub。</li>
+<li><b>两个仍需人工确认：</b>① 本机 canonical <code>391d22c5…</code> 与 VPS 生效 raw sha <code>0ec82271…</code> 不是同一份字节，先确认来源，不要直接覆盖；② max_output_tokens 是另一条历史问题线，自动压缩不能扩大单次输出预算，本轮无 incomplete。</li>
+</ul>
+<p>完整图文见 <a href="VPS全链路部署与故障排查-20261209.html#incident-20261228">12-28 连串故障全复盘</a>、<a href="VPS全链路部署与故障排查-20261209.html#fault-tolerance-20261228">高容错与 41a4040 镜像更新</a>、<a href="VPS全链路部署与故障排查-20261209.html#session-feature-map-20261228">会话与双项目功能地图</a>；文字证据 <a href="断流与config-sync等待-诊断-20261228.md">诊断报告</a>。</p>
+</section>
+
+</main>
+
+<section id="session-limit-policy-correction-20261226"><h2>2026-12-26 上游轮次与输入项上限更正</h2>
+<p>历史文档中出现的 105 轮与会话自动轮换说明不代表当前行为。现行过滤器对明确的 session_turn_limit_exceeded 记录为终止拒绝，不切换 session ID 或自动重放。已观察到明确数值的输入项/轮次限制可按模型及可识别账号作用域学习并提前触发压缩信号。上游明确拒绝后，输入项路径最多执行一次安全尾部裁剪并重试。</p>
+<p>单图压缩仅响应上游明确的单图字节上限。未报大小限制时，图片原样转发。input item count limit 不触发图像压缩。Build pipeline 按 CLIProxyAPI 最新 release、CPAMP main、Sub2API main 在线解析并核对对应契约。此处 commit 只记录一次检查。</p>
+<p>详情见 <a href="Codex-max_output_tokens-incomplete与过滤器阈值-20261226.md">2026-12-26 诊断记录</a>。当前过滤器重载状态以该诊断记录最新条目为准。</p></section>
+>>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 </body></html>

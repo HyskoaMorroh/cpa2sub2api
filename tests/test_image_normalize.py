@@ -18,6 +18,189 @@ def sample_png(size, mode="RGB"):
 
 
 class ImageNormalizeTests(unittest.TestCase):
+    def test_permission_is_not_a_size_rejection(self):
+        for reason in ('Images larger than 16384 bytes are supported', 'Image exceeds 16384 bytes, but accepted',
+                       '支持图片大于 16384 字节', '单张图片大小超过 16384 字节，但可以上传'):
+            with self.subTest(reason=reason):
+                self.assertIsNone(_image_limit_from_error(reason.encode()))
+
+    def test_png_color_key_transparency_survives_reduction(self):
+        for mode, key in [('L', 0), ('RGB', (0, 0, 0))]:
+            with self.subTest(mode=mode):
+                source = Image.open(io.BytesIO(sample_png(160, mode)))
+                source.paste(key, (0, 0, 52, 52))
+                out = io.BytesIO()
+                source.save(out, format='PNG', transparency=key)
+                self.assertGreater(len(out.getvalue()), 16384)
+                reduced, fmt = image_normalize._shrink(out.getvalue(), 16384)
+                self.assertEqual(fmt, 'PNG')
+                self.assertLessEqual(len(reduced), 16384)
+                self.assertEqual(Image.open(io.BytesIO(reduced)).convert('RGBA').getpixel((2, 2))[3], 0)
+
+    def test_image_rejection_requires_end_of_stream(self):
+        import asyncio, json, zlib
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from official_cpa_runtime import _peek_image_error, _image_error_frame
+        reason = b'Image file is larger than 16384 bytes'
+        error = {'message': reason.decode()}
+        def frame(value):
+            return b'data: ' + json.dumps(value).encode() + b'\n\n'
+        rejected = frame({'type':'response.failed','response':{'error':error}})
+        tool = frame({'type':'response.output_item.added','item':{'type':'function_call'}})
+        for encoding in ('identity','gzip'):
+            for tail, allowed in ((tool,False),(b'data: [DONE]\n\n',True),(b': end\n\n',True),(b'data: {',False)):
+                with self.subTest(encoding=encoding, tail=tail[:25]):
+                    head, rest = rejected, tail
+                    if encoding == 'gzip':
+                        compressor = zlib.compressobj(wbits=31)
+                        head = compressor.compress(rejected) + compressor.flush(zlib.Z_SYNC_FLUSH)
+                        rest = compressor.compress(tail) + compressor.flush()
+                    content = SimpleNamespace(read=AsyncMock(side_effect=[head,rest,b'']), at_eof=lambda: False)
+                    response = SimpleNamespace(status=200, headers={'Content-Type':'text/event-stream','Content-Encoding':encoding}, content=content)
+                    self.assertEqual(asyncio.run(_peek_image_error(response)), (head+rest, reason if allowed else b''))
+        for extra in ({'content':'text'}, {'part':{'type':'text'}}, {'result':'x'}, {'text':{'value':'visible'}}, {'tool_call':{'name':'tool'}}):
+            for envelope in ({'type':'error','error':error,**extra},{'type':'response.failed','response':{'error':error,**extra}}):
+                self.assertEqual(_image_error_frame(frame(envelope)), b'')
+                self.assertIsNone(_image_limit_from_error(json.dumps(envelope).encode()))
+        opening = frame({'type':'response.created','response':{'text':{'format':{'type':'text'},'verbosity':'low'},'output':[]}})
+        self.assertEqual(_image_error_frame(opening + rejected), reason)
+
+    def test_broken_diagnostic_keeps_the_wire_prefix_and_vetoes_retry(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from official_cpa_runtime import _peek_image_error
+        raw = b'Image file is larger than 16384 bytes'
+        content = SimpleNamespace(read=AsyncMock(side_effect=[raw, OSError()]), at_eof=lambda: False)
+        response = SimpleNamespace(status=413, headers={'Content-Type': 'text/plain'}, content=content)
+        self.assertEqual(asyncio.run(_peek_image_error(response)), (raw, b''))
+
+    def test_auth_and_committed_responses_never_trigger_compatibility_replays(self):
+        import json
+        from official_cpa_runtime import _persistent_effort_fallback_body
+        request = b'{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"}}'
+        error = {'message': 'level "disabled" not supported. Image size exceeds maximum of 16384 bytes'}
+        encode = lambda value: json.dumps(value).encode()
+        self.assertIsNotNone(_persistent_effort_fallback_body(request, encode({'error': error})))
+        for rejected in [{'error': dict(error, code='auth_unavailable')},
+                         {'error': dict(error, message='no auth available. ' + error['message'])},
+                         {'error': error, 'response': {'item': {'type': 'function_call'}}},
+                         {'error': error, 'output': [{'type': 'message'}]},
+                         {'error': error, 'status': 'incomplete'}]:
+            self.assertIsNone(_persistent_effort_fallback_body(request, encode(rejected)))
+            self.assertIsNone(_image_limit_from_error(encode(rejected)))
+
+
+    def test_full_error_must_confirm_a_single_hard_image_limit(self):
+        for text in ('image size limit is 1MB. Total size of all images combined.',
+                     'Maximum image size: 16 MB. This is a recommendation only.',
+                     '图片限制为 10 MB。但此系所有图片的总大小，不是单张',
+                     'Each image exceeds 16 KB. Maximum image size is 12 KB.',
+                     'Image exceeds 16384 bytes. Quota exhausted.',
+                     'Image limit is 16 MB. This is not enforced.'):
+            with self.subTest(text=text):
+                self.assertIsNone(_image_limit_from_error(text.encode()))
+        for text, limit in [('此图片超过 20 MB，实际限制为 10 MB', 10000000),
+                            ('Image exceeds max size of 20 MB', 20000000),
+                            ('图片最大允许大小为 20MB', 20000000)]:
+            with self.subTest(text=text):
+                self.assertEqual(_image_limit_from_error(text.encode()), limit)
+
+    def test_compatibility_fallbacks_never_replay_conflicting_envelopes_or_bound_actions(self):
+        import json
+        from official_cpa_runtime import _image_error_frame, _persistent_effort_fallback_body
+        request = {'model': 'gpt-6.3-astra', 'reasoning': {'effort': 'disabled'}}
+        error = {'message': 'level "disabled" not supported. Image exceeds 16384 bytes'}
+        encode = lambda v: json.dumps(v).encode()
+        for extra in ({'status': 'cancelled'}, {'type': 'response.done'}, {'usage': {'output_tokens': 3}},
+                      {'response': {'usage': {'completion_tokens': 1}}}, {'error': dict(error, code='invalid_api_key')},
+                      {'code': 'insufficient_quota'}, {'response': {'code': 'session_turn_limit_exceeded'}},
+                      {'error': dict(error, detail='Recommendation only.')}, {'status': 'canceled'}):
+            with self.subTest(extra=extra):
+                value = encode({'error': error, **extra})
+                self.assertIsNone(_image_limit_from_error(value))
+                self.assertEqual(_image_error_frame(b'event: response.failed\ndata: ' + value + b'\n\n'), b'')
+                if 'Recommendation' not in str(extra):
+                    self.assertIsNone(_persistent_effort_fallback_body(encode(request), value))
+        for binding in ({'store': True}, {'conversation': 'bound'}, {'previous_response_id': 'id'}, {'background': True}):
+            with self.subTest(binding=binding):
+                self.assertIsNone(_persistent_effort_fallback_body(encode(dict(request, **binding)), encode({'error': error})))
+
+    def test_two_byte_figures_need_an_explicit_limit_and_non_image_periods_are_excluded(self):
+        for suffix in (' per message', ' per batch', ' for the entire request', ' per minute',
+                       '. This cap is disabled.', '，该限制已取消', '，每批次合计', '，按每条消息计算',
+                       ', limit is 12 KiB', ' per account', ' per API call', ' per conversation'):
+            with self.subTest(suffix=suffix):
+                self.assertIsNone(_image_limit_from_error(('Image size limit is 16 KiB' + suffix).encode()))
+        for message in ('Image is larger than 20 MB, actual limit is 16 MB',
+                        'Image size exceeds 16 MB (received 20 MB)', '此图片超过 20 MB，实际限制为 16 MB'):
+            self.assertEqual(_image_limit_from_error(message.encode()), 16000000)
+        self.assertIsNone(_image_limit_from_error(b'Image is larger than 20 MB, 16 MB'))
+
+    def test_model_modality_stream_limits_or_committed_actions_never_trigger_a_replay(self):
+        import json
+        from official_cpa_runtime import _image_error_frame, _persistent_effort_fallback_body
+        request = b'{"model":"gpt-6.3-astra","reasoning":{"effort":"disabled"}}'
+        message = 'level "disabled" not supported. Image exceeds 16384 bytes'
+        for other in ({'code': 'model_not_found'}, {'detail': 'Model example does not exist'},
+                      {'detail': '本站只收文本，请去掉图片、音频、文件等非文本内容'},
+                      {'code': 'unsupported_input_modality'}, {'message': 'This endpoint only accepts text'},
+                      {'type': 'upstream_stream_duration_exceeded'},
+                      {'detail': 'Upstream response exceeded the maximum stream duration'},
+                      {'message': 'Upstream HTTP/2 stream failed'}, {'type': 'response.function_call_arguments.delta'},
+                      {'status_code': 429}, {'http_status': '403'}, {'error': {'cause': {'code': 'model_not_found'}}},
+                      {'usage': {'output_tokens': 1}}, {'output': [{'type': 'function_call'}]}):
+            with self.subTest(conflicting_fields=list(other)):
+                rejected = json.dumps({'error': {'message': message}, 'response': other}).encode()
+                self.assertIsNone(_image_limit_from_error(rejected))
+                self.assertEqual(_image_error_frame(b'event: response.failed\ndata: ' + rejected + b'\n\n'), b'')
+                self.assertIsNone(_persistent_effort_fallback_body(request, rejected))
+
+    def test_conflicting_sse_event_and_payload_do_not_trigger_image_replay(self):
+        from official_cpa_runtime import _image_error_frame
+        data = b'data: {"type":"response.failed","error":{"message":"Image exceeds 16384 bytes"}}\n\n'
+        self.assertEqual(_image_error_frame(b'event: response.output_text.delta\n' + data), b'')
+        self.assertEqual(_image_error_frame(b'event: error\nevent: response.completed\n' + data), b'')
+        self.assertEqual(_image_error_frame(b'event: response.failed\n' + data), b'Image exceeds 16384 bytes')
+
+    def test_metadata_instructions_and_tool_arguments_are_not_photographs(self):
+        import copy
+        encoded = base64.b64encode(sample_png(128)).decode('ascii')
+        source = 'data:image/png;base64,' + encoded
+        item = {'type': 'input_image', 'image_url': source}
+        payload = {'metadata': {'image_url': source}, 'tools': [{'example': item.copy()}],
+                   'input': [{'type': 'custom_tool_call_output', 'output': [item.copy()]},
+                             {'type': 'function_call', 'arguments': {'image_url': source}}]}
+        original = copy.deepcopy(payload)
+        result, changed = image_normalize.normalize(payload, 16384)
+        self.assertEqual(changed, 1)
+        self.assertNotEqual(result['input'][0], original['input'][0])
+        self.assertEqual(result['input'][1], original['input'][1])
+        self.assertEqual(result['metadata'], original['metadata'])
+        self.assertEqual(result['tools'], original['tools'])
+
+    def test_specific_rejection_is_required_and_actual_size_is_never_the_cap(self):
+        for msg in ['Images exceeding 16 KiB are allowed', 'Image exceeds 16 KiB but is allowed',
+                    'Maximum image size of 16 KiB is recommended', 'Image exceeds 16 KiB, no restriction',
+                    '所有图片大小不能超过 16 KiB', '全部图片大小不能超过 16 KiB',
+                    'Image exceeds 16 KiB per request', 'Image exceeds 16 KiB, rejected for format only']:
+            with self.subTest(msg=msg):
+                self.assertIsNone(_image_limit_from_error(msg.encode()))
+        for msg in ['Image exceeds the maximum size of 16 KiB (received 40 KiB)',
+                    'Image must be less than 16384 bytes', 'Maximum size for each image is 16384 bytes',
+                    '每张图片大小不得超过 16384 字节', 'Image too large: max 16 KiB per image']:
+            with self.subTest(msg=msg):
+                self.assertEqual(_image_limit_from_error(msg.encode()), 16384)
+
+    def test_animated_input_is_not_flattened_into_a_single_frame(self):
+        frames = [Image.open(io.BytesIO(sample_png(128))).convert('RGB'), Image.new('RGB',(128,128),'red')]
+        buf = io.BytesIO()
+        frames[0].save(buf,format='GIF',save_all=True,append_images=frames[1:])
+        src = 'data:image/gif;base64,' + base64.b64encode(buf.getvalue()).decode()
+        self.assertGreater(len(buf.getvalue()), 8192)
+        self.assertEqual(image_normalize.normalize({'image_url': src},8192), ({'image_url': src},0))
+
     def test_all_inline_formats_fit_the_reported_limit(self):
         limit = 16384
         large = base64.b64encode(sample_png(128)).decode("ascii")
@@ -48,9 +231,102 @@ class ImageNormalizeTests(unittest.TestCase):
 
     def test_reported_limit_must_describe_the_image(self):
         self.assertIsNone(_image_limit_from_error(b'{"error":{"message":"Request body exceeds 16384 bytes"}}'))
+        self.assertIsNone(_image_limit_from_error(b"Maximum request body size is 64 MB; image upload was rejected"))
+        self.assertIsNone(_image_limit_from_error(b"Image resolution must be under 2048 pixels"))
         self.assertEqual(_image_limit_from_error(b"maximum image size of 16384 bytes"), 16384)
         self.assertEqual(_image_limit_from_error(b"Image must be smaller than 8192 bytes"), 8192)
+        self.assertEqual(_image_limit_from_error(b"Image file is larger than 16384 bytes"), 16384)
+        self.assertEqual(_image_limit_from_error(
+            b'model "gpt-6.3-astra" rejects images larger than 1048576 bytes (got 2745238 bytes)'
+        ), 1048576)
         self.assertEqual(_image_limit_from_error(b"limit is 512 bytes per image"), 512)
+        self.assertIsNone(_image_limit_from_error(b"no limit for image size, got 4 MB"))
+        self.assertIsNone(_image_limit_from_error(b"image is not limited, got 4 MB"))
+        self.assertEqual(_image_limit_from_error(b"image exceeds 5 MB"), 5_000_000)
+
+    def test_reject_unrelated_bytes_and_negated_limits(self):
+        for message in (
+            'Image upload rejected: request body exceeds 16384 bytes',
+            'Maximum total image size is 16384 bytes',
+            'All images combined must be under 16384 bytes',
+            'Image resolution limit is 2048 pixels (file size 16384 bytes)',
+            'Image dimensions exceed 2000 x 2000; received 16384 bytes',
+            'Image size is not limited to 16384 bytes',
+            'No maximum image size of 16384 bytes is enforced',
+            'Unsupported format: got 16384 bytes per image',
+            'Image exceeds the limit (got 16384 bytes)',
+            'Images larger than 2048 pixels (got 16384 bytes)',
+            '{"error":{"message":"Invalid image"},"metadata":{"limit":"16384 bytes"}}',
+            '{"error":{"code":"invalid_image","message":"request limit is 16384 bytes"}}',
+            'Image exceeds 0 bytes (got 16384 bytes)',
+        ):
+            with self.subTest(message=message):
+                self.assertIsNone(_image_limit_from_error(message.encode()))
+
+    def test_no_partial_or_state_bound_image_replay(self):
+        import json
+        from official_cpa_runtime import _image_retry_body
+        picture = 'data:image/png;base64,' + base64.b64encode(sample_png(128)).decode('ascii')
+        part = {'type': 'input_image', 'image_url': picture}
+        payload = {'input': [{'role': 'user', 'content': [part]}]}
+        reason = b'Image exceeds 16384 bytes'
+        for binding in ({'store': True}, {'conversation': 'bound'}, {'previous_response_id': 'previous'}):
+            with self.subTest(case=list(binding)):
+                self.assertIsNone(_image_retry_body(json.dumps(dict(payload, **binding)).encode(), reason))
+        payload['input'][0]['content'].append({'type': 'input_image', 'image_url':
+            'data:image/png;base64,' + base64.b64encode(b'broken' * 5000).decode('ascii')})
+        self.assertIsNone(_image_retry_body(json.dumps(payload).encode(), reason))
+
+    def test_single_output_item_prevents_image_replay(self):
+        import json
+        from official_cpa_runtime import _image_error_frame
+        for nested in (True, False):
+            event = {'type': 'response.failed', 'response': {'error': {'message': 'Image exceeds 16384 bytes'}}}
+            target = event['response'] if nested else event
+            target['item'] = {'type': 'function_call', 'name': 'demo'}
+            payload = json.dumps(event).encode()
+            self.assertIsNone(_image_limit_from_error(payload))
+            self.assertEqual(_image_error_frame(b'data: ' + payload + b'\n\n'), b'')
+
+    def test_no_html_request_totals_or_partial_envelope(self):
+        import json
+        from official_cpa_runtime import _image_error_frame
+        limit = 'Image exceeds 16384 bytes'
+        for message in ('  <html><p>' + limit + '</p></html>', limit + ' per API request',
+                        'Total upload: ' + limit, 'Image exceeds 16384 bytes across all attachments',
+                        'Image exceeds 16384 bytes for all images combined'):
+            with self.subTest(message=message):
+                self.assertIsNone(_image_limit_from_error(message.encode()))
+        event = {'type': 'response.failed', 'output_text': 'partial', 'response': {'error': {'message': limit}}}
+        self.assertEqual(_image_error_frame(b'data: ' + json.dumps(event).encode() + b'\n\n'), b'')
+
+    def test_positive_limit_with_explicit_scope(self):
+        for message in ('Image exceeds the allowed maximum of 16384 bytes.',
+                        'Each image must not exceed 16 KiB.', 'Max file size per image: 16KiB',
+                        'The image size limit is 16,384 bytes (got 49,353 bytes).',
+                        '单张图片大小不能超过 16 KiB，当前图片为 49353 bytes'):
+            with self.subTest(message=message):
+                self.assertEqual(_image_limit_from_error(message.encode()), 16384)
+
+    def test_explicit_image_limits_parse_decimal_and_binary_units(self):
+        cases = (
+            (b"maximum image size of 1,024 KiB", 1024 * 1024),
+            (b"image size limit: 1.5 MB", 1_500_000),
+            (b"Maximum size of 2 MiB for each image", 2 * 1024 * 1024),
+            (b"The limit is 512 KB per-image", 512_000),
+            (b"The maximum is 0.5 GB per image", 500_000_000),
+        )
+        for message, expected in cases:
+            with self.subTest(message=message.decode()):
+                self.assertEqual(_image_limit_from_error(message), expected)
+
+    def test_no_upstream_limit_means_inline_image_is_unchanged(self):
+        source = "data:image/png;base64," + base64.b64encode(sample_png(128)).decode("ascii")
+        request = {"image_url": source}
+        result, changed = image_normalize.normalize(request)
+        self.assertIs(result, request)
+        self.assertEqual(changed, 0)
+        self.assertEqual(result["image_url"], source)
 
     def test_an_encoding_still_over_the_cap_is_not_used(self):
         source = "data:image/png;base64," + base64.b64encode(sample_png(128, "RGBA")).decode("ascii")

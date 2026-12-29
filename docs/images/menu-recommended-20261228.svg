@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="570" viewBox="0 0 1200 570" role="img" aria-label="工具箱菜单推荐默认状态">
+<rect width="1200" height="570" fill="#f8fbff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+</marker>
+<filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+  <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#172033" flood-opacity="0.10"/>
+</filter>
+</defs>
+<text x="30" y="44" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="25" font-weight="700" fill="#0e2a5a" text-anchor="start">工具箱菜单 1–28：哪些是推荐默认常开，哪些不是开关</text>
+<text x="30" y="74" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="400" fill="#60708f" text-anchor="start">当前已处于推荐状态；换机/重置时运行菜单 28 即可（幂等，保留 27 设置）。</text>
+<rect x="30" y="100" width="560" height="376" rx="16" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<text x="52" y="136" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="20" font-weight="700" fill="#067647" text-anchor="start">推荐默认常开（当前均已开启）</text>
+<rect x="52" y="155" width="46" height="30" rx="9" fill="#067647"/>
+<text x="75" y="176" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">13</text>
+<text x="112" y="175" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#0e2a5a" text-anchor="start">智能分流</text>
+<text x="112" y="195" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12" font-weight="400" fill="#344563" text-anchor="start">AgentRouter 自动过滤，其他模型直连；无需每次命令</text>
+<rect x="52" y="209" width="46" height="30" rx="9" fill="#067647"/>
+<text x="75" y="230" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">15</text>
+<text x="112" y="229" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#0e2a5a" text-anchor="start">开机自动启动</text>
+<text x="112" y="249" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12" font-weight="400" fill="#344563" text-anchor="start">启动 VBS + CPA-Injector-SmartFilter-Health 计划任务</text>
+<rect x="52" y="263" width="46" height="30" rx="9" fill="#067647"/>
+<text x="75" y="284" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">19</text>
+<text x="112" y="283" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#0e2a5a" text-anchor="start">上下文守卫</text>
+<text x="112" y="303" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12" font-weight="400" fill="#344563" text-anchor="start">90 轮 / 800 输入项；按配置与学习限额提前触发原生压缩</text>
+<rect x="52" y="317" width="46" height="30" rx="9" fill="#067647"/>
+<text x="75" y="338" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">23</text>
+<text x="112" y="337" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#0e2a5a" text-anchor="start">CCR retrieve MCP</text>
+<text x="112" y="357" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12" font-weight="400" fill="#344563" text-anchor="start">Codex config.toml 注册；重启 Codex 后生效</text>
+<rect x="52" y="371" width="46" height="30" rx="9" fill="#067647"/>
+<text x="75" y="392" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">24</text>
+<text x="112" y="391" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#0e2a5a" text-anchor="start">CCR 持久上下文压缩</text>
+<text x="112" y="411" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12" font-weight="400" fill="#344563" text-anchor="start">requireRetrieveTool=true；39 次已压缩/替换</text>
+<rect x="52" y="425" width="46" height="30" rx="9" fill="#067647"/>
+<text x="75" y="446" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">28</text>
+<text x="112" y="445" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#0e2a5a" text-anchor="start">一键应用推荐最优状态</text>
+<text x="112" y="465" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12" font-weight="400" fill="#344563" text-anchor="start">13→15→19→23→24；幂等；保留 27 原设置</text>
+<rect x="610" y="100" width="560" height="180" rx="16" fill="#fff7ed" stroke="#fed7aa" stroke-width="1.5"/>
+<text x="632" y="136" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="20" font-weight="700" fill="#93370d" text-anchor="start">保持关闭 / 按需启用</text>
+<text x="632" y="170" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="14" font-weight="400" fill="#344563" text-anchor="start">27 主动折叠窗口：默认关闭。会改写可见历史、依赖摘录，</text>
+<text x="632" y="195" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="14" font-weight="400" fill="#344563" text-anchor="start">需要时先用 26 看控制页，再用 27 单独设置；28 不会改动它。</text>
+<text x="632" y="230" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="700" fill="#93370d" text-anchor="start">当前 turnWindow={}（关闭），保留原文最稳。</text>
+<text x="632" y="258" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#60708f" text-anchor="start">1–8 / 22 一次性或维护；9–12 / 21 / 25 / 26 只读诊断。</text>
+<rect x="610" y="298" width="560" height="178" rx="16" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="632" y="334" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="20" font-weight="700" fill="#175cd3" text-anchor="start">停用 / 修复入口（平时不用点）</text>
+<text x="632" y="367" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="14" font-weight="400" fill="#344563" text-anchor="start">14 停止分流并恢复直连 · 16 关闭开机自启 · 20 关闭守卫</text>
+<text x="632" y="393" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="14" font-weight="400" fill="#344563" text-anchor="start">18 修复 Codex 配置 · 23 重新注册 CCR MCP · 24 开启 CCR</text>
+<text x="632" y="427" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13.5" font-weight="700" fill="#175cd3" text-anchor="start">截图修正：原提示 [0-26] 已改为 [0-28]。</text>
+<text x="632" y="451" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#344563" text-anchor="start">当前核对：filter v39、autostart Ready、guard enabled、CCR enabled、MCP 匹配。</text>
+<text x="632" y="474" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="1" font-weight="400" fill="#172033" text-anchor="start"></text>
+<text x="30" y="518" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">持久化：路由/守卫/CCR 写入 .runtime JSON；开机自启写入 Startup VBS + 计划任务；CCR MCP 写入 Codex config.toml；重启后保持。</text>
+<text x="30" y="542" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#60708f" text-anchor="start">“默认最优”不等于“所有开关都开”：诊断/维护/停用项不是常开项；27 是保守的可选功能；28 负责一键恢复推荐组合。</text>
+</svg>

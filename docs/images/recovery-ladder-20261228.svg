@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="730" viewBox="0 0 1200 730" role="img" aria-label="恢复阶梯与禁止清单">
+<rect width="1200" height="730" fill="#f8fbff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+</marker>
+<filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+  <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#172033" flood-opacity="0.10"/>
+</filter>
+</defs>
+<text x="30" y="44" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="25" font-weight="700" fill="#0e2a5a" text-anchor="start">恢复阶梯：任何故障都按这 6 步走；先保可用，再找根因</text>
+<text x="30" y="74" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#60708f" text-anchor="start">恢复不是“重启更多东西”，而是用最小动作回到可验证状态；每一步都留下证据。</text>
+<rect x="30" y="100" width="365" height="205" rx="14" fill="#fff1f2" stroke="#fecdd3" stroke-width="1.5"/>
+<rect x="30" y="100" width="7" height="205" rx="3.5" fill="#b42318"/>
+<text x="52" y="130" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="18" font-weight="700" fill="#b42318" text-anchor="start">0 · 停手</text>
+<text x="52" y="155" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">不重启全部容器；不清空 state / CURRENT。</text>
+<text x="52" y="177" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">不手改 config.yaml、status、state。</text>
+<text x="52" y="199" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">不上传脚本 / .new / .bak / 候选文件。</text>
+<text x="52" y="221" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">不盲目 pull latest；不伪造 completed。</text>
+<line x1="396" y1="200" x2="413" y2="200" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<rect x="415" y="100" width="365" height="205" rx="14" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<rect x="415" y="100" width="7" height="205" rx="3.5" fill="#175cd3"/>
+<text x="437" y="130" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="18" font-weight="700" fill="#175cd3" text-anchor="start">1 · 取证</text>
+<text x="437" y="155" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">记录时间（UTC + 本地）、requestId、模型。</text>
+<text x="437" y="177" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">filter 9/25 + filter.log 最近事件。</text>
+<text x="437" y="199" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">config-sync status/log、runtime /health。</text>
+<text x="437" y="221" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">updater logs、docker images / digests。</text>
+<line x1="781" y1="200" x2="798" y2="200" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<rect x="800" y="100" width="365" height="205" rx="14" fill="#fffbeb" stroke="#fde68a" stroke-width="1.5"/>
+<rect x="800" y="100" width="7" height="205" rx="3.5" fill="#93370d"/>
+<text x="822" y="130" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="18" font-weight="700" fill="#93370d" text-anchor="start">2 · 分层</text>
+<text x="822" y="155" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">本机：filter / Clash / TUN / Codex UI。</text>
+<text x="822" y="177" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">网关：Sub2API / Cloudflare / nginx。</text>
+<text x="822" y="199" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">服务端：runtime / config-sync / 上游账号。</text>
+<text x="822" y="221" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">发布：updater / Docker Hub / 镜像 pin。</text>
+<rect x="30" y="325" width="365" height="205" rx="14" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<rect x="30" y="325" width="7" height="205" rx="3.5" fill="#067647"/>
+<text x="52" y="355" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="18" font-weight="700" fill="#067647" text-anchor="start">3 · 最小动作</text>
+<text x="52" y="380" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">本机：固定节点 / 暂停 TUN 做 A/B。</text>
+<text x="52" y="402" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">配置：等 pin，空闲后只重启 config-sync。</text>
+<text x="52" y="424" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">升级：看日志、自动回滚；必要时停 updater。</text>
+<text x="52" y="446" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">只动当前最可能的一层，一次只做一件事。</text>
+<line x1="396" y1="425" x2="413" y2="425" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<rect x="415" y="325" width="365" height="205" rx="14" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+<rect x="415" y="325" width="7" height="205" rx="3.5" fill="#067647"/>
+<text x="437" y="355" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="18" font-weight="700" fill="#067647" text-anchor="start">4 · 读回验收</text>
+<text x="437" y="380" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">真实请求 request-finished success。</text>
+<text x="437" y="402" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">filter active=0、lastStatus=200、retries 不涨。</text>
+<text x="437" y="424" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">config ready、targets_synced=true、读回计数一致。</text>
+<text x="437" y="446" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">runtime /health 的 consumer.commit 与镜像匹配。</text>
+<line x1="781" y1="425" x2="798" y2="425" stroke="#64748b" stroke-width="2.2" marker-end="url(#arrow)"/>
+<rect x="800" y="325" width="365" height="205" rx="14" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.5"/>
+<rect x="800" y="325" width="7" height="205" rx="3.5" fill="#6d28d9"/>
+<text x="822" y="355" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="18" font-weight="700" fill="#6d28d9" text-anchor="start">5 · 固化</text>
+<text x="822" y="380" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">把时间线、证据、动作写进报告 / HTML。</text>
+<text x="822" y="402" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">把一次性修复变成守卫、默认或自动回滚。</text>
+<text x="822" y="424" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">补一条回归或巡检项，防止下次重演。</text>
+<text x="822" y="446" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="400" fill="#344563" text-anchor="start">更新《故障自救手册》与验收清单。</text>
+<rect x="30" y="560" width="1140" height="148" rx="14" fill="#ffffff" stroke="#fecdd3"/>
+<text x="52" y="594" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="18" font-weight="700" fill="#b42318" text-anchor="start">禁止清单（做了只会让证据更少、恢复更慢）</text>
+<circle cx="60" cy="624" r="8" fill="#fee2e2"/>
+<text x="60" y="628" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#b42318" text-anchor="middle">×</text>
+<text x="76" y="628" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#7f1d1d" text-anchor="start">重启全部容器 / 重装项目</text>
+<circle cx="340" cy="624" r="8" fill="#fee2e2"/>
+<text x="340" y="628" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#b42318" text-anchor="middle">×</text>
+<text x="356" y="628" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#7f1d1d" text-anchor="start">清空 or 手改 state、CURRENT、STAGED</text>
+<circle cx="620" cy="624" r="8" fill="#fee2e2"/>
+<text x="620" y="628" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#b42318" text-anchor="middle">×</text>
+<text x="636" y="628" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#7f1d1d" text-anchor="start">手动编辑 config.yaml（唯一 canonical）</text>
+<circle cx="900" cy="624" r="8" fill="#fee2e2"/>
+<text x="900" y="628" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#b42318" text-anchor="middle">×</text>
+<text x="916" y="628" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#7f1d1d" text-anchor="start">上传脚本、.new、.bak、候选文件到 VPS</text>
+<circle cx="60" cy="658" r="8" fill="#fee2e2"/>
+<text x="60" y="662" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#b42318" text-anchor="middle">×</text>
+<text x="76" y="662" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#7f1d1d" text-anchor="start">单独 pull/recreate runtime</text>
+<circle cx="340" cy="658" r="8" fill="#fee2e2"/>
+<text x="340" y="662" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#b42318" text-anchor="middle">×</text>
+<text x="356" y="662" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#7f1d1d" text-anchor="start">伪造 completed / 重放已交付内容</text>
+<circle cx="620" cy="658" r="8" fill="#fee2e2"/>
+<text x="620" y="662" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="13" font-weight="700" fill="#b42318" text-anchor="middle">×</text>
+<text x="636" y="662" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="12.5" font-weight="400" fill="#7f1d1d" text-anchor="start">把所有错误都归咎于 max_output_tokens</text>
+</svg>

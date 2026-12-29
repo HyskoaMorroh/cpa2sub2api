@@ -1,7 +1,37 @@
 # 模型处理规则（2026-12-10 现行唯一版本）
 
+> 2026-12-29 · 上游流中断语义修复：上游 HTTP 200 在 JSON/SSE 输出中途断开时，runtime 现在显式关闭已提交的下游 transport，客户端观察到不完整传输并可由上层有限重试；正常 EOF、图片直连和既有函数/变量保持不变。详见 [上游流中断误判修复](docs/Codex-上游流中断误判修复-20261229.md)。
+> 2026-12-29 · 在线上游与重大 BUG 复核见 [在线上游与重大 BUG 复核](docs/Codex-20261229-在线上游与重大BUG复核.md)，记录在线提交绑定、图片限制边界和全量回归结果。
+
+> 2026-12-30 · 过滤器 v46（当前运行，12.8.0）· 停启直连修复：空闲/自动停止（`--if-idle`）不再恢复直连，只有显式停止才恢复；新增接入时间与 Codex 旧进程绕过检测（菜单 31 / `codex-route-check`），watcher 可自动恢复；v44 的 UTF-8 乱码、误重启与 import-plan 警告修复继续保留。详见 [v46 过滤器停启直连与 Codex 接入保护](docs/Codex-v46-过滤器停启直连与Codex接入保护-20261230.md)。VPS 配置和镜像仍按安全规则未动。
+
+> 2026-12-30 · Python 回归入口修复：新增 `tests/__init__.py`，并将两个跨测试模块引用改为包内导入，同时保留直接运行测试文件的兼容回退。现在 `python -B -m unittest discover -s tests -t . -q` 实测 **163 项通过、6 项按环境跳过、0 失败**。
+
+> 2026-12-30 · 恢复直连与图文整合：要直连请用菜单 **14**（或 `-Action smart-stop` / 普通 `node filter.cjs stop`）；v46 的 `stop --if-idle` 默认保留 18181，不能当作直连开关。此前沟通背景、v41–v46 版本、命令、现场/修复后截图与整本《故障自救手册》已并入 [VPS 图文教程第五部分](docs/VPS全链路部署与故障排查-20261209.html#part-5) 和 [故障自救手册 §13](docs/故障自救手册-20261228.html#v42-v46-history)。
+
+> 2026-12-30 · 过滤器 v44（历史阶段）· 工具箱接入修复：中文控制台 GBK 解码 Node UTF-8 导致 status JSON 不可读，菜单 13 曾反复停启并报“无法确认新实例已接管”，菜单 29/30 乱码；已统一 UTF-8 读取并增加端口连通保护，旧 watcher 循环已消除，缺失的可选 import-plan 不再告警。详见 [v44 接入失败与中文乱码修复](docs/Codex-v44-接入失败与中文乱码修复-20261230.md)。
+
+> 2026-12-29 · 过滤器 v43（v44 前序）：v42 实时学习器已于 12:14 随 v43 安全重载上线，`filterVersion=43`、`observer.status=ready`；v43 另纳入原会话断流与压缩保护、Pirten 历史脱敏适配、在线重试策略契约。详见 [Codex-v43 原会话断流与压缩保护](docs/Codex-v43-原会话断流与压缩保护-20261229.md)。VPS 配置和镜像仍按安全规则未动。
+
+> 2026-12-29 · 过滤器 v42：新增实时学习器，从本机 Codex/CC Switch 日志与只读 Sub2API 错误详情学习渠道能力/模型限额，并修复 4342（api.pirten.com）“本站只收文本”通用 400 不被重试的问题；原生压缩 400 重试保留。**配置侧发现漂移：** Sub2API 已有 `api.pirten.com` 三个账号，但本地 `cpa-injector/config.yaml` 与 `accounts.txt` 均无该站点；本机观测台只告警，不自动改配置/账号，未上传或重启 VPS。完整证据与上线前置条件见 [Codex 错误全量排查与 v42 实时渠道学习](docs/Codex错误全量排查与v42实时渠道学习-20261229.md)。
+
+> [2026-12-28 逐站核对与双站候选](docs/网页并集与双站候选验收-20261228.md) · [一次性服务与并发](docs/一次性双站生成与并发一致性-20261228.md)。网页验收未通过，仅供本地复核。
+
+> cpa2sub2api 在响应已含输出、工具项或明确认证不可用时阻止 Persistent 参数回退和图片重发。过滤器 v39 在收到 auth_unavailable 时停止本层重发。HTTP 400 只有通用 upstream_error 或参数拒绝时保留错误。HTTP 200 返回 HTML 时，符合条件的请求最多重试一次，仍收到 HTML 则返回 upstream_html_response。流式 internal_server_error 仅在未交付、无状态绑定、无工具执行迹象且无业务拒绝时尝试一次恢复。已观察到服务端搜索等操作后提前断流不重放。
+
+> 本地改动，尚未远程更新。过滤器 v38 仅对空正文且有有效等待时间的 HTTP 429 新增有限退避。输入项折叠前检查整条工具链，缺失、重号、类型不匹配或包含附件时保留原请求。两端图片回退都识别单个输出项。已出现工具项时不因图片或输入项超限重新发送。运行版本以工具箱 9 为准。
+
+
+> 本地改动，尚未远程更新。v37 在 HTTP 400 仅含通用 upstream_error 时原样返回。有明确断流证据时保留有限重试。工具箱第 25 项分别统计请求预算、上游回报差异和输出用量，按回报优先、请求次之比较。未知预算不推断。
+
+> 2026-12-28 更新 · 本地改动，尚未远程更新。原图直连，明确单图超限且无输出才允许回退。跨层去重需透传 x-cpa-image-retried，渠道识别需可信 x-cpa-route-id。运行版本按工具箱 9 核对。 [连续性、验收与回退](docs/Codex连续性与图片按需回退-20261228.md)。v36 增量包括可选的 turnWindow 窗口规划、流开场预算关联、退避策略恢复与图片重发保护，详细开关见链接。
+
 > 本文件取代此前所有模型规则说明。旧文件中的“只保留文本模型”“排除 image/embedding”“flash 整类删除”“无证据回退全量目录”等说法全部作废。
 
+
+本地改动，尚未远程更新。见 [2026-12-26 逐站模型与双站路由核查](docs/逐站模型与双站路由核查-20261226.md)。离线转换 288 条路由，248 条启用。全站采集和双站调用尚未验收。
+
+Codex 的 response.incomplete / reason=max_output_tokens 诊断入口见 [2026-12-26 记录](docs/Codex-max_output_tokens-incomplete与过滤器阈值-20261226.md)。历史五条失败仍无法区分输出预算与上下文边界。2026-12-26 本地 unittest 在动态上游契约和已编译 CPA adapter 下通过 102 项，跳过 6 项可选依赖测试。cpa-injector v28 为未部署源码；21:26 UTC 本机过滤器仍是 v24 且有活动请求，故新观测尚未验证在线效果。
 
 ## 0. 修改配置文件后执行什么（先看这张图）
 
@@ -198,14 +228,6 @@ docker compose --profile official-cpa up -d --force-recreate --no-deps watchtowe
 
 此后不再需要手工为每次发版停止 updater 或手动 pull/recreate runtime/config-sync。updater 容器内通过 `.env` 的绝对路径 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 调用 Compose，避免相对 `./config.yaml` 被解析到宿主机错误目录 `/deploy`。
 
-#### 同 revision 的定时重建默认不自动 promote
-
-Docker Hub 的 `latest` 可能被定时任务用**相同 git revision 再次重建**（换入更新的 CLIProxyAPI/Mihomo/基础镜像），digest 会变而 revision label 不变。把它当成普通发版替换正在服务的 runtime，可能出现“新候选健康检查不 ready、旧状态 pin 切换不过来”的风险。updater 现在比较候选与当前镜像的 `org.opencontainers.image.revision`：**runtime 与 config-sync 都只是同 revision 重建时跳过本次 promote，保留已经验证过的当前容器**；真正的新 commit 才进入预检/切换。
-
-确认过某次同 revision 重建可用、要显式升级时，在 updater 环境里设 `ALLOW_SAME_REVISION_REBUILD=1`（compose 的 `cpa2sub2api-image-updater.environment`，改后重建 updater）。否则保持默认值 `0`。更新后仍按原流程：先预检，再切换，失败自动回滚。
-
-另外，runtime `/health` 在激活锁被占用（drain、探测新二进制或启动 consumer）时会**立即返回 `status: starting` 的 503 并带 `binary_commit`/`consumer.commit`**，不再让 config-sync 的 8 秒探针排在 30 秒激活流程后面。正常 ready 后仍返回原来的 ready 结构；config-sync 继续只接受 40 位 commit，不放宽 pin 校验。
-
 VPS 只保留：
 
 ```text
@@ -297,26 +319,17 @@ status.sha == sha256sum config.yaml
 
 ![图片超限处理流程](docs/images/image-compression-flow.png)
 
-2026-12-24 起，流式响应也按同一原则处理：**只有捕获到上游明确的图片字节上限才压缩；没有限制或未超限时保持请求原样**（不同上游站能力不同，不做统一预压缩）。
+当前不是预先压缩，而是：
 
 ```text
-上游 200 SSE response.failed（尚未交付任何输出内容）：
-  解析错误中的 <number> bytes
-  → 只压缩超过该限值的内联图片
-  → 用新的路由 Pin 重试一次
-
-上游 HTTP 400/413：
-  解析 <number> bytes
-  → 只压缩超过该限值的内联图片
-  → 重试一次
-
-上游正常 / 无图片限制 / 原图未超限：
-  请求体不改写，直接成功
+先原图转发
+→ 上游 HTTP 400/413，或内容交付前的 HTTP 200 SSE response.failed
+→ 只接受错误中明确的单图大小数值和单位（bytes、KB/MB 等）
+→ 只压缩超限的 JSON 内联图片，不改写远程图片 URL
+→ 重试一次
 ```
 
-2026-12-24 01:19 的请求 92 就是 200 SSE `response.failed` 的图片超限（1,424,578 字节 PNG 在 `custom_tool_call_output.output` 中），此前只处理 HTTP 400/413 因而失败；同内容请求 95 恰好收到 400，runtime 才在 01:19:45 降采样并重试成功。现在两种响应形态都只在错误给出具体限值后才压缩。
-
-如果原图都不超过 1MiB：
+如果上游没有限制，或者原图没超限：
 
 ```text
 不压缩，直接成功
@@ -327,6 +340,8 @@ status.sha == sha256sum config.yaml
 ```text
 无法解析限制，不压缩，返回上游错误
 ```
+
+解析器会拒绝否定句作为额度证据，例如 no limit for image size、image is not limited 不会触发有损压缩。image exceeds 5 MB 这类明确正向拒绝会解析为 5,000,000 字节并只重试超限的内嵌图片。
 
 ### 压缩规则
 
@@ -622,22 +637,24 @@ python cpa_account_injector.py --add-new-upstreams --target official `
   --config config.yaml --accounts accounts.txt --sites custom_models.yaml
 ```
 
-默认独立输出 `out/config.official.add-only.yaml`（V8 时 `out/config.official.add-only.v8.yaml`）。该模式会**只对新增上游逐类型在线检测**，只把检测通过、可用的类型写入；原有上游不探活、不更新。`openai-compatibility` 只允许使用 Claude/Codex/Grok/DeepSeek/Gemini/Kimi 六系列，其他型号不写入。**legacy 与 V8 都支持**，沿用原项目的 `--output-format auto|legacy|v8` 规则（V8 输入 auto 输出 V8）。必须在线，不能用 `--offline`/`--dry-run`；拒绝 `--in-place`、native、站点抓取/刷新和常规输出路径冲突。无新增上游或检测失败时不写文件；GUI 对应“只新增上游（独立文件）”按钮。完整规则见[独立只新增上游配置生成](docs/独立只新增上游配置生成-20261217.md)。
+默认独立输出 `out/config.official.add-only.yaml`（V8 时 `out/config.official.add-only.v8.yaml`）。该模式会**只对新增上游逐类型在线检测**，只把检测通过、可用的类型写入；原有上游不探活、不更新。`openai-compatibility` 按 CPA Injector 图文指南第 10.4 节矩阵只接受 OpenAI/Codex、Claude、Gemini 三家族，Grok、DeepSeek、Kimi 不进入该段。**legacy 与 V8 都支持**，沿用原项目的 `--output-format auto|legacy|v8` 规则（V8 输入 auto 输出 V8）。必须在线，不能用 `--offline`/`--dry-run`；拒绝 `--in-place`、native、站点抓取/刷新和常规输出路径冲突。无新增上游或检测失败时不写文件；GUI 对应“只新增上游（独立文件）”按钮。完整规则见[独立只新增上游配置生成](docs/独立只新增上游配置生成-20261217.md)。
 
 ## 1. 五类证据
 
 | 标记 | 含义 | 来源 |
 |---|---|---|
 | A | 网站公开/登录模型清单 | 网站模型页、登录后页面 |
-| A′ | LinuxDo 人工辅助清单 | 截图目录，人工辅助登录 |
+| A′ | LinuxDo 运营截图清单 | 网页采集失败（非人机验证）后，按站点和类型读取配置的截图 OCR；不是登录回执 |
 | B | 在线检测清单 | `/v1/models`，带站点真实请求头 |
 | H | 历史证据 | 上次成功检测/网站清单 |
-| M | 人工证据文件 | `model_evidence.json` |
+| M | 人工对照材料 | 用户提供的 PDF、DOCX 或截图，仅用于偏差核验 |
+
+Sub2API 上游站点页没有模型表，跳过网页登录，只对对应凭据执行只读 `GET /v1/models` 获取 B。前端 `model_mapping` 是配置转换结果，不是上游网站清单 A。网页登录遇到人机验证时暂停本站，不自动勾选，也不回退到截图 OCR。完整规则见[目录来源与网页采集规则](docs/模型目录来源与网页采集规则-20261226.md)。
 
 ## 2. 处理总原则
 
 ```text
-A / A′ / B / H / M 取并集
+A / A′ / B / H 按矩阵条件取并集；M 只用于偏差核验
 → 按 host + section 对应类型过滤
 → 按产品系列取最新两代
 → 低档词过滤
@@ -657,14 +674,14 @@ A / A′ / B / H / M 取并集
 
 ## 3. 情况矩阵
 
-| 情况 | A/A′ | B | H/M | 处理 | 结果 |
+| 情况 | A/A′ | B | H | 处理 | 结果 |
 |---|---|---|---|---|---|
 | 1 | 有 | 200 有 | 可选 | 并集 → 两代 | 正常显示 |
 | 2 | 有 | 200 不同 | 可选 | 并集，不互删 | 两边候选 |
 | 3 | 有 | 401/403/429/超时 | 可选 | 保留 A/A′ | 只降优先级 |
 | 4 | 有 | 200 空 | 可选 | 保留 A/A′ | 不覆盖 |
 | 5 | 无 | 200 有 | 可选 | 用 B | 正常显示 |
-| 6 | 无 | 失败 | 有 H/M | 用 H/M | 恢复 |
+| 6 | 无 | 失败 | 有 H | 用 H | 恢复 |
 | 7 | 无 | 失败 | 无 | placeholder | 停用 |
 | 8 | 临时停站 | 不探活 | 有 H | 历史模型 + 停用 | 恢复后重核 |
 | 9 | 临时停站 | 不探活 | 无 H | placeholder | 停用 |
@@ -681,14 +698,14 @@ A / A′ / B / H / M 取并集
 优先级：
 
 ```text
-本 Key 自己成功 > 同站其他 Key 成功 > A/A′ > H/M > placeholder
+本 Key 自己成功 > 同站其他 Key 成功 > A/A′ > H > placeholder
 ```
 
 不删除上游、Key、整个 section；充值或恢复后自动提高优先级。
 
 ## 5. 无证据与人工证据
 
-没有新鲜 A/A′/B/M 时，先回退到源配置中的 H（历史）模型。源条目满足以下条件时保留原模型和启用状态：
+没有新鲜 A/A′/B 时，按矩阵检查源配置中的 H（历史）证据。M（人工对照材料）不进入候选，也不能用于恢复模型。源条目满足以下条件时保留原模型和启用状态：
 
 ```text
 有 models
@@ -704,32 +721,7 @@ weight: 0
 excluded-models: ["*"]
 ```
 
-新增：
-
-```text
-model_evidence.json
-```
-
-```json
-{
-  "evidence": [
-    {
-      "host": "UPSTREAM-11",
-      "section": "codex-api-key",
-      "models": ["gpt-6.2-sol"],
-      "source": "manual"
-    }
-  ]
-}
-```
-
-M 文件补充后：
-
-```text
-按 host + section 匹配
-→ 恢复正常处理
-→ 不再 placeholder
-```
+人工 PDF、DOCX、截图和工作簿只用于差异审计。不得把 M 文件里的模型名写入生成候选；缺少 A/A′/B/H 时按矩阵生成 placeholder。
 
 ## 6. 404
 
@@ -788,7 +780,7 @@ image / vision / embedding / audio / video / transcribe / content-safety
 | Codex | astra/sol/terra/luna/vega/generic/新后缀 | **按产品系列**各留最新两代（不设跨系列下限） | generic 是独立线；-agt/-any 双名 |
 | Claude | opus/sonnet/haiku/mythos/fable | **按产品系列**各留最新两代（不设全局 family 下限） | haiku 不是低档 |
 | Gemini | argon/carbon/hydrogen/neon/pro/flash | **按产品系列**各留最新两代（不设跨系列下限） | flash 只保留最高等级 |
-| OpenAI 兼容 | Claude/Codex/Grok/DeepSeek/Gemini/Kimi 六系列 | 每一系列内再**按产品系列**分别两代 | 一站一条，多 Key 在 api-key-entries；六系列以外不写 |
+| OpenAI 兼容 | OpenAI/Codex、Claude、Gemini 三家族 | 每一家族内再**按产品系列**分别两代 | 一站一条，多 Key 在 api-key-entries；其他家族不写 |
 
 证据对应：
 
@@ -880,7 +872,7 @@ A/A′/B 出现
 ## 12. 最终显示链路
 
 ```text
-A / A′ / B / H / M
+A / A′ / B / H 按矩阵条件合并；M 仅用于差异报告
 → 并集
 → 类型过滤
 → 产品系列两代
@@ -904,11 +896,13 @@ custom_models 全量兜底
 
 ## 人工截图 OCR 状态
 
-项目内已内置 tools/tesseract（Tesseract 5.4 + 中英文语言包）；没有同名 sidecar 时自动 OCR，有 sidecar 时优先 sidecar；复制到其他电脑无需另装。OCR 只提取模型名，仍按类型/两代/低档/flash 过滤。
+截图 OCR 依赖运行环境提供的 Tesseract 或同名 sidecar。Tesseract 二进制不随项目源码或镜像发布，避免把平台专用二进制和语言包写入版本库。OCR 只提取模型名，仍按类型/两代/低档/flash 过滤。
 
 ## 人工截图优先级
 
-人工截图 A′ 只作为最后兜底：在线检测 B 或网站清单 A/历史 H 存在时不读取截图；以后在线检测到新模型时截图自动失效，不会旧图污染新配置。
+现行矩阵只把 LinuxDo 的已配置截图作为 A′ 来源。先尝试该站完整网页目录，只有实际失败且原因不是人机验证，并且站点与类型都有截图记录时才进行 OCR。遇到人机验证时暂停本站，不自动勾选，不执行截图回退。A′ 按矩阵参与证据合并，不因 B 或 H 已存在而跳过。
+
+Sub2API 上游站点页没有上游模型表。cpa-injector 对这些站跳过网页登录，只通过对应凭据执行只读 GET /v1/models 获取 B。Sub2API 前端的 model_mapping 是配置转换后的下游结果，不能当作上游网站清单 A。完整边界见[目录来源与网页采集规则](docs/模型目录来源与网页采集规则-20261226.md)。
 
 ## 配置更新命令（通用）
 
@@ -1138,9 +1132,9 @@ AnyRouter 的 Too many active login sessions 归类为 session_limit，停止该
 
 ## 0.21 与本地上下文守卫/CC Switch 的边界（2026-12-19）
 
-本项目的 Sub2API/runtime 负责上游账户路由；Codex 的 105 轮、1000 输入项上限已由 cpa-injector 本机过滤器（agentrouter-codex-filter）的 context guard 在请求离开本机前处理：在下一次成功 response.completed 中只把 usage.total_tokens 改为当前 Codex 自动压缩阈值+1，触发 Codex 原生压缩。该守卫在 Sub2API 之前，因此 CC Switch 无论选择 Sub2API、官方 CPA 还是其它合规 HTTPS/本机 provider，只要 Codex 经过 127.0.0.1:18181，守卫都生效；Sub2API 不需要识别或重写这个 usage。不要在本项目侧再叠加同一计数，避免双计数。详见 cpa-injector/docs/上下文守卫-自动压缩-20261219.md。
+本项目的 Sub2API/runtime 负责上游账户路由。本段记录 2026-12-19 当时的本机守卫设计。2026-12-26 的源码复核更正了 session_turn_limit_exceeded 的处理方式，现行边界见 0.23 与当天诊断记录。
 
-## 0.22 上下文守卫与上游自动轮换协作（2026-12-20）
+## 0.22 上下文守卫与上游错误协作的历史记录（2026-12-20，硬限额规则见 0.23）
 
 本轮未修改本仓库调度代码：`remap_priority`/`domain_buckets` 的严格优先级分桶是同域名多 Key 冗余的原有设计（`tool.py` 的注释说明）。Sub2API 只调度最小 priority 桶，同桶失败/冷却后才降桶；输出后 `stream_failed_after_output` 不能重放。cpa-injector 使用两级缓冲：历史 `bufferModels` 依据最小轮次选择模式；重新发生输出后断流的模型升级到 `bufferAlwaysModels`，缓冲请求在内容交付前失败才重试。CCR 持久 store 与 retrieve MCP 的实现属于本机 cpa-injector。本轮没有修改本仓库调度代码、部署配置或 VPS。详见 [上下文守卫与上游自动轮换协作](docs/上下文守卫与上游自动轮换-协作说明-20261220.html)。如需改本仓库代码，必须 GitHub push + Docker Hub 镜像 + VPS 重建容器后生效。
 
@@ -1282,13 +1276,85 @@ official runtime 现在对 `/r/<40位route_id>/...` 路由的上游响应统一�
 
 本地改动，尚未推送、构建镜像或部署 VPS；未修改 `.env`、生产配置或 `cpa-injector`。`account_parity.py` 当前不在 Docker 镜像 COPY 列表内，属于仓库/运维侧只读工具；`config-sync/entrypoint.sh` 的状态字段也需下次重建 config-sync 镜像后生效。旧 mapping 只是 compaction 被固定到 4170 的路径条件，不是 `invalid_prompt` 的充分原因；清掉快照后仍需复测。
 
-## 2026-12-23 发布与 VPS 更新记录
 
-- GitHub `master` 镜像构建点：`b733dd89c66f607e7f2a37325b2b5fff1939b977`（前一提交 `6363e5a373f4b313d3161af6bb2fbb1895978851`）；其后仅有 docs-only 发布记录提交，当前 HEAD 以 `git log -1` 为准。
-- CI run [`51347354009`](https://github.com/HyskoaMorroh/cpa2sub2api/actions/runs/51347354009) 全绿（resolve、Python 3.9/3.12/3.13 测试、build、config-sync、updater）。
-- Docker Hub（`swhesong`，`linux/amd64` + `linux/arm64`）已推送 `latest` 与 `sha-b733dd89c66f607e7f2a37325b2b5fff1939b977`：
-  - `cpa2sub2api` digest `sha256:1f79b2f8c9a41887d9b6aad94b7e68144710a90dc7813697815e47918edd31f6`
-  - `cpa2sub2api-config-sync` digest `sha256:79cd49c6235bd5f9c7dbe1da278d25b3a64f77e1d3a030f6678195281e5e555b`
-  - `cpa2sub2api-updater` digest `sha256:59f4ee58a5fda12100bbf0978d7e5ee98c0d454cec8846c6abe3d6f5228f6e4f`
-- 首次 CI run `51346448695` 在 resolve 步骤因 `python scripts/*.py` 的 `sys.path` 不含仓库根而 `ModuleNotFoundError`；`b733dd8` 已修复并加 clean-cwd 回归。
-- VPS 建议通过既有 `cpa2sub2api-image-updater` 立即预检/切换（会成对更新 runtime/config-sync，失败自动回滚）；完整只读验收、手动兜底、回滚与账号审计命令见 [发布与VPS更新-20261223.md](docs/发布与VPS更新-20261223.md)。本次未登录 VPS、未执行 VPS 更新。
+## 2026-12-25 默认生成保留停用占位
+CPA-injector 的本地候选现保留纯占位为停用状态。接收前仍需验证生成契约与当前运行时 revision，确认启停差异、账号映射和目标站只读回查。未远程更新。见 [输入验收说明](docs/默认生成零权重占位修复-20261225.md)。
+
+## 0.23 上游限制观测与动态契约更正（2026-12-26）
+
+- 更正 0.15、0.21 与 0.22 中沿用的固定轮次数和自动 session 轮换说明。当前 session_turn_limit_exceeded 是明确的会话硬拒绝，过滤器记录并在后续请求前按已学习策略触发原生压缩，不自动换 session ID 重放失败调用。自动换 ID 可能丢失服务端上下文或重复工具调用。
+- 明确 Maximum of N items allowed in input 后，过滤器按模型及可识别账号记录精确证据。常规守卫预先发压缩信号。命中上游硬拒绝时最多一次裁剪历史并保留连贯尾部重试。输入项限制不触发图片压缩。
+- 图片处理分离于上下文输入项限制。只有上游明示单图字节上限且内嵌图片实测超限时才缩小超限图片。没有大小限制时原请求体直连。远程图片 URL 保持原样。
+- 2026-12-26 22:02 UTC 的只读 GitHub 复核得到 [CLIProxyAPI 最新 release](https://github.com/router-for-me/CLIProxyAPI/releases/latest) 在 22:02 UTC 为 v8.1.38/commit 41c5a700726273757b3b754fea054f6ebc31e68d，当时 main head 相同。[CPAMP main](https://github.com/cpamp-hq/cpamp/tree/main) 为 0b7a8c15a198f840da35a5f7fcde92069b270585，[Sub2API main](https://github.com/Wei-Shaw/sub2api/tree/main) 为 c14f577e87fa1fcea28d9b4c1a88f17658d03ae6。后续构建动态解析 CLIProxyAPI 最新 release 与其余两个项目的 main，然后校验解析 commit 和生成契约一致。这里的 SHA 是一次核验记录，不是运行时固定 pin。
+- 这次只修改本机源码、测试和文档。没有推送、构建或部署镜像，没有修改 VPS 配置文件。
+
+## 2026-12-27 逐站目录并集与下游候选复核
+
+规则前审计有 24 组完整在线目录，176 条站点类型模型项。规则后隔离候选含 239 个配置条目、288 个凭据和 700 条模型注册。下游候选 288 条路由中 245 条启用、43 条停用，814 条映射中 803 条启用。账号同步、VPS 文件和运行时均未更改。详细边界、版本快照和差异工作簿见[本轮复核记录](docs/逐站目录并集与下游路由候选复核-20261227.md)。
+
+## 0.24 2026-12-27 上游限额观察与图片直连边界
+
+任务书中的 1000 input 项、105 次模型回复、HTTP/2 流中断和最长流时长属于不同故障。输入项和会话轮次由 cpa-injector 的上下文守卫学习和提前压缩。图片处理不参与这两种恢复。
+
+official runtime 只在上游明确拒绝单图字节上限、且请求中至少有一张超限内嵌图时做有损压缩和条件重试。没有明确单图上限时保持原请求体。远程图片 URL 不抓取、不改写。总请求体字节、分辨率上限、普通 400 和“没有图片大小限制”等文案不会触发压缩。
+
+2026-12-27 19:40 UTC 核验的 CLIProxyAPI release 为 v8.1.39，提交 3fd0027da3ff6dd85e2f8d9e5d07a7c0e0908789。Sub2API main 为 efc24fdc0bc22376cb0c5652960c4637269155b9。CPAMP main 为 f911170fc74c24216ad8bb68178b5e06ee551b17。此处为日期快照，构建解析仍动态跟随在线 release/main 并验证相同提交，不把 SHA 固定成永久版本。
+
+Python 3.14 完整 unittest 现为 105 项全部通过、0 项跳过。此前 6 项依赖 CLIProxyAPI 二进制的环回用例，已使用由 GitHub 最新 release 动态解析并构建的临时测试二进制补跑。代码、README 与 VPS 教程均为本地改动，未修改 .env、生产 config.yaml、docker-compose.yml、nginx.conf 或 VPS，也未发布镜像。详见 [本轮限额与图片回退记录](docs/Codex断流限额与图片回退-20261227.md)。
+
+## 2026-12-28 一次性双站生成与并发一致性
+
+一次性服务默认只生成本地文件，不同步账号也不激活 Runtime。显式双站同步时，两站共用同一有效并发计划，依次取 CLI --concurrency、settings.json 的 default_concurrency 或默认 3。目标失败会停止流程，但不构成跨站回滚。细节见[一次性双站生成与并发一致性](docs/一次性双站生成与并发一致性-20261228.md)。本地改动，尚未远程更新。
+
+
+## 2026-12-29 · v40 请求诊断
+
+本地改动，尚未远程更新。过滤器 v40 在改写历史前固定会话和窗口，按本轮响应渠道核对容量，区分主动折叠、拒绝后折叠和原生压缩。图片先传原图，仅在明确单图字节限制且可安全重发时尝试一次。网关仅在兼容回退完整成功后记忆参数。运行版本以工具箱第 9 项为准。缺少 completed 状态的 response.done 不计成功，原样保留且不重发。超长未闭合 SSE 帧转直通，下一帧恢复解析。 [五项目依据和操作说明](docs/Codex-v40-五项目联查-20261229.md)
+
+
+## 2026-12-29 网页、在线目录与候选核对
+
+本地改动，尚未远程更新。E 版以本凭据本批完整目录为先，其次核对同站、同端点、同协议、同权限范围的完整代表目录，多份取交集。503 或不完整回执不视为成功。无适用新证据时只回退本人合规历史或原有启用型号。明确拒绝、停用、零权重和全量排除不据此重开。 同筛选差异 37 项，27 项人工独有均未生成。候选 184 条启用、106 条停用、446 条启用映射。仅 CCLL 登录核验通过。[E 版核对](docs/模型采集与候选核对-20261229.md) · [双站回读](docs/双站分组与调用核查-20261229.md)
+
+### 早批记录（B、C 版）
+
+本地改动，尚未远程更新。以下为北京时间 2026 年 12 月 29 日的独立批次，旧批数据仅供追溯。 网页和在线目录取并集后共 146 条。全站重算后下游 184 条启用、106 条停用，启用映射 452 对。本批代表目录按组取交集，历史凭据目录仅供自身使用。仅本地转换，未同步。c 版已合并通过核验的公开页和登录页，按站点及类型去重共 188 条，31 站网页状态见逐站覆盖表。桌面《CPA-差异与缺证逐型号复核-20261229.xlsx》逐项列出 37 条差异、239 条缺证原名及 452 条启用映射。详见[本轮来源、异常与交付位置](docs/模型采集与候选核对-20261229.md)。
+
+
+### 凭据来源复核与登录复测
+
+gogo 新增 5 条 Gemini 凭据不再借用站点旧目录，均以零权重停用。Jarvis、OpenMinds、OmniAI 的原有凭据不再借用其他凭据的历史目录。明确拒绝、停用、零权重或全量排除不能凭历史重开。
+
+67 项差异中，仅程序 40 项有 10 项启用，仅人工 27 项有 9 项启用。后者涉及 13 条凭据与型号记录。来源表列命中依据，历史网页及代表范围均不能证明该凭据本轮实测可用。
+
+
+## 2026-12-29 · v43 原会话保护
+
+本地改动，尚未远程更新。详见[断流、次数限制、按需图片压缩和观测台验收](docs/Codex-v43-原会话断流与压缩保护-20261229.md)。运行版本以状态查询为准。
+
+
+## 2026-12-29 · v44 本机过滤器
+
+[本地工具提议恢复、观测台停机与原生压缩计数](docs/Codex-v44-本地工具提议与停机核验-20261229.md)。第 25 项查看本地诊断。仅扫描本地日志可在过滤器目录运行 node codex-observer.cjs scan --local-only。当前进程版本以状态查询为准。
+
+
+2026-12-29 · [原文保护、渠道标识与图片重试检查](docs/Codex-v44-本地工具提议与停机核验-20261229.md)。本地改动，尚未远程更新。网关只读预览检查运行配置与信任范围。过滤器 v45 候选隔离在线构建 314 项通过，覆盖连续用户消息、工具链、并发计数、HTTP 524 等待边界和观测台误报。网关已补图片重发后连接异常的防重复标记，运行版本请用工具箱 9 核对。
+
+工具箱第 25 项按请求统计 HTTP 524，区分普通、原生压缩和旧记录未知，单列原生压缩失败和重试恢复。停止原因分为等待预算、总期限、次数上限及未知。旧日志缺少等待明细时显示证据不足。只读诊断无需重启。网关本地回归 155 项通过，在线核验 25 条来源记录。待上传 Compose 已传递普通流、图片流和图片非流保活参数，构建核对上游配置范围。首个响应头前的 524 仍需单独排查。
+
+
+## 2026-12-29 双站分组与客户端调用核查
+
+2026-12-29 13:14 UTC 含停用组回读。两站各 282 条托管账号，使用相同的共享 HTTPS 路由。分组 92 条一致、117 条确认不同、73 条关联未知。快照 153 的启停与调度不同。目标 gpt-6.2-sol 每站 15 条 Codex 精确映射通过可见调度条件。ARM2 尚缺本站客户端实测，暂不能确认故障原因和账号参数完全一致。 [E 版核对](docs/模型采集与候选核对-20261229.md) · [双站回读](docs/双站分组与调用核查-20261229.md)
+
+ARM2 已按 `gpt-6.2-sol` 精确筛查 2026-11-29 16:26:51 至 2026-12-29 16:26:51（UTC）的后台错误列表，两段均为 HTTP 200、0 条匹配。该结果仅覆盖所查列表，ARM2 真实客户端调用仍待验收。 [图文核查口径](docs/VPS全链路部署与故障排查-20261209.html#arm2-request-errors-20261229)
+
+### 早批记录（08:29 UTC）
+
+本地改动，尚未远程更新。按未删除组复核，ARM1 有 8 组，ARM2 有 6 组。6 个同名组中 4 个成员不同，2 个成员相同。计入缺组后，282 个账号中 190 个分组关联不同，92 个相同。第 4 组还存在启停差异。
+
+两台容器使用同一代表账号查询免费目录，均返回 HTTP 200，各 3 项，含 gpt-6.2-sol。ARM1 客户端于 07:14:12 UTC 单次调用 /v1/responses，HTTP 200，返回模型与请求相符，状态 completed，输出 OK。ARM2 尚未发送推理请求，缺少已确认归属本站的客户端授权。
+
+使用下游 account_parity.py 的 group_audit 区分缺组与缺成员。当前源码回归 163 项，157 项通过、6 项跳过，无失败。
+
+[双站分组与调用核查](docs/双站分组与调用核查-20261229.md) · [图文步骤](docs/VPS全链路部署与故障排查-20261209.html#arm-group-audit-20261229)
