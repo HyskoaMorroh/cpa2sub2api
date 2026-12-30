@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+  <title id="title">VPS 故障链与恢复路径</title>
+  <desc id="desc">官方 CPA 链从 source_binding_mismatch 到二进制 mismatch，再到拉取远端最新镜像恢复 ready；epay-app 的真实错误是 DNS 解析 epay-db 失败，当前本地 compose 已补网络，待上传重建。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#eaf3ff"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-15%" width="120%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#172033" flood-opacity="0.08"/>
+    </filter>
+    <style>
+      .sans{font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
+      .mono{font-family:"Cascadia Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace}
+      .h1{font-size:26px;font-weight:700;fill:#133e75}
+      .sub{font-size:13px;fill:#5c6f88}
+      .pill{font-size:12px;font-weight:700}
+      .ptitle{font-size:17px;font-weight:700;fill:#133e75}
+      .b1{font-size:14px;font-weight:700;fill:#223b5e}
+      .body{font-size:12.8px;fill:#344563}
+      .note{font-size:12.2px;fill:#5c6f88}
+      .chip{font-size:13px;font-weight:700;fill:#fff}
+      .band-sub{font-size:12.2px;fill:#d8e6fb}
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="798" rx="22" fill="url(#bg)" stroke="#d5e2f3"/>
+  <rect x="42" y="28" width="190" height="28" rx="14" fill="#e8f1ff" stroke="#c3d7f5"/>
+  <text x="137" y="47" text-anchor="middle" class="sans pill" fill="#1856a3">2026-12-31 · 现场复盘</text>
+  <text x="42" y="91" class="sans h1">VPS 故障链：四条问题，各自的根因与恢复</text>
+  <text x="42" y="116" class="sans sub">official-cpa-runtime · epay-app · config-sync / profile · NextChat 健康检查</text>
+  <rect x="858" y="34" width="300" height="30" rx="15" fill="#ecfbf4" stroke="#b9e0cc"/>
+  <text x="1008" y="54" text-anchor="middle" class="sans pill" fill="#067647">运行时已恢复 ready · 其余按清单处理</text>
+
+  <!-- Left panel: official CPA chain -->
+  <rect x="42" y="138" width="548" height="520" rx="16" fill="#fbfdff" stroke="#d5e2f3" filter="url(#shadow)"/>
+  <text x="64" y="170" class="sans ptitle">A · 官方 CPA 链：两个 503 不是同一件事</text>
+
+  <g>
+    <rect x="62" y="184" width="508" height="86" rx="11" fill="#fffafa" stroke="#f2c9c1"/>
+    <rect x="62" y="184" width="5" height="86" rx="2" fill="#c2412d"/>
+    <text x="80" y="214" class="sans b1">① 旧 bundle 与源配置脱节</text>
+    <text x="80" y="239" class="sans body">config-sync / image-updater 已停；runtime <tspan class="mono">SOURCE_WATCH=0</tspan></text>
+    <text x="80" y="258" class="sans body">旧 generation 与 <tspan class="mono">/app/config.yaml</tspan> 不一致 → <tspan class="mono">source_binding_mismatch</tspan></text>
+  </g>
+  <g>
+    <rect x="62" y="284" width="508" height="86" rx="11" fill="#fffafa" stroke="#f2c9c1"/>
+    <rect x="62" y="284" width="5" height="86" rx="2" fill="#c2412d"/>
+    <text x="80" y="314" class="sans b1">② 重建后：镜像内二进制仍是旧的</text>
+    <text x="80" y="339" class="sans body"><tspan class="mono">expected_commit</tspan> = 上游最新 <tspan class="mono">ca3da71e</tspan>；镜像 <tspan class="mono">binary</tspan> = <tspan class="mono">d7cf8b6</tspan></text>
+    <text x="80" y="358" class="sans body">health 503：<tspan class="mono">official_cpa_binary_commit_mismatch</tspan></text>
+  </g>
+  <g>
+    <rect x="62" y="384" width="508" height="86" rx="11" fill="#f7fffb" stroke="#b9e0cc"/>
+    <rect x="62" y="384" width="5" height="86" rx="2" fill="#0f8a5f"/>
+    <text x="80" y="414" class="sans b1">③ 拉取远端 latest 镜像后恢复</text>
+    <text x="80" y="439" class="sans body">镜像内 CLIProxyAPI v8.1.41 <tspan class="mono">ca3da71e</tspan>；<tspan class="mono">consumer.commit</tspan> 对齐</text>
+    <text x="80" y="458" class="sans body"><tspan class="mono">status=ready</tspan> · generation <tspan class="mono">a8d08e4a…</tspan> · <tspan class="mono">bound_routes=193</tspan></text>
+  </g>
+  <g>
+    <rect x="62" y="484" width="508" height="86" rx="11" fill="#fffaf0" stroke="#efd09a"/>
+    <rect x="62" y="484" width="5" height="86" rx="2" fill="#b54708"/>
+    <text x="80" y="514" class="sans b1">④ 还需把控制面常驻</text>
+    <text x="80" y="539" class="sans body">config-sync、image-updater 以 <tspan class="mono">--profile official-cpa</tspan> 启动</text>
+    <text x="80" y="558" class="sans body">否则下次配置或镜像变化还会脱节；启动后勿反复 restart</text>
+  </g>
+  <text x="64" y="594" class="sans note">验收：binary = expected = consumer.commit；status=ready；version=v8.1.41。</text>
+  <text x="64" y="616" class="sans note">本机已核对远端 latest 镜像二进制为 ca3da71e；未代替你在 VPS 执行。</text>
+
+  <!-- Right panel: epay network/DNS -->
+  <rect x="610" y="138" width="548" height="520" rx="16" fill="#fbfdff" stroke="#d5e2f3" filter="url(#shadow)"/>
+  <text x="632" y="170" class="sans ptitle">B · epay-app：数据库正常，容器 DNS 失败</text>
+
+  <g>
+    <rect x="630" y="184" width="508" height="86" rx="11" fill="#fffafa" stroke="#f2c9c1"/>
+    <rect x="630" y="184" width="5" height="86" rx="2" fill="#c2412d"/>
+    <text x="648" y="214" class="sans b1">① 表面：bootstrap 停在 database connection</text>
+    <text x="648" y="239" class="sans body">epay-db 健康、32 张表、epay 登录成功；PDO 异常被脚本吞掉</text>
+    <text x="648" y="258" class="sans body"><tspan class="mono">config.php</tspan> 是 406 字节 env 驱动模板，不是旧静态密码</text>
+  </g>
+  <g>
+    <rect x="630" y="284" width="508" height="86" rx="11" fill="#fffaf0" stroke="#efd09a"/>
+    <rect x="630" y="284" width="5" height="86" rx="2" fill="#b54708"/>
+    <text x="648" y="314" class="sans b1">② 真实错误（在 app 网络里直接 PDO）</text>
+    <text x="648" y="339" class="sans body mono">SQLSTATE[HY000] [2002] getaddrinfo for epay-db failed</text>
+    <text x="648" y="358" class="sans body mono">Name or service not known</text>
+  </g>
+  <g>
+    <rect x="630" y="384" width="508" height="86" rx="11" fill="#fffaf0" stroke="#efd09a"/>
+    <rect x="630" y="384" width="5" height="86" rx="2" fill="#b54708"/>
+    <text x="648" y="414" class="sans b1">③ 网络错位：旧 compose 中 app 只在 default</text>
+    <text x="648" y="439" class="sans body">epay-db / epay-web 在 epay-network；本地新版已补 app 网络</text>
+    <text x="648" y="458" class="sans body">上传当前 compose 后重建 epay-app 与 epay-web</text>
+  </g>
+  <g>
+    <rect x="630" y="484" width="508" height="86" rx="11" fill="#f7fffb" stroke="#b9e0cc"/>
+    <rect x="630" y="484" width="5" height="86" rx="2" fill="#0f8a5f"/>
+    <text x="648" y="514" class="sans b1">④ 数据不动，只重连</text>
+    <text x="648" y="539" class="sans body">预期日志：Existing Epay database detected… / Epay is ready</text>
+    <text x="648" y="558" class="sans body">不要删 epay_db_data 卷；epay-web 会在 app 健康后启动</text>
+  </g>
+  <text x="632" y="594" class="sans note">本机验证：同版 app 镜像 + MariaDB 13.1.2，env 模板 PDO_OK。</text>
+  <text x="632" y="616" class="sans note">线上错误是解析 epay-db 失败；不是账号密码或表结构问题。</text>
+
+  <!-- Bottom band -->
+  <rect x="42" y="676" width="1116" height="96" rx="16" fill="#133e75"/>
+  <text x="64" y="701" class="sans band-title" fill="#bcd3f5" font-size="12.5" font-weight="700" letter-spacing=".05em">2026-12-31 05:35 CST · 本机核对与现场状态</text>
+  <rect x="64" y="711" width="246" height="36" rx="9" fill="#0f8a5f" stroke="#4db68e"/>
+  <text x="187" y="734" text-anchor="middle" class="sans chip">运行时 ready（你已拉新镜像）</text>
+  <rect x="322" y="711" width="246" height="36" rx="9" fill="#8a5a0b" stroke="#d9a441"/>
+  <text x="445" y="734" text-anchor="middle" class="sans chip">epay 待上传 compose 重建</text>
+  <rect x="580" y="711" width="246" height="36" rx="9" fill="#8a5a0b" stroke="#d9a441"/>
+  <text x="703" y="734" text-anchor="middle" class="sans chip">config-sync 待启动</text>
+  <rect x="838" y="711" width="246" height="36" rx="9" fill="#1b4d8c" stroke="#3f72b5"/>
+  <text x="961" y="734" text-anchor="middle" class="sans chip">NextChat 补丁待上传</text>
+  <text x="64" y="765" class="sans band-sub">版本已对齐：CLIProxyAPI <tspan class="mono">ca3da71e</tspan> · CPAMP <tspan class="mono">e4a1e061</tspan> · Sub2API <tspan class="mono">0cc9f5da</tspan>；本机文件已改，尚未上传 VPS。</text>
+</svg>

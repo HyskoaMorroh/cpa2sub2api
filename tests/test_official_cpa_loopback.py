@@ -33,6 +33,7 @@ def unused_port():
 
 
 MODEL = "gpt-5.4"
+SOURCE_COMMIT = os.environ.get("CPA2SUB2API_TEST_CPA_COMMIT")
 CPA_BINARY = os.environ.get("CPA2SUB2API_TEST_CPA_BINARY")
 
 
@@ -61,6 +62,8 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         if not match:
             raise RuntimeError("locally built CLIProxyAPI adapter did not report a verifiable source commit")
         cls.source_commit = match.group(1).lower()
+        if SOURCE_COMMIT and cls.source_commit != SOURCE_COMMIT:
+            raise RuntimeError("loopback binary does not match the tested source commit")
 
     async def serve(self, app, port=0):
         from aiohttp import web
@@ -89,6 +92,14 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
             if self.image_limit is not None:
                 images = [base64.b64decode(item["image_url"].split(",", 1)[1]) for item in body["input"][0]["content"]]
                 self.image_attempts.append(images)
+                oversized = [len(raw) for raw in images if len(raw) > self.image_limit]
+                if oversized and getattr(self, "image_limit_sse", False):
+                    message = (f'model "{MODEL}" rejects images larger than {self.image_limit} bytes '
+                               f'(got {max(oversized)} bytes)')
+                    failed = {"type": "response.failed", "response": {"status": "failed", "error": {
+                        "message": message, "param": "input", "type": "invalid_request_error"}}}
+                    return web.Response(text="event: response.failed\ndata: " + json.dumps(failed) + "\n\n",
+                                        content_type="text/event-stream")
                 if any(len(raw) > self.image_limit for raw in images):
                     return web.json_response({"error": {"message": f"Image file is larger than {self.image_limit} bytes",
                                                         "type": "invalid_request_error", "code": "image_too_large"}}, status=413)
@@ -116,7 +127,7 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
                     await ws.send_json(capture(request, "ws", message.json()))
             return ws
 
-        app = web.Application()
+        app = web.Application(client_max_size=4 * 1024 * 1024)
         app.router.add_post("/v1/responses", http)
         app.router.add_get("/v1/responses", websocket)
         return await self.serve(app) + "/v1"
@@ -127,6 +138,7 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
 
         self.upstream_calls = []
         self.image_limit = None
+        self.image_limit_sse = False
         self.image_error_message = None
         self.image_attempts = []
         self.finish_retry_stream = None
@@ -177,6 +189,10 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proof["status"], "ready")
         self.assertEqual(proof["generation"], self.bundle["sha256"])
         self.assertEqual(proof["consumer"]["commit"], self.source_commit)
+        self.assertEqual(proof["expected_commit"], self.source_commit)
+        self.assertEqual(proof["binary_commit"], self.source_commit)
+        if os.environ.get("CPA2SUB2API_TEST_CPA_COMMIT"):
+            self.assertEqual(self.source_commit, os.environ["CPA2SUB2API_TEST_CPA_COMMIT"])
         self.assertEqual(proof["consumer"]["bound_routes"], 2)
         self.assertFalse((root / "source-auth").exists())
 
@@ -243,6 +259,27 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(self.image_attempts[1][0]), self.image_limit)
         self.assertEqual(self.image_attempts[1][1], small)
         self.assertEqual([call[0] for call in self.upstream_calls], ["a", "a"])
+
+    async def test_streaming_only_image_limit_error_is_downscaled_and_retried(self):
+        # Regression for the live 1.4 MiB custom_tool_call_output image that was
+        # rejected by a streaming 200 response.failed (no HTTP 400 to react to).
+        self.image_limit = 1024 * 1024
+        self.image_limit_sse = True
+        raw = sample_png(768)
+        self.assertGreater(len(raw), self.image_limit)
+        content = [{"type": "input_image",
+                    "image_url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}]
+        payload = {"model": MODEL, "stream": True, "input": [{"role": "user", "content": content}]}
+        endpoint, headers = self.scoped("a")
+        async with self.client.post(endpoint, json=payload, headers=headers) as result:
+            self.assertEqual(result.status, 200)
+            self.assertEqual(result.content_type, "text/event-stream")
+            text = (await result.read()).decode("utf-8", "replace")
+        self.assertNotIn("response.failed", text)
+        self.assertIn("response.completed", text)
+        self.assertEqual(len(self.image_attempts), 2, "the streaming image error must be compressed and retried once")
+        self.assertGreater(len(self.image_attempts[0][0]), self.image_limit)
+        self.assertLessEqual(len(self.image_attempts[1][0]), self.image_limit)
 
     async def test_negated_image_limit_does_not_trigger_lossy_retry(self):
         self.image_error_message = "no limit for image size, got 4 MB"
@@ -528,7 +565,19 @@ class OfficialRetryStreamingTests(unittest.IsolatedAsyncioTestCase):
         delta = b'data: {"type":"response.output_text.delta","delta":"x"}\n\n'
         preamble = b': ping\n\ndata: {"type":"response.created"}\n\n'
         error = json.dumps({"error": {"message": reason}}).encode()
+        conflict = json.dumps({"error": {"message": reason, "details": [{
+            "message": "Maximum image size is 8192 bytes"}]}}).encode()
+        duplicate = b'{"output":[{"type":"function_call"}],"outpu\\u0074":[],' + error[1:]
+        queued = b'data: {"type":"response.queued","response":{"status":"queued"}}\n\n'
         cases = [
+            (413, 'application/json', conflict, False, False),
+            (200, 'application/json', conflict, False, False),
+            (200, 'text/event-stream', b'data: {"type":"response.failed","response":' + conflict + b'}\n\n', False, False),
+            (413, 'application/json', duplicate, True, False),
+            (200, 'application/json', duplicate, False, False),
+            (200, 'text/event-stream', b'data: {"type":"response.failed","response":' + duplicate + b'}\n\n', False, False),
+            (200, 'text/event-stream', queued + frame, False, True),
+            (200, 'text/event-stream', queued + delta + frame, False, False),
             (413, 'application/json', error, True, True),
             (422, 'application/json', error, False, True),
             (200, 'application/json', error, False, True),

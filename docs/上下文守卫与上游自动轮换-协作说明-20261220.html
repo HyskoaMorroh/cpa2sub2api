@@ -1,13 +1,17 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>cpa2sub2api · 上下文守卫与上游自动轮换协作说明</title>
-<style>body{margin:0;background:#0b1118;color:#e8eef5;font-family:"Microsoft YaHei","Segoe UI",sans-serif;line-height:1.75}main{max-width:1080px;margin:auto;padding:32px 24px 70px}h1{font-size:28px}h2{margin-top:38px;border-left:5px solid #4fd1c5;padding-left:12px}h3{color:#b7e8e2}code{background:#1c2430;color:#d0c7ff;padding:2px 6px;border-radius:4px}pre{background:#070b10;border:1px solid #2b3948;border-radius:8px;padding:14px;overflow:auto;color:#a6e3d6}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #2b3948;padding:8px;vertical-align:top}th{background:#182b3b}.card{background:#141d27;border:1px solid #2b3948;border-radius:12px;padding:16px 20px;margin:14px 0}.note{border-left:5px solid #f6c453;background:#1d200f;padding:12px 16px;border-radius:8px}.cap{color:#9fafc0;font-size:13px}svg{width:100%;height:auto;background:#0d1620;border:1px solid #2b3948;border-radius:12px}a{color:#7cd4ff}</style></head>
-<<<<<<< HEAD
-<body><main>
-=======
+<style>body{margin:0;background:#0b1118;color:#e8eef5;font-family:"Microsoft YaHei","Segoe UI",sans-serif;line-height:1.75}main{max-width:1080px;margin:auto;padding:32px 24px 70px}h1{font-size:28px}h2{margin-top:38px;border-left:5px solid #4fd1c5;padding-left:12px}h3{color:#b7e8e2}code{background:#1c2430;color:#d0c7ff;padding:2px 6px;border-radius:4px}pre{background:#070b10;border:1px solid #2b3948;border-radius:8px;padding:14px;overflow:auto;color:#a6e3d6}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #2b3948;padding:8px;vertical-align:top}th{background:#182b3b}.card{background:#141d27;border:1px solid #2b3948;border-radius:12px;padding:16px 20px;margin:14px 0}.note{border-left:5px solid #f6c453;background:#1d200f;padding:12px 16px;border-radius:8px}.cap{color:#9fafc0;font-size:13px}svg{width:100%;height:auto;background:#0d1620;border:1px solid #2b3948;border-radius:12px}a{color:#7cd4ff}</style><style>
+#continuity-replay-20261231{box-sizing:border-box;width:min(94%,1000px);margin:24px auto;padding:clamp(14px,3vw,28px);border:1px solid #b5c8dc;border-radius:14px;background:#f7fbff;color:#19344c;overflow-wrap:anywhere;line-height:1.72}
+#continuity-replay-20261231 h2{font-size:clamp(19px,2vw,25px);line-height:1.45;color:#153c64;margin:0 0 16px;padding:0;border:none;background:none}
+#continuity-replay-20261231 p{color:#19344c;margin:0 0 12px}#continuity-replay-20261231 b{color:#0f456d}#continuity-replay-20261231 a{color:#00549a;text-decoration:underline}
+#continuity-replay-20261231 .replay-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,0.96fr);gap:22px;align-items:center}
+#continuity-replay-20261231 img{width:100%;height:auto;display:block;max-width:480px;margin:auto;border:0;box-shadow:none}
+@media(max-width:850px){#continuity-replay-20261231 .replay-layout{grid-template-columns:minmax(0,1fr);gap:4px}}
+</style>
+</head>
 <body>
 <details style="max-width:90%;margin:1em auto;padding:1em;background:#fff;color:#173047"><summary>2026-12-28 · 连续性与图片回退（本地改动，尚未远程更新）</summary><p>工具箱 9 核对运行版本，10 查看请求，26 查看轮次。原图直连，明确单图超限且无输出才回退。检查 x-cpa-image-retried 与 x-cpa-route-id 透传。</p><a href="Codex连续性与图片按需回退-20261228.md">查看验收与回退说明</a><img style="display:block;width:100%;max-width:960px" alt="隔离轮次演示" src="images/codex-20261228-turns-chrome.png"></details><main>
->>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 <h1>cpa2sub2api · 上下文守卫与上游自动轮换协作说明</h1>
 <p class="cap">日期：2026-12-20 · 配套 cpa-injector 过滤器，不修改 Sub2API 服务端源码</p>
 <div class="note"><b>边界：</b>cpa2sub2api 主要负责把 CPA 凭据转换成 Sub2API 账号/配置。真实账号选择由 Sub2API 调度器完成；本机过滤器不直接改账号优先级。</div>
@@ -95,10 +99,6 @@
 <div class="card"><p>cpa-injector 的完整缓冲响应超过 <code>CPA_FILTER_RESPONSE_SPOOL_THRESHOLD_BYTES</code>（默认 8 MiB）后落到本机 0600 临时文件，完成、重试、取消和异常都会清理。写盘失败返回 <code>response_buffer_spool_failed</code>，不会因未捕获的 SSE 回调异常退出过滤器。</p>
 <p>health/dashboard 新增 <code>responseBufferSpills</code> 与 <code>responseBufferSpillBytes</code>。它们只表示资源保护统计，不表示响应被截断或账号已切换。Sub2API/runtime 不读取本地缓冲文件，账号选择仍由原有 priority 分桶和冷却状态决定。</p>
 <p>本轮过滤器 <code>npm test</code> 为 122/122。cpa2sub2api Python unittest 执行 52 项，47 项通过，5 项因缺少本机 CPA 适配器二进制跳过。没有修改本仓库调度代码或 VPS。</p></div>
-<<<<<<< HEAD
-</main>
-
-=======
 
 <section id="session-addendum-20261228" style="max-width:1080px;margin:30px auto 0;padding:0 4px">
 <h2>2026-12-28 会话补记：配置自动同步、updater 回滚与 41a4040</h2>
@@ -113,11 +113,20 @@
 <p>完整图文见 <a href="VPS全链路部署与故障排查-20261209.html#incident-20261228">12-28 连串故障全复盘</a>、<a href="VPS全链路部署与故障排查-20261209.html#fault-tolerance-20261228">高容错与 41a4040 镜像更新</a>、<a href="VPS全链路部署与故障排查-20261209.html#session-feature-map-20261228">会话与双项目功能地图</a>；文字证据 <a href="断流与config-sync等待-诊断-20261228.md">诊断报告</a>。</p>
 </section>
 
+<section id="continuity-replay-20261231">
+<h2>2026-12-31 · 原会话中断时怎样判断能否重试</h2>
+<div class="replay-layout"><div>
+<p><b>先查记录。</b>工具箱 9 核对运行版本，10 打开观测台，25 区分限流、断流和等待预算耗尽。按同一请求编号对照开始与结束。</p>
+<p><b>再看能否重发。</b>只在未交付、没有已执行动作且允许重发时有限重试。已交付结果要先核对工具状态，避免重复执行。心跳和 HTTP 200 都不能证明一次响应已经完成。</p>
+<p><b>分别处理上限。</b>输入压缩不能扩大 max_output_tokens。没有单图字节上限时保持原图，按真实响应判断结果。</p>
+<p>上限只能按可信来源和模型关联。没有渠道证据时显示未绑定。原生压缩以完成回执为准。</p>
+<p><a href="原会话断流、图片与镜像核验-20261231.md">查看检查命令、预期结果和回滚边界</a></p>
+</div><img src="images/continuity-replay-20261231.svg" alt="仅确认单图实际超过明确的硬上限且可安全重发时，才压缩重试一次"></div>
+</section>
 </main>
 
 <section id="session-limit-policy-correction-20261226"><h2>2026-12-26 上游轮次与输入项上限更正</h2>
 <p>历史文档中出现的 105 轮与会话自动轮换说明不代表当前行为。现行过滤器对明确的 session_turn_limit_exceeded 记录为终止拒绝，不切换 session ID 或自动重放。已观察到明确数值的输入项/轮次限制可按模型及可识别账号作用域学习并提前触发压缩信号。上游明确拒绝后，输入项路径最多执行一次安全尾部裁剪并重试。</p>
 <p>单图压缩仅响应上游明确的单图字节上限。未报大小限制时，图片原样转发。input item count limit 不触发图像压缩。Build pipeline 按 CLIProxyAPI 最新 release、CPAMP main、Sub2API main 在线解析并核对对应契约。此处 commit 只记录一次检查。</p>
 <p>详情见 <a href="Codex-max_output_tokens-incomplete与过滤器阈值-20261226.md">2026-12-26 诊断记录</a>。当前过滤器重载状态以该诊断记录最新条目为准。</p></section>
->>>>>>> b92113e (fix: complete runtime stability, stream abort and dynamic upstream contracts)
 </body></html>

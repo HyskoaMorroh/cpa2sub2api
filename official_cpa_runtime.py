@@ -39,6 +39,16 @@ ROOT = Path(__file__).resolve().parent
 HOP_HEADERS = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
                          "te", "trailer", "transfer-encoding", "upgrade"})
 
+# Retain the legacy three capture groups for external callers only. A match cannot authorize replay.
+_IMAGE_LIMIT_RE = re.compile(
+    r"(?:image|per[- ]image|each image)[^.!?\n]{0,100}"
+    r"(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
+    r"[^0-9]{0,40}(\d+)\s*bytes?"
+    r"|(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
+    r"[^.!?\n]{0,60}(?:image|per[- ]image|each image)[^0-9.!?\n]{0,40}(\d+)\s*bytes?"
+    r"|(?:larger than|exceeds|maximum(?:\s+size)?(?:\s+of)?|limit(?:ed)?(?:\s+(?:to|is))?|max(?:imum)?|must be (?:under|below|smaller than))"
+    r"[^0-9.!?\n]{0,100}(\d+)\s*bytes?[^.!?\n]{0,40}(?:per[- ]image|per image|image)", re.I)
+
 _IMAGE_LIMIT_NUMBER = r"(?<![\d,.])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\d,.])"
 _IMAGE_LIMIT_UNIT = r"(?:bytes?|[KMGT]i?B)"
 _IMAGE_LIMIT_CUE = (
@@ -58,7 +68,8 @@ _IMAGE_LIMIT_PATTERNS = tuple(re.compile(pattern, re.I) for pattern in (
     rf"\b{_IMAGE_LIMIT_SCOPE}\b(?:\s+is)?\s+{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}",
     rf"\b{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_SCOPE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}",
     rf"\b{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}\s+(?:for\s+)?(?:per[\s_/-]*image|each[\s_-]+image)\b",
-    rf"(?:每张|单张|每个|单个)?(?:图片|图像)(?:文件)?(?:大小|尺寸大小)?(?:最大(?:允许)?(?:限制|大小)?|上限|不能超过|不得超过|超过|大于|限制为|必须小于)(?:为|是|不超过)?[：:\s]*{_IMAGE_LIMIT_VALUE}",
+    rf"\b{_IMAGE_LIMIT_SCOPE}\b\s+must\s+be\s*(?:<=|≤)\s*{_IMAGE_LIMIT_VALUE}",
+    rf"(?:每张|单张|每个|单个)?(?:图片|图像)(?:文件)?(?:大小|尺寸大小)?(?:最大(?:允许)?(?:限制|大小)?|上限|不能超过|不得超过|不超过|不能大于|不得大于|超过|大于|限制为|必须小于)(?:为|是|不超过)?[：:\s]*{_IMAGE_LIMIT_VALUE}",
 ))
 _IMAGE_LIMIT_FACTORS = {
     "字节": 1, "byte": 1, "bytes": 1, "b": 1,
@@ -78,6 +89,11 @@ def _auth_unavailable(error):
 
 
 _COMPETING_REJECTION = re.compile(
+    r'too[ _-]many[ _-]requests|content[ _-](?:filter|policy|moderation)|safety[ _-](?:policy|filter|violation)|'
+    r'(?:auth[ _-])?token[ _-](?:expired|invalid|revoked)|(?:expired|invalid|revoked)[ _-](?:access[ _-])?token|'
+    r'unsupported[ _-](?:images?(?![ _-]size(?![a-z_]))|media[ _-]type)|(?:unsupported|invalid)[ _-](?:(?:mime|file)[ _-](?:type|format)|base64|image[ _-]data)|images?[ _-](?:(?:parse|decod(?:e|ing))[ _-](?:error|failed)|cannot[ _-]be[ _-]decoded)|corrupt(?:ed)?[ _-]image(?![a-z])|images?[ _-](?:(?:is|are)[ _-])?(?:corrupt(?:ed)?|damaged|malformed)(?![a-z])|(?:图片|图像)(?:文件)?(?:已|已经)?(?:损坏|破损|无效)|token[ _-]limit[ _-]exceeded|images?[ _-]too[ _-]small|(?:图片|图像)(?:尺寸|大小)?过小|invalid[ _-]image[ _-]format|image[ _-]moderation|'
+    r'images?[ _-](?:not[ _-]supported|unsupported)|does[ _-]not[ _-]support[ _-]images?|'
+    r'不支持(?:上传)?(?:图片|图像)|内容(?:安全|审核|违规)|访问令牌(?:过期|失效)|请求过于频繁|'
     r'auth_unavailable|no auth available|invalid[ _-]api[ _-]key|authentication|unauthorized|forbidden|'
     r'permission[ _-]denied|quota|billing|insufficient[ _-]balance|rate[ _-]limit|usage[ _-]limit|'
     r'(?:session[ _-]turn|context[ _-]length|input[ _-]item)[ _-]limit|context_length_exceeded|'
@@ -87,6 +103,12 @@ _COMPETING_REJECTION = re.compile(
     r'upstream_stream_duration_exceeded|upstream response exceeded the maximum stream duration|'
     r'upstream (?:http/2|http2) stream failed|upstream_(?:idle_timeout|aborted)|stream disconnected', re.I)
 _IMAGE_AMBIGUOUS = re.compile(
+    r'(?:\b(?:per|for|each|every)[\s_-]+|/\s*)(?:(?:the|all|each|entire|whole|single|api|file)[\s_-]+){0,3}'
+    r'(?:users?|organi[sz]ations?|orgs?|projects?|keys?|tenants?|workspaces?|teams?|devices?|ips?|groups?|'
+    r'messages?|requests?|batches|batch|accounts?|sessions?|conversations?|calls?|uploads?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)(?![a-z])|'
+    r'\b(?:old|previous(?:ly)?|former(?:ly)?|revoked|abolished|obsolete|expired|historical|deprecated|suggest(?:ed|ion)?|across|including\s+(?:all|both|the\s+entire)|per\s+(?:[0-9,]+\s+)?tokens?)\b|\b(?:inactive|example|illustrative|together|(?:all|both)\s+(?:the\s+)?(?:images|files|attachments|pictures))\b|(?:/\s*|\bper\s+)(?:ms|s|secs?|mins?|hrs?|min|h)(?![a-z])|(?:/\s*|每)(?:毫秒|秒|分钟?|小时|天|日|周|月)|(?:已)?过期|没有(?:大小|容量)?上限|[示范]例|举例|废弃|已废|旧版|原先|从前|未生效|无上限|仅供参考|按量计费|合并计算|总共|所有图像|全部图像|\b(?:soft[ _-]+(?:limit|cap)|(?:can|may)\s+be\s+exceeded|(?:permitted|allowed)\s+to\s+exceed|lifted|waived|across\s+(?:the\s+|a\s+)?(?:batch|request|message|images|files|all))\b|不生效|不限(?:制|大小)|整批|软限制|允许超出|'
+    r'已(?:被)?(?:移除|去除|撤销|废止|失效|取消|关闭|放宽|废除)|不再(?:生效|限制|适用)|历史值|'
+    r'每(?:个|位|一)?(?:用户|组织|项目|账号|账户|密钥|团队|租户|工作区|客户端|设备|请求)|'
     r'\b(?:no|without|not|unlimited|unrestricted|combined|aggregate|total|overall|'
     r'resolution|pixels?|dimensions?|megapixels?|request\s+(?:body|size|payload)|per\s+(?:api\s+)?request|'
     r'across\s+all|all\s+(?:images|attachments)|recommend(?:ed|ation)?|suggest(?:ed|ion)?|optional|'
@@ -102,12 +124,27 @@ def _ambiguous_image_scope(text):
     return _IMAGE_AMBIGUOUS.search(re.sub(r'\b(?:must\s+not\s+exceed|no\s+more\s+than)\b', '', text, flags=re.I))
 
 
+def _replay_json(raw):
+    """Parse only for retry decisions. A duplicate can hide earlier output or a binding."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError('ambiguous JSON members')
+        return result
+
+    def reject_constant(_):
+        raise ValueError('invalid JSON constant')
+
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=reject_constant)
+
+
 def _replay_conflict(value, *, image=False):
     """Check the entire error envelope before extracting just one message."""
     if not isinstance(value, dict):
         return True
     # Follow diagnostic containers only. Do not inspect prompts, history or echoed requests.
     pending = [value]
+    diagnostics = set()
     for index, item in enumerate(pending):
         if index >= 64:
             return True
@@ -119,6 +156,8 @@ def _replay_conflict(value, *, image=False):
         if isinstance(item, str):
             if _COMPETING_REJECTION.search(item) or (image and _ambiguous_image_scope(item)):
                 return True
+            if image:
+                diagnostics.add(item)
             continue
         if not isinstance(item, dict):
             continue
@@ -127,8 +166,8 @@ def _replay_conflict(value, *, image=False):
         if any(str(item.get(key)) in ('401', '403', '429') for key in ('status', 'status_code', 'http_status', 'code')):
             return True
         event_type = item.get('type')
-        if isinstance(event_type, str) and event_type.startswith('response.') and event_type not in (
-                'response.created', 'response.in_progress', 'response.failed'):
+        if (isinstance(event_type, str) and event_type.startswith('response.')
+                and event_type not in _SSE_LIFECYCLE_EVENTS and event_type != 'response.failed'):
             return True
         usage = item.get('usage')
         text_config = item.get('text')
@@ -148,6 +187,16 @@ def _replay_conflict(value, *, image=False):
             text = item.get(field)
             if isinstance(text, str) and (_COMPETING_REJECTION.search(text) or (image and _ambiguous_image_scope(text))):
                 return True
+            if image and isinstance(text, str):
+                diagnostics.add(text)
+    # Secondary diagnostics can veto a retry, never authorize one on their own.
+    figures = set()
+    for text in diagnostics:
+        if re.search(r'[\ud800-\udfff]', text):
+            return True
+        figures.update(_image_size_evidence(text)[1])
+        if len(figures) > 1:
+            return True
     return False
 
 
@@ -174,12 +223,15 @@ def _image_limit_from_error(body: bytes) -> int | None:
     """Read only an explicitly rejected per-image byte cap, never an observed size."""
     if not isinstance(body, bytes) or len(body) > _ERROR_PREFIX_BYTES:
         return None
-    text = body.decode('utf-8-sig', 'replace').strip()
+    try:
+        text = body.decode('utf-8-sig').strip()
+    except UnicodeDecodeError:
+        return None
     if text.startswith('<'):
         return None
     if text.startswith(('{', '[')):
         try:
-            text = _error_message_text(json.loads(text))
+            text = _error_message_text(_replay_json(text))
         except (ValueError, RecursionError):
             return None
     if _auth_unavailable(text):
@@ -187,6 +239,11 @@ def _image_limit_from_error(body: bytes) -> int | None:
     # A qualification in a following sentence still applies to this rejection.
     if not text or _COMPETING_REJECTION.search(text) or _ambiguous_image_scope(text):
         return None
+    text, figures = _image_size_evidence(text)
+    return _confirmed_image_limit(text, figures)
+
+
+def _image_size_evidence(text):
     # Distinguish a reported file size from a separately identified actual cap.
     explicit = re.fullmatch(
         rf"(?:此|该)?(?:图片|图像)(?:大小)?(?:超过|大于|为)\s*{_IMAGE_LIMIT_NUMBER}\s*(?:{_IMAGE_LIMIT_UNIT}|字节)"
@@ -202,8 +259,12 @@ def _image_limit_from_error(body: bytes) -> int | None:
     stripped = re.sub(
         rf"(?:\b(?:received|got|actual (?:file )?size(?: is)?)|当前图片(?:大小)?为|实际大小(?:为|是)?)\s*[:：]?\s*{_IMAGE_LIMIT_VALUE}",
         '', text, flags=re.I)
-    figures = {(match['number'].replace(',', ''), match['unit'].lower())
+    figures = {Decimal(match['number'].replace(',', '')) * _IMAGE_LIMIT_FACTORS[match['unit'].lower()]
                for match in re.finditer(_IMAGE_LIMIT_VALUE, stripped, re.I)}
+    return text, figures
+
+
+def _confirmed_image_limit(text, figures):
     if len(figures) != 1:
         return None
     limits = set()
@@ -211,8 +272,9 @@ def _image_limit_from_error(body: bytes) -> int | None:
         for pattern in _IMAGE_LIMIT_PATTERNS:
             for match in pattern.finditer(sentence):
                 try:
-                    number = Decimal(match.group('number').replace(',', ''))
-                    unit = match.group('unit').lower()
+                    group = match.groupdict()
+                    number = Decimal(group['number'].replace(',', ''))
+                    unit = group['unit'].lower()
                     limit = int(number * _IMAGE_LIMIT_FACTORS[unit])
                 except (InvalidOperation, KeyError, ValueError, OverflowError):
                     continue
@@ -222,6 +284,28 @@ def _image_limit_from_error(body: bytes) -> int | None:
 
 
 _ERROR_PREFIX_BYTES = 64 * 1024
+_SSE_LIFECYCLE_EVENTS = frozenset({"response.created", "response.in_progress", "response.queued"})
+_SSE_PREFIX_LIMIT = 64 * 1024
+_SSE_PEEK_TIMEOUT = 0.5
+
+
+def _sse_event_parts(event_bytes: bytes) -> tuple[str, bytes, str]:
+    text = event_bytes.decode("utf-8", "replace")
+    event_name = ""
+    data_lines = []
+    for line in text.splitlines():
+        if line.startswith("event:"):
+            event_name = line[len("event:"):].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[len("data:"):].lstrip())
+    return event_name, "\n".join(data_lines).encode("utf-8"), text
+
+async def _peek_sse_image_limit(upstream):
+    """Buffer a bounded pre-content SSE prefix to detect an explicit image cap."""
+    prefix, reason = await _peek_image_error(upstream)
+    return _image_limit_from_error(reason), prefix
+
+
 
 
 def _diagnostic_bytes(raw, encoding, *, partial=False):
@@ -245,44 +329,53 @@ def _diagnostic_bytes(raw, encoding, *, partial=False):
 
 def _image_error_frame(data):
     """Return None for a partial/preamble-only stream and b'' for committed content."""
-    frames = re.split(rb'\r?\n\r?\n', data)
+    # SSE event boundary is a blank line (CRLF or LF).
+    frames = re.finditer(rb'\r?\n\r?\n', data)
     heartbeat = ('ping', 'keepalive', 'heartbeat')
-    for index, frame in enumerate(frames[:-1]):
+    handled = 0
+    for index in frames:
+        end = index.start()
+        frame = data[handled:end]
+        handled = index.end()
         rows = frame.splitlines()
-        payload = b'\n'.join(line[5:].lstrip() for line in rows if line.startswith(b'data:'))
+        data_bytes = (line[5:].lstrip() for line in rows if line.startswith(b'data:'))
+        payload = b'\n'.join(data_bytes)
         if not payload and all(not line or line.startswith(b':') for line in rows):
             continue
         if any(line and not line.startswith((b':', b'data:', b'event:', b'id:', b'retry:')) for line in rows):
             return b''
         names = {line[6:].strip().decode('ascii', 'replace') for line in rows if line.startswith(b'event:')}
         try:
-            event = {} if not payload and len(names) == 1 and next(iter(names)) in heartbeat else json.loads(payload)
+            event = {} if not payload and len(names) == 1 and next(iter(names)) in heartbeat else _replay_json(payload)
         except (ValueError, RecursionError):
             return b''
         if not isinstance(event, dict):
             return b''
-        kind = event.get('type', next(iter(names), ''))
+        value_type = event.get('type')
+        kind = value_type if 'type' in event else next(iter(names), '')
         if not isinstance(kind, str) or any(name != kind for name in names):
             return b''
         if kind in heartbeat:
             if event.keys() - {'type'}:
                 return b''
             continue
-        if kind in ('response.created', 'response.in_progress'):
+        if kind in _SSE_LIFECYCLE_EVENTS:
             if _replay_conflict(event, image=True) or event.get('error') or event.get('content'):
                 return b''
             state = event.get('response')
             if state is not None and (not isinstance(state, dict) or state.get('error') or state.get('content')):
                 return b''
             continue
-        if kind in ('error', 'response.failed') or (not kind and event.get('error')):
+        is_error = kind in ('error', 'response.failed') or (not kind and event.get('error'))
+        if is_error:
             # Reject ambiguous trailing output even when the status is HTTP 4xx.
-            for tail in frames[index + 1:]:
+            for tail in re.split(rb'\r?\n\r?\n', data[handled:]):
                 if tail.strip() not in (b'', b'data: [DONE]') and any(
                         line and not line.startswith(b':') for line in tail.splitlines()):
                     return b''
             event.setdefault('type', kind)
             return _error_message_text(event, strict=True).encode()
+        # First real output/status event; stop peeking and stream on.
         return b''
     return None
 
@@ -296,7 +389,7 @@ def _http_error_diagnostic(raw, headers):
     # stream media type. Require one complete error envelope before replay.
     if kind == 'text/event-stream' and body.lstrip().startswith(b'{'):
         try:
-            envelope = json.loads(body)
+            envelope = _replay_json(body)
         except (ValueError, RecursionError):
             return b''
         return body if isinstance(envelope, dict) and isinstance(envelope.get('error'), dict) else b''
@@ -320,15 +413,16 @@ async def _peek_image_error(response):
     if not stream and (getattr(response, 'content_length', None) or 0) > _ERROR_PREFIX_BYTES:
         return b'', b''
     prefix = bytearray()
+    prefix_limit = min(_ERROR_PREFIX_BYTES, _SSE_PREFIX_LIMIT) if stream else _ERROR_PREFIX_BYTES
     # Bound the entire peek, including the first byte. A partial diagnostic
     # is never a reason to replay. The caller forwards the exact wire prefix.
-    deadline = time.monotonic() + 0.15
-    while len(prefix) < _ERROR_PREFIX_BYTES:
+    deadline = time.monotonic() + (_SSE_PEEK_TIMEOUT if stream else 0.15)
+    while len(prefix) < prefix_limit:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
         try:
-            chunk = await asyncio.wait_for(response.content.read(_ERROR_PREFIX_BYTES - len(prefix)), remaining)
+            chunk = await asyncio.wait_for(response.content.read(prefix_limit - len(prefix)), remaining)
         except asyncio.TimeoutError:
             break
         except (aiohttp.ClientError, OSError):
@@ -338,7 +432,8 @@ async def _peek_image_error(response):
         prefix.extend(chunk)
         if http_error:
             if not chunk or response.content.at_eof():
-                return bytes(prefix), _http_error_diagnostic(bytes(prefix), response.headers)
+                buffered = bytes(prefix)
+                return buffered, _http_error_diagnostic(buffered, response.headers)
             continue
         if stream and (not encoding or encoding.lower() == 'identity'):
             data = bytes(prefix)
@@ -355,7 +450,7 @@ async def _peek_image_error(response):
                 return bytes(prefix), (_image_error_frame(complete.removeprefix(b'\xef\xbb\xbf')) or b'')
         elif not chunk or response.content.at_eof():
             try:
-                return bytes(prefix), _error_message_text(json.loads(data), strict=True).encode()
+                return bytes(prefix), _error_message_text(_replay_json(data), strict=True).encode()
             except (ValueError, RecursionError):
                 break
         if not chunk or response.content.at_eof():
@@ -363,25 +458,33 @@ async def _peek_image_error(response):
     return bytes(prefix), b''
 
 
-def _image_retry_body(body, reason):
-    limit = _image_limit_from_error(reason)
-    if not limit or image_normalize is None:
-        return None
+def _image_retry_body(body, limit=None, *, reason=None):
+    # Keep both callers: an integer cap returns (body, count), a diagnostic returns bytes or None.
+    legacy_limit = type(limit) is int
+    unchanged = (None, 0) if legacy_limit else None
+    if reason is not None:
+        if limit is not None or not isinstance(reason, (str, bytes, bytearray)):
+            return unchanged
+        limit = reason
+    if isinstance(limit, (str, bytes, bytearray)):
+        limit = _image_limit_from_error(limit.encode('utf-8') if isinstance(limit, str) else bytes(limit))
+    if type(limit) is not int or limit <= 0 or image_normalize is None:
+        return unchanged
     try:
-        value = json.loads(body)
+        value = _replay_json(body)
         if (not isinstance(value, dict) or value.get('previous_response_id') or value.get('conversation')
                 or value.get('store') is True or value.get('background') is True):
-            return None
+            return unchanged
         # Work only on this decoded copy. Do not resubmit a partially converted batch.
         value, changed = image_normalize.normalize(value, limit, require_all=True)
         if changed:
             retry_body = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-            print(f"[runtime] upstream image limit {limit} bytes; downscaled {changed} inline image(s) and retrying",
+            print(f"[runtime] upstream image limit {limit} bytes; downscaled {changed} inline image(s); retry body prepared",
                   file=sys.stderr)
-            return retry_body
+            return (retry_body, changed) if legacy_limit else retry_body
     except (ValueError, TypeError, UnicodeError, OSError, RecursionError):
         pass
-    return None
+    return unchanged
 
 
 def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = None) -> bytes | None:
@@ -398,8 +501,8 @@ def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = Non
     """
     if error_body is not None:
         try:
-            payload = json.loads(error_body)
-        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            payload = _replay_json(error_body)
+        except (ValueError, RecursionError):
             return None
         error = payload.get("error") if isinstance(payload, dict) else None
         if not isinstance(error, dict):
@@ -416,8 +519,8 @@ def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = Non
         elif not level_message:
             return None
     try:
-        value = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        value = _replay_json(body)
+    except (ValueError, RecursionError):
         return None
     if (not isinstance(value, dict) or value.get('previous_response_id') or value.get('conversation')
             or value.get('store') is True or value.get('background') is True):
@@ -437,6 +540,21 @@ def _persistent_effort_fallback_body(body: bytes, error_body: bytes | None = Non
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 AUTH_HEADERS = frozenset({"authorization", "x-api-key", "x-goog-api-key"})
+
+
+def _bundle_cpa_ref(bundle):
+    """Read only the configured repository's unambiguous, immutable source identity."""
+    import build_sub2api_release as release
+
+    refs = bundle.get("cpa_sources")
+    if not isinstance(refs, dict):
+        return None
+    matches = [value for key, value in refs.items()
+               if isinstance(key, str) and key.casefold() == release.CPA_REPO.casefold()]
+    if len(matches) != 1 or not isinstance(matches[0], str):
+        return None
+    ref = matches[0]
+    return ref if re.fullmatch(r"[0-9a-f]{40}|v[0-9]+[.][0-9]+[.][0-9]+", ref) else None
 
 
 class OfficialRuntimeError(RuntimeError):
@@ -958,6 +1076,7 @@ async def _stream_response(request, upstream, *, route_id=None, prefix=b'', imag
             await response.write(chunk)
             if proof:
                 proof.feed(chunk)
+        await response.write_eof()
     except (asyncio.TimeoutError, aiohttp.ClientError, OSError) as exc:
         # Headers may already be committed. End the incomplete stream without
         # trying to send a second HTTP status; callers can detect the missing
@@ -973,7 +1092,6 @@ async def _stream_response(request, upstream, *, route_id=None, prefix=b'', imag
         print(f"[runtime] upstream response interrupted error={type(exc).__name__}; closing incomplete response",
               file=sys.stderr)
         return response
-    await response.write_eof()
     if proof and proof.finish():
         on_success()
     return response
@@ -1039,6 +1157,7 @@ class OfficialRuntime:
         self.consumer = None
         self.consumer_proof = None
         self.binary_commit = None
+        self.binary_version = None
         self.expected_commit = None
         self.consumer_generation = None
         self.consumer_pin = None
@@ -1115,6 +1234,28 @@ class OfficialRuntime:
                 return False
         return True
 
+    def _verify_staged_consumer(self, staged, *, commit=None):
+        """Keep CURRENT intact if STAGED belongs to another image or source."""
+        if self.consumer_binary is None:
+            return
+        expected = _bundle_cpa_ref(staged)
+        if expected is None:
+            raise OfficialRuntimeError("official_cpa_source_identity_unverified")
+        if commit is not None:
+            # A direct rebuild requests a precise pin. Even the same version tag
+            # is insufficient evidence if another writer replaced STAGED.
+            if expected != commit:
+                raise OfficialRuntimeError("official_cpa_binary_commit_mismatch")
+            return
+        # Startup or the last consumer probe already identified this immutable
+        # binary. Never launch a blocking subprocess in the request path.
+        if expected.startswith("v"):
+            if not self.binary_version or self.binary_version.lstrip("v") != expected.lstrip("v"):
+                raise OfficialRuntimeError("official_cpa_binary_version_mismatch")
+        elif (not re.fullmatch(r"[0-9a-f]{7,40}", self.binary_commit or "")
+              or not expected.startswith(self.binary_commit)):
+            raise OfficialRuntimeError("official_cpa_binary_commit_mismatch")
+
     def bound_bundle(self):
         bundle = load_bundle(self.state_dir)
         if self._source_matches(bundle):
@@ -1127,6 +1268,7 @@ class OfficialRuntime:
         except (OfficialRuntimeError, OSError, ValueError):
             staged = None
         if staged is not None and self._source_matches(staged):
+            self._verify_staged_consumer(staged)
             activate_bundle(staged, self.state_dir)
             return load_bundle(self.state_dir)
         raise OfficialRuntimeError("official_cpa_source_binding_mismatch")
@@ -1144,6 +1286,19 @@ class OfficialRuntime:
         missing = [name for name in ("SUB2API_REPO", "CPA_REPO", "CPAMP_REPO") if not env.get(name)]
         if missing:
             raise OfficialRuntimeError("official_cpa_rebuild_env_missing: " + ",".join(missing))
+        commit = None
+        if self.consumer_binary is not None:
+            # A direct/emergency rebuild must never resolve newer upstream HEAD
+            # than the immutable binary inside this image. Config-sync already
+            # pins to this same commit; keeping the fallback aligned prevents a
+            # config-only rebuild from stranding the runtime on a commit that
+            # the installed image cannot satisfy.
+            version = self._probe_consumer_binary()
+            commit = version[2] if version is not None else ""
+            if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+                raise OfficialRuntimeError("official_cpa_binary_commit_unverified")
+            env["CPA_SOURCE_REF"] = commit
+            env["CPA2SUB2API_ALLOW_SOURCE_PIN"] = "1"
         try:
             binding = load_bundle(self.state_dir)["binding"]
         except (OfficialRuntimeError, OSError, ValueError):
@@ -1173,6 +1328,7 @@ class OfficialRuntime:
         staged = load_bundle(self.state_dir, staged=True)
         if not self._source_matches(staged):
             raise OfficialRuntimeError("official_cpa_source_binding_mismatch")
+        self._verify_staged_consumer(staged, commit=commit)
         activate_bundle(staged, self.state_dir)
         return load_bundle(self.state_dir)
 
@@ -1227,6 +1383,8 @@ class OfficialRuntime:
             watch_enabled = self._source_watch_enabled()
             if watch_enabled:
                 try:
+                    if self.consumer_binary is not None:
+                        await asyncio.to_thread(self._probe_consumer_binary)
                     self.bound_bundle()
                 except (OfficialRuntimeError, OSError, ValueError):
                     try:
@@ -1285,6 +1443,7 @@ class OfficialRuntime:
         version = re.search(r"CLIProxyAPI Version:\s*([^,\s]+).*?Commit:\s*([^,\s]+)", output)
         if version is None:
             raise OfficialRuntimeError("official_cpa_binary_version_unverified")
+        self.binary_version = version[1]
         self.binary_commit = version[2]
         return version
 
@@ -1312,8 +1471,10 @@ class OfficialRuntime:
             # reason to wait forever for clients; config-sync must be able to
             # see it and pin the contract while old streams are still alive.
             version = await asyncio.to_thread(self._probe_consumer_binary)
-            expected = bundle["cpa_sources"].get("router-for-me/CLIProxyAPI", "")
+            expected = _bundle_cpa_ref(bundle)
             self.expected_commit = expected
+            if expected is None:
+                raise OfficialRuntimeError("official_cpa_source_identity_unverified")
             if re.fullmatch(r"[0-9a-f]{40}", expected) and (not re.fullmatch(r"[0-9a-f]{7,40}", version[2]) or not expected.startswith(version[2])):
                 raise OfficialRuntimeError("official_cpa_binary_commit_mismatch")
             if re.fullmatch(r"v\d+\.\d+\.\d+", expected) and version[1].lstrip("v") != expected.lstrip("v"):
@@ -1441,7 +1602,7 @@ class OfficialRuntime:
             bundle = load_bundle(self.state_dir)
             proof = self.consumer_proof
             generation = bundle["sha256"]
-            commit = bundle["cpa_sources"].get("router-for-me/CLIProxyAPI")
+            commit = _bundle_cpa_ref(bundle)
             active = {rid for rid, route in bundle["routes"].items() if not route["disabled"]}
             if (self.activate_lock.locked() or not self._source_matches(bundle) or not active
                     or self.consumer_binary is None or self.consumer is None or self.consumer.returncode is not None
@@ -1503,12 +1664,17 @@ class OfficialRuntime:
                 await self._ensure_consumer(bundle)
             except (OfficialRuntimeError, OSError, ValueError):
                 return web.json_response({"status": "unavailable",
+                                          "official_cpa": True,
+                                          "active_requests": self.active,
                                           "error": str(exc) or type(exc).__name__,
                                           "rebuild_error": self.last_rebuild_error,
                                           "binary_commit": self.binary_commit,
                                           "expected_commit": self.expected_commit}, status=503)
             return web.json_response({"status": "degraded",
                                       "stale": True,
+                                      "active_requests": self.active,
+                                      "binary_commit": self.binary_commit,
+                                      "expected_commit": self.expected_commit,
                                       "error": str(exc) or type(exc).__name__,
                                       "rebuild_error": self.last_rebuild_error,
                                       "source_sha256": bundle["source_sha256"],
@@ -1518,6 +1684,7 @@ class OfficialRuntime:
                                       "external_consumer": self.consumer_binary is None}, status=200)
         return web.json_response({"status": "ready", "source_sha256": bundle["source_sha256"],
                                   "generation": bundle["sha256"], "official_cpa": True,
+                                  "binary_commit": self.binary_commit, "expected_commit": self.expected_commit,
                                   "consumer": self.consumer_proof, "external_consumer": self.consumer_binary is None,
                                   "active_requests": self.active,
                                   "drain_warning_after_seconds": self.consumer_drain_timeout})
@@ -1706,7 +1873,13 @@ class OfficialRuntime:
                                     effort_retried = True
                                     continue
                         elif status == 200 and can_check_images:
-                            prefix, reason = await _peek_image_error(response)
+                            content_type = str(response.headers.get("Content-Type") or "").lower()
+                            if "text/event-stream" in content_type:
+                                limit, prefix = await _peek_sse_image_limit(response)
+                                if limit:
+                                    reason = ("单张图片限制为 %d bytes" % limit).encode("utf-8")
+                            else:
+                                prefix, reason = await _peek_image_error(response)
                         if reason and can_check_images:
                             retry_body = await asyncio.to_thread(_image_retry_body, body, reason)
                             if retry_body is not None:
@@ -1721,7 +1894,8 @@ class OfficialRuntime:
                             if image_retried:
                                 response_headers.append(('x-cpa-image-retried', '1'))
                             return web.Response(status=status, headers=response_headers, body=response_body)
-                        if prefix or image_retried or effort_retried:
+                        retried = image_retried or effort_retried
+                        if prefix or retried:
                             remember = None
                             if effort_retried and not reason and path.rstrip('/').endswith('/responses'):
                                 key = (bundle["sha256"], route_id, registered)
@@ -1737,10 +1911,10 @@ class OfficialRuntime:
                 if image_retried:
                     # The original image already failed. Replaying it at the next hop
                     # would start a second conversion cycle after uncertain delivery.
-                    response_headers = _append_route_id([], route_id)
-                    response_headers.extend([('x-cpa-image-retried', '1'), ('x-should-retry', 'false')])
-                    return web.json_response({'error': {'code': code, 'message': 'Upstream connection interrupted.'}},
-                                             status=503, headers=response_headers)
+                    retry_headers = _append_route_id([], route_id)
+                    retry_headers.extend([('x-cpa-image-retried', '1'), ('x-should-retry', 'false')])
+                    retry_body_response = {'error': {'code': code, 'message': 'Upstream connection interrupted.'}}
+                    return web.json_response(retry_body_response, status=503, headers=retry_headers)
                 return web.json_response({'error': {'code': code, 'message': 'Upstream connection interrupted.'}},
                                          status=503, headers=_append_route_id([], route_id))
             finally:

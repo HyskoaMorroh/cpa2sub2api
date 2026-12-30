@@ -24,7 +24,15 @@ ol.steps{list-style:none;padding:0;counter-reset:s}ol.steps>li{counter-increment
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 @media(max-width:700px){table{font-size:12px}.card{padding:18px 15px}.wrap{padding:16px 12px 50px}.hero{padding:22px 20px}.hero h1{font-size:24px}}
 @media print{body{background:#fff}.card{break-inside:avoid;box-shadow:none}.copy,.nav{display:none}.hero{background:#fff;color:#000;border:1px solid #ccc}.hero p{color:#333}}
-</style></head>
+</style><style>
+#continuity-replay-20261231{box-sizing:border-box;width:min(94%,1000px);margin:24px auto;padding:clamp(14px,3vw,28px);border:1px solid #b5c8dc;border-radius:14px;background:#f7fbff;color:#19344c;overflow-wrap:anywhere;line-height:1.72}
+#continuity-replay-20261231 h2{font-size:clamp(19px,2vw,25px);line-height:1.45;color:#153c64;margin:0 0 16px;padding:0;border:none;background:none}
+#continuity-replay-20261231 p{color:#19344c;margin:0 0 12px}#continuity-replay-20261231 b{color:#0f456d}#continuity-replay-20261231 a{color:#00549a;text-decoration:underline}
+#continuity-replay-20261231 .replay-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,0.96fr);gap:22px;align-items:center}
+#continuity-replay-20261231 img{width:100%;height:auto;display:block;max-width:480px;margin:auto;border:0;box-shadow:none}
+@media(max-width:850px){#continuity-replay-20261231 .replay-layout{grid-template-columns:minmax(0,1fr);gap:4px}}
+</style>
+</head>
 <body><div class="wrap">
 <section class="hero"><h1>故障自救手册 · CPA / Codex / cpa2sub2api</h1>
 <p>2026-12-28 版：把这次断流、config-sync waiting、自动更新回滚、max_output_tokens 的排查方法固化下来。以后先照本页做，再决定是否找人/AI。</p>
@@ -52,7 +60,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <tr><td>Codex 没回复、转圈、524、ECONNRESET、SSL、incomplete、Ctx resume</td><td>本机 filter 9/25/health → filter.log 事件 → Clash/TUN → VPS runtime /health</td><td><a href="#codex">§1 本机断流</a></td></tr>
 <tr><td>改了 config.yaml，VPS 不更新；config-sync waiting / sync_failed</td><td>config-sync status/log → runtime /health 40 位 pin → 容器内 DNS → active 长流</td><td><a href="#sync">§2 配置不同步</a></td></tr>
 <tr><td>新版本升级后异常、updater 回滚、镜像没到最新</td><td>updater logs：candidate revisions / preflight / promote / rollback → 镜像 ID/revision</td><td><a href="#upgrade">§3 升级与回滚</a></td></tr>
-<tr><td>max_output_tokens、图片 400/413、输入项 1000、轮次上限、401/403、429</td><td>filter 的 request-started / response-incomplete / 上游原话与字节上限</td><td><a href="#limits">§4 限额与图片</a></td></tr>
+<tr><td>max_output_tokens、图片 400/413/422 或流内拒绝、输入项 1000、轮次上限、401/403、429</td><td>filter 的 request-started / response-incomplete / 上游原话与字节上限</td><td><a href="#limits">§4 限额与图片</a></td></tr>
 <tr><td>本机 config.yaml 与 VPS sha 不同</td><td>两边 sha256sum；确认哪一份是 cpa-injector 最新生成并上传的</td><td><a href="#hash">§5 配置 SHA</a></td></tr>
 <tr><td>升级成功后 / 每天巡检</td><td>config-sync ready、runtime health、filter 真实请求、updater 无回滚</td><td><a href="#accept">§6 验收清单</a></td></tr>
 <tr><td>还是不知道怎么办</td><td>先按 §7 收齐证据包（不要带管理密钥）；只把证据包发出来</td><td><a href="#evidence-pack">§7 证据包</a></td></tr>
@@ -207,7 +215,7 @@ docker logs -f --tail 120 deploy-cpa2sub2api-image-updater-1</code></pre>
 <section class="card" id="limits">
 <h2>§4 图片、输入项、轮次、认证、429 与 max_output_tokens</h2>
 <table><thead><tr><th style="width:24%">上游/现象</th><th>正确规则</th><th>不要做</th></tr></thead><tbody>
-<tr><td>图片 400/413 + 明确“字节上限”</td><td>仅当上限明确、当前内嵌图超限 → 压缩一次并重试；无字节数不猜。</td><td>不预压缩；无限制原样直通；不要把 input item limit 当图片限制。</td></tr>
+<tr><td>图片拒绝并明确单图字节硬上限</td><td>仅在内嵌图实际超限且可安全重发时压缩重试一次。</td><td>不预压缩；无限制原样直通；不要把 input item limit 当图片限制。</td></tr>
 <tr><td><code>max_output_tokens</code> / <code>response.incomplete</code></td><td>记录 request-started 的 maxOutputTokens、incomplete 的 usage/reason/source；单次输出预算/模型边界，不重试、不伪造。</td><td>不改 1M/950k 来“解决”；不自动压缩当扩大输出预算；不把 524 当 incomplete。</td></tr>
 <tr><td>1000 输入项上限</td><td>上下文守卫/安全尾部裁剪（最多一次）；保留工具链完整。</td><td>不把图片回退当输入项方案；不盲目清空历史。</td></tr>
 <tr><td>轮次上限（如 105 轮 / gpt-6.3-astra 100 轮）</td><td>记录为 hardTurnLimit，提前触发原生压缩；学习证据写入 modelPolicies。</td><td>不自动换 session ID、不重放已执行工具动作。</td></tr>
@@ -454,5 +462,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\devin\Desktop\
 <li><b>未发起收费模型响应探测；</b>观测台请求计数与 Codex 实际流量已经证明新进程经过过滤器；上游端到端回复质量不在本手册保证范围。</li>
 <li><b>完整材料：</b><a href="Codex-v44-接入失败与中文乱码修复-20261230.md">v44 接入失败与中文乱码修复</a> · <a href="Codex-v46-过滤器停启直连与Codex接入保护-20261230.md">v46 过滤器停启直连与接入保护</a> · <a href="故障自救手册-20261228.html">故障自救手册</a> · <a href="VPS全链路部署与故障排查-20261209.html">VPS 全链路部署与故障排查</a></li>
 </ul>
+</section>
+<section id="continuity-replay-20261231">
+<h2>§14 2026-12-31 · 原会话中断时怎样判断能否重试</h2>
+<div class="replay-layout"><div>
+<p><b>先查记录。</b>工具箱 9 核对运行版本，10 打开观测台，25 区分限流、断流和等待预算耗尽。按同一请求编号对照开始与结束。</p>
+<p><b>再看能否重发。</b>只在未交付、没有已执行动作且允许重发时有限重试。已交付结果要先核对工具状态，避免重复执行。心跳和 HTTP 200 都不能证明一次响应已经完成。</p>
+<p><b>分别处理上限。</b>输入压缩不能扩大 max_output_tokens。没有单图字节上限时保持原图，按真实响应判断结果。</p>
+<p>上限只能按可信来源和模型关联。没有渠道证据时显示未绑定。原生压缩以完成回执为准。</p>
+<p><a href="原会话断流、图片与镜像核验-20261231.md">查看检查命令、预期结果和回滚边界</a></p>
+</div><img src="images/continuity-replay-20261231.svg" alt="仅确认单图实际超过明确的硬上限且可安全重发时，才压缩重试一次"></div>
 </section>
 </body></html>

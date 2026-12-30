@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+  <title id="title">配置重复与账号缺失修复前后</title>
+  <desc id="desc">Codex 同 Key 跨主机重复被清理，token.cdn01.us 三把 Key 按实际能力归入 Claude 与 OpenAI 兼容段，free.pirten.com 的 Gemini 被正确识别并归位；最终共 238 条配置。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#eaf3ff"/>
+    </linearGradient>
+    <linearGradient id="leftFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffafa"/>
+      <stop offset="1" stop-color="#fff5f3"/>
+    </linearGradient>
+    <linearGradient id="rightFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7fffb"/>
+      <stop offset="1" stop-color="#eefaf4"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L9 5 L0 9 Z" fill="#1856a3"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-15%" width="120%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#172033" flood-opacity="0.08"/>
+    </filter>
+    <style>
+      .sans{font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
+      .mono{font-family:"Cascadia Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace}
+      .h1{font-size:26px;font-weight:700;fill:#133e75}
+      .sub{font-size:13.5px;fill:#5c6f88}
+      .pill{font-size:12.5px;font-weight:700;letter-spacing:.02em}
+      .row-no{font-size:15px;font-weight:700;fill:#fff}
+      .before-title{font-size:16px;font-weight:700;fill:#8a2c1d}
+      .after-title{font-size:16px;font-weight:700;fill:#067647}
+      .body{font-size:13.5px;fill:#344563}
+      .small{font-size:12.5px;fill:#5c6f88}
+      .code{font-size:12.5px;fill:#223b5e}
+      .fix{font-size:12.5px;font-weight:700;fill:#1856a3}
+      .chip{font-size:13.5px;font-weight:700;fill:#fff}
+      .chip-label{font-size:11px;fill:#cfe0f8}
+      .band-title{font-size:12.5px;font-weight:700;fill:#bcd3f5;letter-spacing:.06em}
+      .boundary{font-size:12.5px;fill:#d8e6fb}
+      .col-label{font-size:12px;font-weight:700;fill:#6b7f9b;letter-spacing:.08em}
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="718" rx="22" fill="url(#bg)" stroke="#d5e2f3"/>
+
+  <!-- Header -->
+  <rect x="42" y="28" width="184" height="28" rx="14" fill="#e8f1ff" stroke="#c3d7f5"/>
+  <text x="134" y="47" text-anchor="middle" class="sans pill" fill="#1856a3">2026-12-31 · 修复复盘</text>
+  <text x="42" y="91" class="sans h1">配置重复与账号缺失：一图看懂修复前后</text>
+  <text x="42" y="116" class="sans sub">cpa-injector · 代码修复 + canonical 数据迁移 + 双项目文档同步</text>
+  <rect x="900" y="34" width="258" height="30" rx="15" fill="#fff4e5" stroke="#efc58a"/>
+  <text x="1029" y="54" text-anchor="middle" class="sans pill" fill="#b54708">本地已修复 · 尚未部署 VPS / CPAMP</text>
+
+  <!-- Column labels -->
+  <text x="64" y="148" class="sans col-label">修复前：现场现象与根因</text>
+  <text x="590" y="148" text-anchor="middle" class="sans col-label">修复动作</text>
+  <text x="714" y="148" class="sans col-label">修复后：可核验的结果</text>
+
+  <!-- Row 1 -->
+  <g filter="url(#shadow)">
+    <rect x="42" y="158" width="430" height="132" rx="14" fill="url(#leftFill)" stroke="#f2c9c1"/>
+  </g>
+  <circle cx="66" cy="188" r="16" fill="#c2412d"/>
+  <text x="66" y="193" text-anchor="middle" class="sans row-no">1</text>
+  <text x="92" y="194" class="sans before-title">Codex：两条同 Key 记录</text>
+  <text x="64" y="222" class="sans code mono">api.pirten.com/v1 · priority 54（旧）</text>
+  <text x="64" y="243" class="sans code mono">free.pirten.com/v1 · priority 6（新）</text>
+  <text x="64" y="267" class="sans small">旧条目仍先接流量；CPAMP 逐条显示成两行。</text>
+
+  <g filter="url(#shadow)">
+    <rect x="692" y="158" width="466" height="132" rx="14" fill="url(#rightFill)" stroke="#b9e0cc"/>
+  </g>
+  <circle cx="716" cy="188" r="16" fill="#0f8a5f"/>
+  <text x="716" y="193" text-anchor="middle" class="sans row-no">1</text>
+  <text x="742" y="194" class="sans after-title">Codex 仅保留 1 条 free 记录</text>
+  <text x="714" y="222" class="sans code mono">free.pirten.com/v1 · priority 54</text>
+  <text x="714" y="246" class="sans small">删除旧 api 条目；同 Key 不再跨主机重复。</text>
+  <text x="714" y="270" class="sans small">部署后 CPAMP 的 Codex 计数为 122。</text>
+
+  <line x1="478" y1="222" x2="680" y2="222" stroke="#1856a3" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="498" y="194" width="160" height="56" rx="12" fill="#f7fbff" stroke="#bfd4f2"/>
+  <text x="578" y="216" text-anchor="middle" class="sans fix">同段同 Key 防重</text>
+  <text x="578" y="236" text-anchor="middle" class="sans fix">旧档位迁到 free</text>
+
+  <!-- Row 2 -->
+  <g filter="url(#shadow)">
+    <rect x="42" y="300" width="430" height="132" rx="14" fill="url(#leftFill)" stroke="#f2c9c1"/>
+  </g>
+  <circle cx="66" cy="330" r="16" fill="#c2412d"/>
+  <text x="66" y="335" text-anchor="middle" class="sans row-no">2</text>
+  <text x="92" y="336" class="sans before-title">token.cdn01.us：三把声明 codex</text>
+  <text x="64" y="364" class="sans small">上游只返回 18 个 <tspan class="mono">claude-*</tspan> 型号。</text>
+  <text x="64" y="388" class="sans small">codex 探针为空，被按类型核验剔除。</text>
+  <text x="64" y="412" class="sans small">codex 段 0 条；Key 在 Claude / 兼容段。</text>
+
+  <g filter="url(#shadow)">
+    <rect x="692" y="300" width="466" height="132" rx="14" fill="url(#rightFill)" stroke="#b9e0cc"/>
+  </g>
+  <circle cx="716" cy="330" r="16" fill="#0f8a5f"/>
+  <text x="716" y="335" text-anchor="middle" class="sans row-no">2</text>
+  <text x="742" y="336" class="sans after-title">按实际能力归类，不硬写 Codex</text>
+  <text x="714" y="364" class="sans small"><tspan class="mono">accounts.txt</tspan> 类型改为 <tspan class="mono">claude</tspan>（3 行）。</text>
+  <text x="714" y="388" class="sans small">Claude 3 条 + OpenAI 兼容 1 组 3 Key。</text>
+  <text x="714" y="412" class="sans small"><tspan class="mono">codex-api-key</tspan> 0 条；这是声明与权限不符，不是丢数据。</text>
+
+  <line x1="478" y1="366" x2="680" y2="366" stroke="#1856a3" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="498" y="338" width="160" height="56" rx="12" fill="#f7fbff" stroke="#bfd4f2"/>
+  <text x="578" y="360" text-anchor="middle" class="sans fix">声明类型改为</text>
+  <text x="578" y="380" text-anchor="middle" class="sans fix mono">claude</text>
+
+  <!-- Row 3 -->
+  <g filter="url(#shadow)">
+    <rect x="42" y="442" width="430" height="132" rx="14" fill="url(#leftFill)" stroke="#f2c9c1"/>
+  </g>
+  <circle cx="66" cy="472" r="16" fill="#c2412d"/>
+  <text x="66" y="477" text-anchor="middle" class="sans row-no">3</text>
+  <text x="92" y="478" class="sans before-title">free.pirten.com：Gemini 被误杀</text>
+  <text x="64" y="506" class="sans small">探测返回 <tspan class="mono">models/gemini-4-neon-high</tspan>。</text>
+  <text x="64" y="530" class="sans small"><tspan class="mono">model_family()</tspan> 没去 <tspan class="mono">models/</tspan> 前缀，返回 None。</text>
+  <text x="64" y="554" class="sans small">被判定为“未通过、不写入”：生成器确定性 bug。</text>
+
+  <g filter="url(#shadow)">
+    <rect x="692" y="442" width="466" height="132" rx="14" fill="url(#rightFill)" stroke="#b9e0cc"/>
+  </g>
+  <circle cx="716" cy="472" r="16" fill="#0f8a5f"/>
+  <text x="716" y="477" text-anchor="middle" class="sans row-no">3</text>
+  <text x="742" y="478" class="sans after-title">Gemini 归位到 free 主机</text>
+  <text x="714" y="506" class="sans small"><tspan class="mono">free.pirten.com</tspan> · priority 15</text>
+  <text x="714" y="530" class="sans small">模型 <tspan class="mono">gemini-4-neon-high</tspan></text>
+  <text x="714" y="554" class="sans small">准入、渲染与测试统一去前缀。</text>
+
+  <line x1="478" y1="508" x2="680" y2="508" stroke="#1856a3" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="498" y="480" width="160" height="56" rx="12" fill="#f7fbff" stroke="#bfd4f2"/>
+  <text x="578" y="502" text-anchor="middle" class="sans fix">去掉 models/ 前缀</text>
+  <text x="578" y="522" text-anchor="middle" class="sans fix">准入与渲染一致</text>
+
+  <!-- Summary band -->
+  <rect x="42" y="588" width="1116" height="108" rx="16" fill="#133e75"/>
+  <text x="64" y="615" class="sans band-title">修复后计数与核验 · 2026-12-31</text>
+
+  <rect x="64" y="628" width="168" height="40" rx="10" fill="#1b4d8c" stroke="#3f72b5"/>
+  <text x="148" y="646" text-anchor="middle" class="sans chip">Codex 122</text>
+  <text x="148" y="660" text-anchor="middle" class="sans chip-label">codex-api-key</text>
+
+  <rect x="244" y="628" width="168" height="40" rx="10" fill="#1b4d8c" stroke="#3f72b5"/>
+  <text x="328" y="646" text-anchor="middle" class="sans chip">Gemini 31</text>
+  <text x="328" y="660" text-anchor="middle" class="sans chip-label">gemini-api-key</text>
+
+  <rect x="424" y="628" width="168" height="40" rx="10" fill="#1b4d8c" stroke="#3f72b5"/>
+  <text x="508" y="646" text-anchor="middle" class="sans chip">Claude 68</text>
+  <text x="508" y="660" text-anchor="middle" class="sans chip-label">claude-api-key</text>
+
+  <rect x="604" y="628" width="168" height="40" rx="10" fill="#1b4d8c" stroke="#3f72b5"/>
+  <text x="688" y="646" text-anchor="middle" class="sans chip">OpenAI 兼容 17</text>
+  <text x="688" y="660" text-anchor="middle" class="sans chip-label">openai-compatibility 组</text>
+
+  <rect x="784" y="628" width="168" height="40" rx="10" fill="#0f8a5f" stroke="#4db68e"/>
+  <text x="868" y="646" text-anchor="middle" class="sans chip">All 238</text>
+  <text x="868" y="660" text-anchor="middle" class="sans chip-label">四段合计</text>
+
+  <rect x="964" y="628" width="168" height="40" rx="10" fill="#0f8a5f" stroke="#4db68e"/>
+  <text x="1048" y="646" text-anchor="middle" class="sans chip">跨主机重复 0</text>
+  <text x="1048" y="660" text-anchor="middle" class="sans chip-label">同段同 Key 审计</text>
+
+  <text x="64" y="686" class="sans boundary">边界：本地源码、配置与两项目文档已同步；未上传 VPS，未修改 CPAMP / Sub2API。部署并重载后页面才反映新计数。</text>
+</svg>

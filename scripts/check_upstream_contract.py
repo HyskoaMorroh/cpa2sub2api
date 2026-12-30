@@ -10,6 +10,14 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 
+# Same entry-point rule as resolve_upstreams.py: the workflow invokes this file
+# directly, so only scripts/ is on sys.path by default. Add the checkout root
+# so build_sub2api_release and its root-level helpers can be imported.
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 REQUIRED_FIELDS = ("platforms", "header_blocked", "header_platforms", "v8_providers")
@@ -114,7 +122,6 @@ def check_contract(
 def main() -> int:
     try:
         # Direct invocation puts scripts/, not the repository root, on sys.path.
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import build_sub2api_release as release
 
         commit = os.environ.get("SUB2API_COMMIT", "").strip()

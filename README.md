@@ -1,9 +1,15 @@
 # 模型处理规则（2026-12-10 现行唯一版本）
 
+> 2026-12-31 · [原会话断流、图片与镜像核验](docs/原会话断流、图片与镜像核验-20261231.md)。本地改动，尚未远程更新。原会话排障先核对同一请求的失败阶段、是否已输出和重试预算。输入压缩不扩大单次输出预算。图片默认直连，仅确认单图字节硬上限、实际超限且可安全重发时，才压缩超限内嵌图并重试一次。更新器先核对两幅候选镜像，预检后再次检查输入是否变化。 直接重建按当前镜像二进制绑定来源，激活前复核批次提交。
+
+> 2026-12-31 · VPS 故障定位（本地复盘；运行时已恢复 ready，其余见报告）：`epay-app` 的 `database connection` 错误实为旧 compose 未把 app 接入 `epay-network`，导致容器 DNS 解析 `epay-db` 失败；`official-cpa-runtime` 的 `source_binding_mismatch` 来自 config-sync 停止且 `SOURCE_WATCH=0`，随后暴露旧镜像二进制 `d7cf8b6` 与上游 `ca3da71e` 不匹配，拉取远端最新镜像后已 ready。`config-sync`/`image-updater` 因 `.env` 只启用 `vmqfox` profile 而保持停止，需 `--profile official-cpa` 启动。NextChat 为健康检查假告警，本机 compose 已改 `HOSTNAME=0.0.0.0` + `127.0.0.1`。上传 `config.yaml` 已同步为 canonical `DE64`（旧 `57F9` 已备份）；本轮未在 VPS 执行命令或上传。详见 [VPS 服务故障定位与恢复](docs/VPS服务故障定位与恢复-20261231.md) · [图文教程](docs/VPS全链路部署与故障排查-20261209.html#vps-incident-20261231)。
+
+> 2026-12-31 · 配置重复与账号缺失已修复（本地，未部署）：生成器已修正同段同 Key 跨主机防重与 Gemini `models/` 前缀准入；两份 `config.yaml` 已清理旧 `api.pirten.com` 重复并迁移到 `free.pirten.com`，`token.cdn01.us` 三把按实际改为 `claude`，free 的 Gemini 已归位。最终 codex 122 / gemini 31 / claude 68 / openai 17（共 238 条），同段跨主机重复 0；定向回归 348 项及全量 2172 项（45 skip）均通过。未上传 VPS，未修改 CPAMP/Sub2API。详见 [修复报告](docs/配置生成重复与账号缺失修复-20261231.md) · [只读分析快照](docs/配置生成重复与账号缺失分析-20261231.md)。
+
 > 2026-12-29 · 上游流中断语义修复：上游 HTTP 200 在 JSON/SSE 输出中途断开时，runtime 现在显式关闭已提交的下游 transport，客户端观察到不完整传输并可由上层有限重试；正常 EOF、图片直连和既有函数/变量保持不变。详见 [上游流中断误判修复](docs/Codex-上游流中断误判修复-20261229.md)。
 > 2026-12-29 · 在线上游与重大 BUG 复核见 [在线上游与重大 BUG 复核](docs/Codex-20261229-在线上游与重大BUG复核.md)，记录在线提交绑定、图片限制边界和全量回归结果。
 
-> 2026-12-30 · 过滤器 v46（当前运行，12.8.0）· 停启直连修复：空闲/自动停止（`--if-idle`）不再恢复直连，只有显式停止才恢复；新增接入时间与 Codex 旧进程绕过检测（菜单 31 / `codex-route-check`），watcher 可自动恢复；v44 的 UTF-8 乱码、误重启与 import-plan 警告修复继续保留。详见 [v46 过滤器停启直连与 Codex 接入保护](docs/Codex-v46-过滤器停启直连与Codex接入保护-20261230.md)。VPS 配置和镜像仍按安全规则未动。
+> 2026-12-30 · 过滤器 v46（历史记录，12.8.0）· 停启直连修复：空闲/自动停止（`--if-idle`）不再恢复直连，只有显式停止才恢复；新增接入时间与 Codex 旧进程绕过检测（菜单 31 / `codex-route-check`），watcher 可自动恢复；v44 的 UTF-8 乱码、误重启与 import-plan 警告修复继续保留。详见 [v46 过滤器停启直连与 Codex 接入保护](docs/Codex-v46-过滤器停启直连与Codex接入保护-20261230.md)。VPS 配置和镜像仍按安全规则未动。
 
 > 2026-12-30 · Python 回归入口修复：新增 `tests/__init__.py`，并将两个跨测试模块引用改为包内导入，同时保留直接运行测试文件的兼容回退。现在 `python -B -m unittest discover -s tests -t . -q` 实测 **163 项通过、6 项按环境跳过、0 失败**。
 
@@ -228,11 +234,19 @@ docker compose --profile official-cpa up -d --force-recreate --no-deps watchtowe
 
 此后不再需要手工为每次发版停止 updater 或手动 pull/recreate runtime/config-sync。updater 容器内通过 `.env` 的绝对路径 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 调用 Compose，避免相对 `./config.yaml` 被解析到宿主机错误目录 `/deploy`。
 
-#### 同 revision 的定时重建默认不自动 promote
+#### 同 revision 的定时重建：上传部署默认放行，脚本自身仍默认保守
 
-Docker Hub 的 `latest` 可能被定时任务用**相同 git revision 再次重建**（换入更新的 CLIProxyAPI/Mihomo/基础镜像），digest 会变而 revision label 不变。把它当成普通发版替换正在服务的 runtime，可能出现“新候选健康检查不 ready、旧状态 pin 切换不过来”的风险。updater 现在比较候选与当前镜像的 `org.opencontainers.image.revision`：**runtime 与 config-sync 都只是同 revision 重建时跳过本次 promote，保留已经验证过的当前容器**；真正的新 commit 才进入预检/切换。
+Docker Hub 的 `latest` 可能被定时任务用**相同 git revision 再次重建**（换入更新的 CLIProxyAPI/Mihomo/基础镜像），digest 会变而 revision label 不变。若直接跳过，runtime 会停在旧二进制，而 config-sync 又按新上游生成契约，最终出现 `official_cpa_binary_commit_mismatch` 503。updater 现在要求候选 runtime/config-sync 成对一致（revision、三个 source label、两个实际二进制 commit），在隔离状态目录完成预检；切换前再次核对镜像 ID、容器、config 指纹、runtime 的 `active_requests` 与 config-sync 的 `syncing` 状态；切换后只接受新容器启动后的新时间戳，失败自动回滚并等待旧版本 ready；晋级前写入待处理事务，updater 被 Watchtower 重建或崩溃后仍可恢复/回滚。容器存在但被停止时默认 `docker start` 自愈（计划维护可把 `.env` 的 `CPA_AUTO_HEAL_SERVICES=0` 并重建 updater）。
 
-确认过某次同 revision 重建可用、要显式升级时，在 updater 环境里设 `ALLOW_SAME_REVISION_REBUILD=1`（compose 的 `cpa2sub2api-image-updater.environment`，改后重建 updater）。否则保持默认值 `0`。更新后仍按原流程：先预检，再切换，失败自动回滚。
+基于这些校验，**上传 `.env` 设 `ALLOW_SAME_REVISION_REBUILD=1`，compose 的 updater env 默认 `1`**；更新器脚本自身在没有部署覆盖时仍默认 `0`（单元测试保持该保守默认）。本部署请保持 `1`，否则 CI 同 revision 重建换入的新 CLIProxyAPI 二进制会被跳过。
+
+runtime 与 config-sync 在上传 compose 中为 `pull_policy: missing`：普通 `docker compose up -d` 不会隐式拉取并绕过更新器预检；首次缺镜像仍会拉取。需要人工升级时显式执行 `docker compose pull official-cpa-runtime cpa2sub2api-config-sync` 后成对 `up -d`；日常交给更新器（其内部使用 `compose pull --policy always`）。`.env` 的 `COMPOSE_PROFILES=vmqfox,official-cpa` 让普通 `up -d` 也管理常驻控制面；一次性 `cpa2sub2api-release` 已移到独立 `official-cpa-release` profile，只有手动运行才启动：
+
+```bash
+docker compose --profile official-cpa-release run --rm cpa2sub2api-release
+```
+
+`COMPOSE_PROJECT_NAME=deploy` 在 `.env` 显式固定，让 Watchtower 的容器屏蔽清单稳定展开为 `deploy-*`，并避免 updater 内部 Compose 与实际项目名不一致。更新器状态卷 `cpa2sub2api-updater-state` 只存晋级事务与 last-known-good，不是业务数据；详情与恢复边界见 [自动更新失效与最高容错修复](docs/自动更新失效与最高容错修复-20261231.md)。
 
 另外，runtime `/health` 在激活锁被占用（drain、探测新二进制或启动 consumer）时会**立即返回 `status: starting` 的 503 并带 `binary_commit`/`consumer.commit`**，不再让 config-sync 的 8 秒探针排在 30 秒激活流程后面。正常 ready 后仍返回原来的 ready 结构；config-sync 继续只接受 40 位 commit，不放宽 pin 校验。
 
@@ -242,7 +256,10 @@ VPS 只保留：
 /opt/deploy/.env
 /opt/deploy/docker-compose.yml
 /opt/deploy/config.yaml
+/opt/deploy/nginx.conf
 ```
+
+前三份由 Compose 读取；`nginx.conf` 由宿主机 Nginx 读取，修改后执行 `nginx -t && systemctl reload nginx`。VPS 不放更新脚本、生成器或补丁文件，全部逻辑由远程镜像提供。
 
 ### 配置更新：仍然自动同步
 
@@ -325,31 +342,11 @@ status.sha == sha256sum config.yaml
 
 ## 0.4 图片超限时怎么处理
 
-![图片超限处理流程](docs/images/image-compression-flow.png)
+![原图直连与安全重试](docs/images/continuity-replay-20261231.svg)
 
-当前不是预先压缩，而是：
+先原图发送。HTTP 400、413、422 或可识别的 HTTP 200 流内拒绝，都要核对完整错误。只有上游明确给出单图字节硬上限、内嵌图确实超限且仍可安全重发，才会只压缩超限图片并重试一次。其余图片保持原样，远程 URL 不下载。没有统一的 1 MiB 上限。
 
-```text
-先原图转发
-→ 上游 HTTP 400/413，或内容交付前的 HTTP 200 SSE response.failed
-→ 只接受错误中明确的单图大小数值和单位（bytes、KB/MB 等）
-→ 只压缩超限的 JSON 内联图片，不改写远程图片 URL
-→ 重试一次
-```
-
-如果上游没有限制，或者原图没超限：
-
-```text
-不压缩，直接成功
-```
-
-如果错误里没有明确字节数：
-
-```text
-无法解析限制，不压缩，返回上游错误
-```
-
-解析器会拒绝否定句作为额度证据，例如 no limit for image size、image is not limited 不会触发有损压缩。image exceeds 5 MB 这类明确正向拒绝会解析为 5,000,000 字节并只重试超限的内嵌图片。
+未给出上限、未超限、存在竞争错误或已交付内容时，保留原图并返回实际结果。限速、像素、格式、输入项数和总请求体上限不触发压缩。重试标记用于跨层去重，路由标识只在来源可信时用于渠道关联。详见[原会话断流、图片与镜像核验](docs/原会话断流、图片与镜像核验-20261231.md)。
 
 ### 压缩规则
 
@@ -370,7 +367,7 @@ Gemini inline_data / inlineData
 
 远程 URL 不下载，multipart 不处理。
 
-### 这次为什么没压缩
+### 历史排查记录与镜像检查
 
 runtime 镜像漏了：
 
@@ -395,24 +392,25 @@ Dockerfile COPY image_normalize.py
 
 ### 更新后确认
 
+实际部署前要核对主镜像与 config-sync 的修订、源码标签、二进制提交及配置。预检后发现活动请求或输入变化时保留原服务。正式健康核对 binary_commit、expected_commit、consumer.commit 与本次构建。 先只读查看镜像与服务状态。
+
 ```bash
-cd /opt/deploy
-docker compose pull official-cpa-runtime
-docker compose --profile official-cpa up -d --force-recreate official-cpa-runtime
+docker compose --profile official-cpa images
+docker compose --profile official-cpa ps official-cpa-runtime cpa2sub2api-config-sync
 ```
 
 日志期望：
 
 ```text
 [runtime] upstream image limit 1048576 bytes;
-downscaled 1 inline image(s) and retrying
+downscaled 1 inline image(s); retry body prepared
 ```
 
-详细原理：[图文教程第 22 章](docs/VPS全链路部署与故障排查-20261209.html#image-compression)。
+详细原理：[图文教程的图片超限章节](docs/VPS全链路部署与故障排查-20261209.html#image-compression)。
 
 2026-12-20 回归补充：每次上游尝试会重新签发一次性路由 PIN，图片缩放后的请求不会复用已消费的 nonce。第二次响应若为 SSE，runtime 会按事件流及时转发，不等到 <code>response.completed</code> 才发送首帧。已经向客户端输出内容后的断流仍不重放。
 
-本地测试覆盖 <code>/r/&lt;route_id&gt;/v1/responses</code>、重试前后 PIN 不同、上游尚未结束时首帧已到达。当前完整 unittest 为 49 项通过、5 项因缺少本机 CPA 适配器跳过；这不证明生产 CPA、VPS 或真实上游已验收。
+本地测试覆盖 <code>/r/&lt;route_id&gt;/v1/responses</code>、重试前后 PIN 不同、上游尚未结束时首帧已到达。该次回归的 unittest 为 49 项通过、5 项因缺少本机 CPA 适配器跳过；这不证明生产 CPA、VPS 或真实上游已验收。
 
 ## 0.5 非美国出口与地区优先级（2026-12-14）
 
@@ -635,6 +633,12 @@ runtime/config-sync 均 healthy
 - 只新增请求不受常规 24 小时冷却误拦；502/503/504 最多 2 轮有界重试；403/429 立即停止。
 - Gemini `/v1beta/models` 返回 400/401/403/404/405 时回退通用 `/v1/models`，实际 URL 记录在 `models_source`。
 - 完整记录见 `C:/Users/devin/Desktop/cpa-injector/docs/只新增上游实测与未声明类型修复-20261218.md`。
+
+### 2026-12-31 同段同 Key 防重与 Gemini 前缀修复
+
+- 同段同 Key 默认不再追加到另一个主机；同站不同租户路径仍独立。确需多主机并存，显式加 `--allow-same-key-multi-host`；旧主机已有重复不会被只新增自动删除，要先做 canonical 迁移。
+- 原生 Gemini 返回的 `models/gemini-...` 先去掉 `models/` 再判断类型，修复只新增准入误杀。`token.cdn01.us` 三把按上游实际从 `codex` 声明改为 `claude`。
+- 最终配置：codex 122 / gemini 31 / claude 68 / openai 17（共 238 条），同段同 Key 跨主机重复 0；4 个 Key 仍缺失（chatflows codex 3、12zx codex 1）；gogo 5 把 Gemini 已通过 openai 兼容组回退。本轮未部署。详见 [修复报告](docs/配置生成重复与账号缺失修复-20261231.md) 与 [VPS 图文教程](docs/VPS全链路部署与故障排查-20261209.html#config-fix-20261231)。
 
 ## 0.18 独立只新增上游配置（2026-12-17）
 

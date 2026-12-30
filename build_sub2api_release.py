@@ -3071,7 +3071,7 @@ def _one_shot_consumer(bundle=None, *, config_path=None):
             raise SyncError("一次性同步没有可核对的 Runtime 路由，停止且不激活")
         runtime.validate_bundle(bundle)
         active = sum(not route["disabled"] for route in bundle["routes"].values())
-        if (bundle["cpa_sources"].get(CPA_REPO) != commit or bundle["sha256"] != health["generation"]
+        if (runtime._bundle_cpa_ref(bundle) != commit or bundle["sha256"] != health["generation"]
                 or bundle["source_sha256"] != health["source_sha256"] or active != consumer["bound_routes"]
                 or not config_path or Path(config_path).read_bytes() != bundle["source_yaml"].encode("utf-8")):
             raise SyncError("一次性同步的配置、提交、代次或有效路由数与现有 Runtime 不符，停止且不激活")

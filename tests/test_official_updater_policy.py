@@ -29,6 +29,7 @@ class OfficialUpdaterPolicy(unittest.TestCase):
         fake = r"""
 set -eu
 INTERVAL=1
+PREFLIGHT_SYNC_TAG=test-preflight
 old_runtime_id=old-r
 new_runtime_id=new-r
 old_sync_id=old-s
@@ -36,7 +37,11 @@ new_sync_id=new-s
 log() { printf '%s\n' "$*"; }
 sleep() { :; }
 docker() {
-  [ "$1 $2" = 'image inspect' ] || exit 41
+  case "$1 $2" in
+    'image inspect') ;;
+    'image rm'|'image tag') return 0 ;;
+    *) exit 41 ;;
+  esac
   case "$5" in
     old-r) printf '%s' "$OLD_RUNTIME" ;;
     new-r) printf '%s' "$NEW_RUNTIME" ;;
@@ -53,6 +58,106 @@ docker() {
         self.assertEqual(run.returncode, 0, run.stderr)
         return run.stdout
 
+    def run_gate(self, **overrides):
+        script = (Path(__file__).resolve().parents[1] / 'scripts' / 'auto_update_official_cpa.sh').read_text('utf-8')
+        functions = script[script.index('image_source() {'):script.index('wait_ready() {')]
+        fake = r"""
+set -eu
+new_runtime_id=image-r
+new_sync_id=image-s
+runtime_ref=ref-r
+sync_ref=ref-s
+runtime_cid=container-r
+sync_cid=container-s
+new_runtime_revision="$REVISION"
+new_sync_revision="$SYNC_REVISION"
+preflight_sha=before
+config_sha="$CONFIG"
+timeout() { shift; "$@"; }
+container_id() {
+  if [ "$1" = official-cpa-runtime ]; then printf '%s' "$CURRENT"; else echo container-s; fi
+}
+docker() {
+  if [ "$1" = run ]; then
+    case "$*" in *'--network none --read-only'*'--entrypoint /CLIProxyAPI/CLIProxyAPI '*'-h') : ;; *) exit 42 ;; esac
+    case "$*" in
+      *'image-r -h') echo "CLIProxyAPI Version: v1.0, Commit: $BINARY, BuiltAt: unknown" ;;
+      *'image-s -h') echo "CLIProxyAPI Version: v1.0, Commit: $SYNC_BINARY, BuiltAt: unknown" ;;
+      *) exit 43 ;;
+    esac
+    return
+  fi
+  [ "$1 $2" = 'image inspect' ] || exit 44
+  case "$5" in
+    ref-r) printf '%s' "$IMAGE" ;;
+    ref-s) echo image-s ;;
+    image-r) printf '%s' "$SOURCE" ;;
+    image-s) case "$4" in *source.cpamp*) printf '%s' "$CPAMP" ;; *) printf '%s' "$SYNC_SOURCE" ;; esac ;;
+    *) exit 45 ;;
+  esac
+}
+"""
+        program = fake + functions + r"""
+if ! candidate_pair; then echo incompatible; exit; fi
+if ! candidate_still_current; then echo drift; exit; fi
+echo "ready $candidate_commit"
+"""
+        env = dict(os.environ, REVISION='a' * 40, SYNC_REVISION='a' * 40, CONFIG='before', IMAGE='image-r',
+                   CURRENT='container-r', BINARY='b' * 40, SYNC_BINARY='b' * 40, SOURCE='b' * 40,
+                   SYNC_SOURCE='b' * 40, CPAMP='b' * 40)
+        env.update(overrides)
+        result = subprocess.run([_shell(), '-s'], input=program, capture_output=True, text=True, timeout=12, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def test_promote_requires_matching_sources_and_real_binary_commits(self):
+        self.assertEqual(self.run_gate(), 'ready ' + 'b' * 40)
+        for change in (dict(SYNC_REVISION='c' * 40), dict(CPAMP='d' * 40), dict(SYNC_SOURCE='bad'),
+                       dict(SYNC_BINARY='c' * 40), dict(BINARY='abc'), dict(BINARY='a' * 40, SYNC_BINARY='a' * 40)):
+            with self.subTest(change=change):
+                self.assertEqual(self.run_gate(**change), 'incompatible')
+        old = dict(SOURCE='', SYNC_SOURCE='', CPAMP='')
+        self.assertEqual(self.run_gate(**old), 'ready ' + 'b' * 40)
+        self.assertEqual(self.run_gate(**old, REVISION='', SYNC_REVISION=''), 'incompatible')
+
+    def test_preflight_inputs_are_rechecked_before_promotion(self):
+        for change in (dict(IMAGE='different'), dict(CONFIG='changed'), dict(CURRENT='other-container')):
+            self.assertEqual(self.run_gate(**change), 'drift')
+        script = (Path(__file__).resolve().parents[1] / 'scripts' / 'auto_update_official_cpa.sh').read_text('utf-8')
+        before, after = script.split('  log "preflight passed; promoting candidate images"')
+        self.assertIn('-e CPA_SOURCE_REF="$candidate_commit" -e CPA2SUB2API_ALLOW_SOURCE_PIN=1', before)
+        self.assertIn('if ! runtime_check idle || config_sync_busy; then', before)
+        self.assertIn('if ! runtime_check idle || config_sync_busy || [ "$preflight_sha" != "$config_sha" ]; then', before)
+        self.assertIn('if ! candidate_still_current; then', before)
+        self.assertIn('! runtime_check "$candidate_commit"', after)
+
+    def test_runtime_health_gate_requires_idle_then_matching_commits(self):
+        import json
+        import sys
+        from unittest.mock import patch
+        import urllib.request
+        import io
+        script = (Path(__file__).resolve().parents[1] / 'scripts' / 'auto_update_official_cpa.sh').read_text('utf-8')
+        check = script.split('compose exec -T official-cpa-runtime python -c '+chr(39), 1)[1].split(chr(39)+' "$1"', 1)[0]
+        good = dict(status='ready', official_cpa=True, active_requests=0, binary_commit='a' * 40,
+                    expected_commit='a' * 40, consumer={'commit': 'a' * 40})
+        for mode, changes, expected in [('idle', {}, 0), ('idle', {'active_requests': 1}, 1),
+                                         ('idle', {'active_requests': False}, 1), ('idle', {'stale': True}, 0),
+                                         ('idle', {'status': 'degraded', 'stale': True}, 0),
+                                         ('idle', {'status': 'starting'}, 0),
+                                         ('idle', {'status': 'unavailable'}, 0),
+                                         ('idle', {'status': 'draining'}, 1),
+                                         ('idle', {'official_cpa': False}, 1),
+                                         ('a' * 40, {}, 0), ('b' * 40, {}, 1), ('a' * 40, {'consumer': {}}, 1),
+                                         ('a' * 40, {'expected_commit': 'b' * 40}, 1),
+                                         ('a' * 40, {'stale': True}, 1)]:
+            result = io.BytesIO(json.dumps(dict(good, **changes)).encode())
+            with patch.object(urllib.request, 'build_opener') as opener, patch.object(sys, 'argv', ['-', mode]):
+                opener.return_value.open.return_value = result
+                with self.assertRaises(SystemExit) as stop:
+                    exec(check, {})
+                self.assertEqual(stop.exception.code, expected)
+
     def test_skip_only_if_both_revisions_proven_equal(self):
         same = ('a' * 40, 'a' * 40)
         self.assertIn('skipping automatic promotion', self.decision(same, same))
@@ -67,3 +172,8 @@ docker() {
             with self.subTest(label=missing):
                 self.assertIn('PREFLIGHT', self.decision((missing, missing), same))
                 self.assertIn('PREFLIGHT', self.decision(same, (missing, missing)))
+
+    def test_updater_pulls_explicitly_so_plain_up_cannot_bypass_preflight(self):
+        script = (Path(__file__).resolve().parents[1] / 'scripts' / 'auto_update_official_cpa.sh').read_text('utf-8')
+        self.assertIn(
+            'compose pull --policy always official-cpa-runtime cpa2sub2api-config-sync', script)

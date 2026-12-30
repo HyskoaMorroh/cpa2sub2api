@@ -1,0 +1,2 @@
+# Docker runs these scripts directly on Linux, including builds from Windows checkouts.
+*.sh text eol=lf

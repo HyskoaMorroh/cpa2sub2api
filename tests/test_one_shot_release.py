@@ -247,6 +247,13 @@ class OneShotTests(unittest.TestCase):
             result = asyncio.run(obj.current_health(None))
             self.assertEqual(result.status, 200)
             self.assertEqual(json.loads(result.body), self.receipt)
+            with patch.object(release, 'CPA_REPO', 'Example/Proxy'):
+                with patch.dict(self.bundle, cpa_sources={'example/proxy': COMMIT}):
+                    self.assertEqual(asyncio.run(obj.current_health(None)).status, 200)
+                with patch.dict(self.bundle, cpa_sources={'other/proxy': COMMIT}):
+                    self.assertEqual(asyncio.run(obj.current_health(None)).status, 503)
+                with patch.dict(self.bundle, cpa_sources={'example/proxy': COMMIT, 'Example/Proxy': COMMIT}):
+                    self.assertEqual(asyncio.run(obj.current_health(None)).status, 503)
             with patch.object(obj, "_source_matches", return_value=False):
                 self.assertEqual(asyncio.run(obj.current_health(None)).status, 503)
             obj.consumer.returncode = 1

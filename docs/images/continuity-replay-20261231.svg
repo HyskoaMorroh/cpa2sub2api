@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="600" viewBox="0 0 680 600" role="img" aria-labelledby="title desc">
+  <title id="title">原图直连与失败后重试判定</title>
+  <desc id="desc">无明确单图上限或重发不安全时保留原图，返回真实结果。只有单图实际超限且可安全重发才压缩一次。</desc>
+  <rect width="680" height="600" fill="#f2f6fb" rx="22"/>
+  <g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#172e49">
+    <rect x="30" y="26" width="620" height="78" rx="14" fill="#193a5f"/>
+    <text x="340" y="76" fill="white" font-weight="700" font-size="32">先发送原图，读取真实响应</text>
+    <path d="M340 104V138 M340 232V270 M340 370V404 M174 404H506 M174 404V444 M506 404V444" stroke="#637994" fill="none" stroke-width="3"/>
+    <path d="M332 128L340 140L348 128 M332 260L340 272L348 260 M166 434L174 446L182 434 M498 434L506 446L514 434" fill="#637994"/>
+    <g font-size="27"><rect x="30" y="140" width="620" height="92" fill="white" stroke="#9aafc6" rx="12"/>
+      <text x="340" y="177" font-weight="700">上游明确拒绝单图字节超限？</text>
+      <text x="340" y="213" fill="#415979" font-size="24">核对数值、单位和每张内嵌图的实际大小</text>
+      <rect x="30" y="272" width="620" height="98" fill="white" stroke="#9aafc6" rx="12"/>
+      <text x="340" y="311" font-weight="700">仍可安全重发？</text>
+      <text x="340" y="349" fill="#415979" font-size="24">无已交付输出、已执行动作或重试禁令</text>
+      <rect x="20" y="447" width="308" height="132" fill="#fff4da" stroke="#d1a254" rx="14"/>
+      <rect x="352" y="447" width="308" height="132" fill="#dff4eb" stroke="#65aa97" rx="14"/>
+      <text x="174" y="484" font-weight="700" fill="#794108">任一不满足或未知</text>
+      <text x="506" y="484" font-weight="700" fill="#115945">两项都满足</text>
+      <g font-size="25"><text x="174" y="523">保留原图</text><text x="174" y="556">返回上游实际结果</text>
+        <text x="506" y="523">只压缩超限内嵌图</text><text x="506" y="556">重试一次并如实返回</text></g>
+    </g>
+  </g>
+</svg>

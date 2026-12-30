@@ -11,6 +11,9 @@ import io
 import re
 from typing import Any
 
+# Compatibility value for callers that explicitly choose this byte cap.
+# The default normalizer remains pass-through until a caller supplies a limit.
+MAX_IMAGE_BYTES = 1024 * 1024
 _DATA_URL = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,", re.I)
 
 

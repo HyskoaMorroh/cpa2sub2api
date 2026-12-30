@@ -33,7 +33,18 @@ ARG CPA_SOURCE_VERSION
 WORKDIR /src
 COPY --from=cpa-pin-source /src/ ./
 COPY --from=official-cpa /CLIProxyAPI/CLIProxyAPI /tmp/official-cpa-reference
-RUN test -s /tmp/official-cpa-reference \
+# Reuse verified Go modules across architectures and interrupted downloads.
+# Retry only transport errors during dependency resolution, never a bad checksum or a failed compilation.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    set -eu; export CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH"; \
+    for attempt in 1 2 3; do \
+        if go list -mod=readonly -deps ./cmd/server >/dev/null 2>/tmp/go-deps.log; then break; fi; \
+        cat /tmp/go-deps.log >&2; \
+        if [ "$attempt" -eq 3 ] || grep -Eiq 'checksum mismatch|security error|unknown revision|invalid version' /tmp/go-deps.log || \
+           ! grep -Eiq 'unexpected EOF|connection reset|i/o timeout|TLS handshake timeout|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout' /tmp/go-deps.log; then exit 1; fi; \
+        sleep "$attempt"; \
+    done; \
+    test -s /tmp/official-cpa-reference \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
        -ldflags "-s -w -X main.Version=${CPA_SOURCE_VERSION} -X main.Commit=${CPA_SOURCE_COMMIT}" \
        -o /CLIProxyAPI/CLIProxyAPI ./cmd/server

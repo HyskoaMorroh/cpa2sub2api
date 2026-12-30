@@ -195,6 +195,14 @@ jobs:
       - name: 上游解析与源码绑定回归
         run: python -m unittest discover -s tests -p test_upstream_ci_scripts.py
 
+      - name: 验证发布树内的网关和配置检查
+        run: python -m unittest tests.test_gateway_headers tests.test_preview_gateway_headers tests.test_official_updater_policy tests.test_updater_recovery
+
+      # The relay requires aiohttp. Keep these tests independent of optional legacy fixtures.
+      - name: 验证流式断开、图片回退和请求错误
+        if: matrix.python != '3.9'
+        run: python -m unittest tests.test_stream_abort tests.test_image_normalize tests.test_official_runtime_request_errors tests.test_persistent_effort_fallback tests.test_one_shot_release tests.test_runtime_rebuild_pin tests.test_runtime_health_recovery
+
       - name: 推荐流程回归（不联网，干净检出即可通过）
         # 脱敏发布树不携带测试夹具；有完整测试的检出才执行门禁。
         run: |
@@ -230,6 +238,8 @@ jobs:
   build:
     needs: [test, resolve]
     runs-on: ubuntu-latest
+    outputs:
+      image_digest: ${{ steps.publish.outputs.digest }}
     permissions:
       contents: read
       packages: write        # 推 GHCR 需要
@@ -256,6 +266,7 @@ jobs:
         ${{ ((vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME) != ''
              && secrets.DOCKERHUB_TOKEN != '') && 'yes' || '' }}
       # Use the same validated repository identities for smoke tests and both builds.
+      # Source repositories are repository variables, not hardcoded in the image.
       SUB2API_REPO: ${{ needs.resolve.outputs.sub2api_repo }}
       CPA_REPO: ${{ needs.resolve.outputs.cpa_repo }}
       CPAMP_REPO: ${{ needs.resolve.outputs.cpamp_repo }}
@@ -341,6 +352,23 @@ jobs:
             *"Commit: $EXPECTED_COMMIT"*) ;;
             *) echo "::error::runtime binary commit regression: $first"; exit 1 ;;
           esac
+
+      - name: 在隔离容器中核对完整测试和实际 CPA 二进制
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ needs.resolve.outputs.cpa_commit }}
+        run: |
+          set -euo pipefail
+          source_dir="$(mktemp -d "${RUNNER_TEMP}/runtime-tests.XXXXXX")"
+          git archive HEAD | tar -x -C "$source_dir"
+          chmod 755 "$source_dir"
+          docker run --rm --network none \
+            --mount "type=bind,source=$source_dir,target=/src,readonly" -w /src \
+            -e PYTHONPATH=/src -e PYTHONDONTWRITEBYTECODE=1 \
+            -e CPA2SUB2API_TEST_CPA_BINARY=/CLIProxyAPI/CLIProxyAPI \
+            -e CPA2SUB2API_TEST_CPA_COMMIT="$EXPECTED_COMMIT" \
+            --entrypoint python "cpa2sub2api-ci:${GITHUB_SHA}" \
+            -B -m unittest discover -s tests -p 'test_*.py'
 
       - name: 镜像冒烟：推荐流程生成（联网核对线上契约）、参数透传、帮助
         shell: bash
@@ -455,7 +483,11 @@ jobs:
           assert summary["mode"] == "direct" and summary["accounts"] == 1, summary
           assert summary["contract"]["online"] is True, summary
           heads = summary["contract"]["current_heads"]
-          assert set(heads) == {"cpamp-hq/cpamp", "router-for-me/CLIProxyAPI", "Wei-Shaw/sub2api"}, heads
+          import os
+          expected_repos = {os.environ[name + "_REPO"] for name in ("CPA", "CPAMP", "SUB2API")}
+          assert len(expected_repos) == 3 and set(heads) == expected_repos, heads
+          assert summary["contract"]["cpa"] == heads[os.environ["CPA_REPO"]], heads
+          assert summary["contract"]["sub2api"] == heads[os.environ["SUB2API_REPO"]], heads
           assert all(len(sha) == 40 and set(sha) <= set("0123456789abcdef") for sha in heads.values()), heads
           assert summary["contract"]["cached_sources"] == summary["contract"]["reused_recent"] == 0
           assert summary["contract"]["sub2api"] and summary["contract"]["cpa"], summary
@@ -510,6 +542,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
+          flavor: latest=false
           images: |
             ghcr.io/${{ github.repository }}
             ${{ env.DOCKERHUB_READY == 'yes' &&
@@ -523,6 +556,7 @@ jobs:
             type=sha,prefix=sha-,format=long
 
       - name: 构建并推送
+        id: publish
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -613,18 +647,21 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
+          flavor: latest=false
           images: |
             ghcr.io/${{ github.repository }}-config-sync
             ${{ env.DOCKERHUB_READY == 'yes' &&
                 format('{0}/{1}-config-sync', env.DOCKERHUB_USER, env.DOCKERHUB_REPO) || '' }}
           tags: |
-            type=raw,value=latest
+            type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-,format=long
       - name: 计算小写 GHCR 基础镜像
         id: base
         shell: bash
         run: |
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:latest" >> "$GITHUB_OUTPUT"
+          digest="${{ needs.build.outputs.image_digest }}"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo '::error::missing base image digest'; exit 1; }
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}@$digest" >> "$GITHUB_OUTPUT"
 
       - name: 构建并推送 config-sync
         uses: docker/build-push-action@v6
@@ -646,12 +683,13 @@ jobs:
         id: updater_meta
         uses: docker/metadata-action@v5
         with:
+          flavor: latest=false
           images: |
             ghcr.io/${{ github.repository }}-updater
             ${{ env.DOCKERHUB_READY == 'yes' &&
                 format('{0}/{1}-updater', env.DOCKERHUB_USER, env.DOCKERHUB_REPO) || '' }}
           tags: |
-            type=raw,value=latest
+            type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-,format=long
 
       - name: 构建并推送自动更新器

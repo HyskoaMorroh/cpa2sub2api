@@ -6,6 +6,8 @@ services:
     profiles: [official-cpa]
     restart: "no"
     pull_policy: missing
+    # 旧版行为（仅供迁移核对，当前命令不执行激活）
+    # 一次性生成并激活本地运行批次。Sub2API 管理员同步另行显式运行。
     # 一次性服务与常驻进程隔离。只生成是默认行为，同步必须单独显式开启。
     # 显式双站同步时，生成器对两站核对并应用同一有效并发值。
     command:

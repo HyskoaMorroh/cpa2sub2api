@@ -1,5 +1,6 @@
 import importlib.util
 import re
+import shlex
 import unittest
 from pathlib import Path
 
@@ -17,6 +18,54 @@ def load_script(name):
 
 
 class UpstreamCIScriptTests(unittest.TestCase):
+    def test_gateway_suites_are_not_hidden_behind_optional_legacy_fixtures(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        required = workflow.split("  test:\n", 1)[1].split("if [ ! -f tests/", 1)[0]
+        for suite in ("gateway_headers", "preview_gateway_headers", "official_updater_policy",
+                      "stream_abort", "image_normalize", "official_runtime_request_errors",
+                      "persistent_effort_fallback", "one_shot_release"):
+            self.assertIn("tests.test_" + suite, required)
+            self.assertTrue((ROOT / "tests" / ("test_" + suite + ".py")).is_file())
+        relay = required.split("tests.test_stream_abort", 1)[0].rsplit("- name:", 1)[1]
+        self.assertIn("if: matrix.python != '3.9'", relay)
+        self.assertNotIn("continue-on-error", relay)
+
+    def test_container_shell_entrypoints_are_lf_on_windows_too(self):
+        # Importing Python with an overridden entrypoint would miss a broken shebang.
+        for relative in ("entrypoint.sh", "config-sync/entrypoint.sh", "scripts/auto_update_official_cpa.sh"):
+            with self.subTest(script=relative):
+                script = (ROOT / relative).read_bytes()
+                self.assertTrue(script.startswith(b"#!/bin/sh\n"), relative)
+                self.assertNotIn(b"\r", script, relative)
+        self.assertIn("*.sh text eol=lf", (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines())
+
+    def test_build_retries_only_dependency_transport_failures_and_compiles_once(self):
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        stage = dockerfile.split(" AS cpa-pinned", 1)[1].split(" AS runtime", 1)[0]
+        self.assertIn("go list -mod=readonly -deps ./cmd/server", stage)
+        self.assertIn("checksum mismatch", stage)
+        self.assertIn("unexpected EOF", stage)
+        self.assertIn("for attempt in 1 2 3", stage)
+        self.assertLess(stage.index("done;"), stage.index("go build -trimpath"))
+        self.assertNotRegex(stage, r"GOSUMDB=off|GOINSECURE=")
+
+    def test_latest_only_tracks_the_default_branch_for_runtime_and_sidecars(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        tags = re.findall(r"(?m)^\s*(type=raw,value=latest[^\n]*)$", workflow)
+        self.assertEqual(tags, ["type=raw,value=latest,enable={{is_default_branch}}"] * 3)
+        actions = re.findall(r"(?m)^        uses: docker/metadata-action@[^\n]+\n        with:\n((?:          [^\n]*\n)+)", workflow)
+        self.assertEqual(len(actions), 3)
+        for action in actions:
+            self.assertIn("flavor: latest=false", action)
+            self.assertEqual(action.count(tags[0]), 1)
+
+    def test_smoke_checks_resolved_repository_names_and_matching_contract_heads(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('expected_repos = {os.environ[name + "_REPO"]', workflow)
+        self.assertIn('set(heads) == expected_repos', workflow)
+        for name in ("cpa", "sub2api"):
+            self.assertIn(f'summary["contract"]["{name}"] == heads[os.environ["{name.upper()}_REPO"]]', workflow)
+
     def test_every_python_script_invoked_by_the_release_workflow_exists(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         invoked = re.findall(r"(?m)^\s*run:\s*python\s+(scripts/[^\s]+)", workflow)
@@ -260,6 +309,29 @@ viper.SetDefault("security.response_headers.force_remove", []string{})
             resolver.resolve_upstreams(repositories, lambda _repo: ("v1", {"source": "cache"}),
                                        lambda _: self.fail("must not resolve a stale tag"))
 
+    def test_workflow_scripts_import_root_helpers_when_run_from_a_clean_cwd(self):
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        # The workflow runs ``python scripts/<name>.py`` from the checkout root.
+        # Python then puts scripts/, not the repo root, on sys.path. The scripts
+        # import build_sub2api_release/dynamic_source_contract, so a regression
+        # here fails both resolve and contract-check jobs before any build.
+        env = {**os.environ, "CPA_REPO": "not-a-valid-repository",
+               "SUB2API_REPO": "example/sub2api", "CPAMP_REPO": "example/cpamp"}
+        env.pop("PYTHONPATH", None)
+        for script, expected_error in (
+                ("resolve_upstreams.py", "ValueError"),
+                ("check_upstream_contract.py", "ValueError")):
+            with tempfile.TemporaryDirectory(prefix="cpa2sub2api-ci-script-") as tmp:
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "scripts" / script)],
+                    cwd=tmp, env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(expected_error, result.stderr)
+            self.assertNotIn("ModuleNotFoundError", result.stderr)
+
     def test_ci_entry_points_import_project_from_isolated_python(self):
         import os
         import subprocess
@@ -342,6 +414,30 @@ viper.SetDefault("security.response_headers.force_remove", []string{})
 
         self.assertEqual(actual, refs)
         self.assertEqual(target, refs["example/sub2api"])
+
+    def test_release_checks_real_adapter_and_reuses_published_manifest(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        jobs = workflow.split("  build:\n", 1)[1]
+        build, watcher = jobs.split("  config-sync:\n", 1)
+        self.assertIn("image_digest: ${{ steps.publish.outputs.digest }}", build)
+        self.assertLess(build.index("CPA2SUB2API_TEST_CPA_BINARY="), build.index("id: publish"))
+        self.assertIn('CPA2SUB2API_TEST_CPA_COMMIT="$EXPECTED_COMMIT"', build)
+        self.assertIn("--network none", build)
+        command = next(line for line in build.replace(chr(92) + chr(10), " ").splitlines()
+                       if line.strip().startswith("docker run --rm --network none"))
+        self.assertEqual(shlex.split(command), [
+            "docker", "run", "--rm", "--network", "none",
+            "--mount", "type=bind,source=$source_dir,target=/src,readonly", "-w", "/src",
+            "-e", "PYTHONPATH=/src", "-e", "PYTHONDONTWRITEBYTECODE=1",
+            "-e", "CPA2SUB2API_TEST_CPA_BINARY=/CLIProxyAPI/CLIProxyAPI",
+            "-e", "CPA2SUB2API_TEST_CPA_COMMIT=$EXPECTED_COMMIT",
+            "--entrypoint", "python", "cpa2sub2api-ci:${GITHUB_SHA}",
+            "-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py",
+        ])
+        self.assertIn("unittest discover -s tests -p 'test_*.py'", build)
+        self.assertIn("${{ needs.build.outputs.image_digest }}", watcher)
+        self.assertIn("ghcr.io/${GITHUB_REPOSITORY,,}@$digest", watcher)
+        self.assertNotIn("ghcr.io/${GITHUB_REPOSITORY,,}:latest", watcher)
 
     def test_release_workflow_checks_three_resolved_commits_and_ignores_tutorial_changes(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

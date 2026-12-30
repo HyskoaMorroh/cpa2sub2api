@@ -32,3 +32,15 @@ A later read-only GitHub check supersedes the 2026-12-27 snapshot above. CLIProx
 Sub2API 在线源码解析器现在分别判定 x-cpa-route-id 与 x-cpa-image-retried。当前解析提交两者默认都不允许透传，Compose 检查器只读给出本地 Compose 环境显式项，不能推导 VPS 的最终配置。部署文件不要盲目添加全局 allowlist。若要跨层保证只重试一次，必须先在隔离部署验证可信标记能贯穿响应路径。Go 回环覆盖 SSE 与 413 的过滤行为。
 
 本次构建 219/219、cpa2sub2api 128/128（含本机 CLIProxyAPI 回环及网关头检查）、PowerShell 5.1/7 工具箱测试 4/4、Go 响应头回环通过；Chrome 桌面和 Edge 移动模拟无 JS/横向溢出。它们不代表 VPS 已部署，也不证明真实供应商错误已解决。
+
+## 2026-12-31 在线来源与待激活批次
+
+本次在线核对记录为 router-for-me/CLIProxyAPI ca3da71e2d62、cpamp-hq/cpamp e4a1e061d536、Wei-Shaw/sub2api 0cc9f5da4aad。这些提交仅作此次核验凭据。下一次构建重新解析版本，契约检查和镜像构建共用解析结果。
+
+### 仅修改配置时也要核对提交
+
+在镜像内直接重建时，运行时从实际 CLIProxyAPI 二进制读取完整提交，只为此次生成指定同一来源。收到候选批次后还要核对配置绑定和来源，防止并发写入替换候选。自动接纳已生成批次时，用进程已核实的二进制身份核对提交或兼容的旧版本标签。缺失、冲突或不匹配时不替换当前批次。此时先查构建来源、config-sync 和运行时镜像，避免反复重启。
+
+更新器通过 `compose pull --policy always` 获取候选，切换时使用 `--pull never`。拉取会更新宿主机的本地标签，预检未通过时现有容器仍在运行。不要在等待核验期间另行执行全栈 `docker compose up -d`，否则可能跳过检查。配置继续引用 `latest`，回退依据是切换前保存的镜像 ID 和已核对的摘要。
+
+详见[原会话断流、图片与镜像核验](原会话断流、图片与镜像核验-20261231.md)。

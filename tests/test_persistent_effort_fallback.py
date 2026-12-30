@@ -59,8 +59,11 @@ class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     read=lambda: self._read_body(body),
                 )
                 return await service.forward(request)
-            async def stream_response(_request, upstream):
-                return SimpleNamespace(status=upstream.status, body=await upstream.read())
+            async def stream_response(_request, upstream, *, on_success=None, **_kwargs):
+                result = SimpleNamespace(status=upstream.status, body=await upstream.read())
+                if on_success:
+                    on_success()
+                return result
 
             with patch.object(runtime, "_pin_header", return_value="fixture-signed-pin"), \
                     patch.object(runtime, "_stream_response", side_effect=stream_response):
