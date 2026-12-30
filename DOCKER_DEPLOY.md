@@ -1,5 +1,7 @@
 # 模型处理规则（2026-12-10 现行唯一版本）
 
+> 2026-12-31 · 自动更新失效与最高容错修复（新镜像已发布）：旧 `config-sync`/`image-updater` 被 profile 排除后停止，旧更新器又跳过同 revision 重建，runtime 停在旧二进制；手动直连 rebuild 未 pin 意外生成新契约，先后触发 `source_binding_mismatch` 与 `binary_commit_mismatch` 两次 503。新四文件启用 `official-cpa` 默认 profile、`ALLOW_SAME_REVISION_REBUILD=1`、runtime/config-sync `pull_policy: missing`、one-shot 独立 profile；新镜像含直连 pin、更新器候选校验/隔离预检/事务/自愈/回滚。详见 [自动更新失效与最高容错修复](docs/自动更新失效与最高容错修复-20261231.md) 与 [图文教程第八部分](docs/VPS全链路部署与故障排查-20261209.html#vps-incident-20261231)。
+
 > 2026-12-31 · [原会话断流、图片与镜像核验](docs/原会话断流、图片与镜像核验-20261231.md)。本地改动，尚未远程更新。实际部署前要核对主镜像与 config-sync 的修订、源码标签、二进制提交及配置。预检后发现活动请求或输入变化时保留原服务。正式健康核对 binary_commit、expected_commit、consumer.commit 与本次构建。 更新器本身也需要核对镜像修订，不能仅凭容器运行判定已升级。 直接重建按当前镜像二进制绑定来源，激活前复核批次提交。
 
 > 本地改动，尚未远程更新。过滤器 v38 仅对空正文且有有效等待时间的 HTTP 429 新增有限退避。输入项折叠前检查整条工具链，缺失、重号、类型不匹配或包含附件时保留原请求。两端图片回退都识别单个输出项。已出现工具项时不因图片或输入项超限重新发送。运行版本以工具箱 9 为准。
