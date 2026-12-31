@@ -26,9 +26,9 @@
   与 `image-recovery.py/.cjs` 均被校验脚本列为必需项。背景：injector-dev 的一次
   独立手工 clean copy 漏了 `turn-window/README.md`，导致 Magpie 集成测试失败；
   本流程不依赖该手工副本，`.dockerignore` 对 19 个文件的包含性已逐项测试。
-- 本仓库未修改 `.env`、`docker-compose.yml`、`nginx.conf`、根 `Dockerfile`，未执行
-  commit/push 或 Docker 构建，未触碰本机 live cpa-injector 的 `.runtime`、18181
-  进程或端口。
+- 本主题的仓库与 CI 改动已提交、推送并完成真实镜像构建；`.env`、compose、Nginx
+  与 ARM1 部署/验收结果见第 6 节。上述本地阶段未触碰本机 live cpa-injector 的
+  `.runtime`、18181 进程或端口。
 
 ## 2. 改动文件
 
@@ -172,14 +172,95 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
      从真实 repo 复制且含全 19 个 `turn-window` 文件与最新
      `remote-filter.test.cjs` 的 clean 目录中，`npm run build` 一次通过（candidate
      `346 pass / 0 fail`，38.1s），随后 `npm test` `346 pass / 0 fail`（32.0s），
-     `--self-check` 通过。真实 GitHub Actions 上的 filter 镜像构建仍待 lead 触发。
-   - 说明：上述验证在临时副本完成，未执行 Docker build/push；最终镜像构建与在线
-     验证需由 lead 触发 CI 后确认。
+     `--self-check` 通过。
+   - 说明：上述验证在临时副本完成；真实 GitHub Actions 构建、镜像推送与在线验收
+     已由 lead 执行，证据见第 6 节。
 
-## 6. 风险与待办
+## 6. 上线与端到端验收（2026-12-31 08:55 CST）
 
-- **尚未执行**：commit/push、Docker 构建、GHCR/Docker Hub 推送、VPS/compose 部署。
-  在真实 CI/部署验收前，本主题只代表本地实现完成。
+### 6.1 提交、CI 与镜像
+
+- 公开核心 `HyskoaMorroh/cpa-injector` `main`：`8f4b344`（远程适配器/租户隔离）→
+  `7423e07`（README 缓冲语义修正）→ `082eca6`（`proxy_loop` 仅对回环上游判定）。
+  core CI `52870476534`、`52872160190` 均成功；首次真实 CI 的 346 项测试通过。
+- `cpa2sub2api` `master`：`e3e06c7`（本主题代码与既有一步发布/on-shot profile 修复）。
+  push CI `52870661475` 全部 job 成功（resolve/test/injector/filter/build/config-sync）；
+  cpa-injector 推送触发的 `repository_dispatch` CI `52870728628` 成功，只运行
+  resolve/test/injector/filter，`build`/`config-sync` 按设计 skip；循环修复后的
+  dispatch CI `52872366136` 同样成功。两次 dispatch 证明 cpa-injector 更新会自动
+  触发 filter 重建，且不会顺带重建 runtime。
+- 最终 filter 镜像：`swhesong/cpa2sub2api-filter:latest`，Docker Hub index digest
+  `sha256:e1949b2fbf2e4bbef4e9a6e143ab35c9bd2757927bb2ddb7e01204666e46c348`
+  （linux/amd64 + linux/arm64）；label 为 injector
+  `082eca6934e2a39c4438d95fcb6a6cd3121ac5f4`、CPA `ca3da71e...`、
+  CPAMP `e4a1e061...`、Sub2API `0cc9f5da...`。上一版
+  `sha256:b5158022...`（injector `8f4b344`）已被替换。
+
+### 6.2 ARM1 部署
+
+- 原始上传文件备份：`/root/cpa-remote-filter-backup-20261231`（`.env`
+  `5f70dc9f...`、compose `4dabfc75...`、config.yaml `55689ed8...`、Nginx
+  `fc96b33a...`）。
+- 当前远程：`.env` `8be06df3e6a9b4f5`、compose `c0b7eba330bcf06a`、Nginx
+  `53f1a84aea95b30a`；`/opt/deploy/config.yaml` 保持 `55689ed8...` 未被覆盖
+  （VPS 的 config.yaml 比本机上传副本新，本主题不需要修改账号配置）。
+- 默认 profile 已恢复 `vmqfox,official-cpa`，ARM1 上
+  `deploy-cpa2sub2api-filter-1`、`config-sync`、`image-updater`、`sub2api`、
+  `official-cpa-runtime` 均在运行；filter/config-sync/sub2api/runtime healthy。
+  updater 正在按设计等待 runtime 空闲后晋级新 runtime 镜像（不强制打断活动请求）。
+- filter 容器内端口改为 `18080`（宿主回环仍为 `8071`）。首测暴露了 `proxy_loop`
+  的端口比较未区分主机：容器内 8080 与 `http://sub2api:8080` 相同被误判为回环。
+  已在线先改容器端口恢复服务，并修复核心（`082eca6`）使其只在回环上游时判环；
+  新镜像已用“两个容器都监听 8080”的本地冒烟验证 200，远程继续保留 18080。
+- Nginx：`/v1/responses`、`/v1/responses/compact` 的普通 GET/POST/HEAD 走
+  `responses_backend`（filter 主、Sub2API 8070 backup）；WS Upgrade 与 OPTIONS
+  直连 Sub2API；filter 连接不可用或 5xx 快速回落 backup（POST 的 5xx 不重放）。
+- Sub2API 已配置并重启生效 `SECURITY_RESPONSE_HEADERS_ENABLED=true`、
+  `SECURITY_RESPONSE_HEADERS_ADDITIONAL_ALLOWED=x-cpa-route-id,x-cpa-image-retried,x-should-retry`；
+  启动日志确认 `additional_allowed` 列表。**隐藏头必须放在 `location /` 与
+  `/v1/responses`，不能放在 api server 级**：Sub2API 调 runtime 的 `/r/` 也经过
+  同一 Nginx，server 级隐藏会让 Sub2API 收不到证据头（首次上线即遇到，已修正并重载）。
+
+### 6.3 验收证据
+
+- 公网无效 Key `POST /v1/responses` → 401（经 filter 到 Sub2API）；公网有效最小
+  Responses 请求 → 200，且客户端响应不含 `x-cpa-route-id`、`x-cpa-image-retried`、
+  `x-should-retry`。`/r/` 内部链路保留证据头。
+- filter `/__remote_filter__/health`（截至 2026-12-31 00:57 UTC）：ok=true、
+  filterVersion=47、injector commit `082eca6...`、active=4、requests=76、
+  recorder success=146、`observedChannelResponses=13`、`contextGuardSignals=2`、
+  缓冲选择 75；日志出现 `context-guard-account-observed`（hash 指纹）与
+  `channelObserved:true`，证明 Sub2API→runtime 的渠道证据已送达并用于学习。
+- 重启 Sub2API 期间，filter 记录 `retry-scheduled kind=transport`，随后这些请求
+  以 success 完成（约 45–60 秒）；说明前置过滤器的有限重试/保活确实在恢复。
+- config-sync 启动后完成首次双目标同步：TARGET-A 不变；TARGET-B 按当前
+  config.yaml 更新/创建/删除账号并读回核对；`config-sync-status.json`
+  `status=ready`、`targets_synced=true`。运行状态与账号结果以该状态文件为准。
+
+### 6.4 边界与运维提示
+
+- 本机 cpa-injector 的请求也经 `https://api.chiangma.com/v1/responses` 进入本
+  Nginx，因此会同时经过本机过滤器和远程过滤器（两层）；实测流量 success。两层
+  重试/缓冲会叠加，均由各自 30min deadline/预算约束。Nginx 对客户端隐藏证据头，
+  因此本机过滤器仍按原方式学习（通常无渠道指纹），远程过滤器负责渠道级学习。
+- 远程仅接管 Responses HTTP/SSE；WebSocket、OPTIONS、Chat Completions、Messages、
+  管理面与其他路径继续由 Sub2API/runtime 原生处理。
+- 远程 CCR 关闭（无远程 retrieve MCP、全局内容 store 不适合多租户）；安全默认
+  压缩策略（session-dedup/lite/headroom 等）、原生压缩信号、turn-window、上下文
+  守卫、有限重试/保活、图片恢复与限额学习保留。`bufferAlwaysModels` 中的
+  `gpt-6.2-sol`/`gpt-6.3-astra`/`gpt-6-luna` 会完整缓冲后再交付语义输出，并发送
+  15s `response.in_progress` 心跳；这是用首字延迟换断流可重试性。
+- 已交付语义输出后不重放；Cloudflare 边缘超时无法由服务端重试消除；POST 的
+  filter 502/503/504 不在 Nginx 重放（避免重复生成）；filter 进程不可用时的连接
+  层回落已由本地上线前 55 项 Nginx 冒烟验证。
+- 本地 `config.yaml`（585,587 字节）仍较 VPS（589,487 字节）旧；本次未上传覆盖，
+  云端 config-sync 继续以 VPS 文件为准。后续若要让本地副本与线上一致，应单独
+  做一次受控同步，不与本次过滤器发布混在一起。
+
+## 7. 风险与待办
+
+- 本主题已完成 commit/push、Docker Hub/GHCR 构建推送、VPS 部署与端到端验收；
+  后续由 cpa-injector 开发推送和本仓库发布继续触发 filter 自动更新。
 - **前置条件**：公开仓库 `HyskoaMorroh/cpa-injector` 必须存在并包含
   `tools/agentrouter-codex-filter/`、根 `.gitignore`（忽略 `__pycache__`/本地状态）
   与 `core-ci-and-dispatch.yml`；当前 core workflow `TARGET_REPO` 固定
@@ -192,7 +273,7 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
   （不会假绿），独立 `npm test` 不重试。
 - 公共仓库如果误提交本地 `.runtime`、账号/配置/状态文件，source/build 校验会失败
   阻断（预期行为）。
-- 未修改根 README / `DOCKER_DEPLOY.md` / 部署 compose / nginx；文档入口目前为本文件
-  与 `filter/README.md`，由 lead 决定是否在总 README 增加链接。部署侧需确认
-  `/__remote_filter__/*` 不对外暴露、`REMOTE_FILTER_UPSTREAM` 显式传入、`/data`
-  可写卷与 `/tmp` tmpfs。
+- 根 README 与 `DOCKER_DEPLOY.md` 已加入本条入口与部署说明（docs-only 提交不会
+  触发新的镜像构建）；文档入口为本文件与 `filter/README.md`。部署侧已确认
+  `/__remote_filter__/*` 不对外暴露（Nginx 不代理，filter 仅对回环/私网 socket
+  放行健康与指标）、`REMOTE_FILTER_UPSTREAM` 显式传入、`/data` 可写卷与 `/tmp` tmpfs。

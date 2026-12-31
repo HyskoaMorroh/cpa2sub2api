@@ -1,5 +1,7 @@
 # 模型处理规则（2026-12-10 现行唯一版本）
 
+> 2026-12-31 · 远程 Responses 过滤器上线（ARM1）：独立 `cpa2sub2api-filter` 镜像每次构建从公开 `HyskoaMorroh/cpa-injector` 最新 `main` 动态检出并在 CI 内完成 `npm ci`/`npm run build`/`npm test`；`cpa2sub2api` 推送或 cpa-injector 的 `repository_dispatch` 都会更新该镜像。Nginx 将 Responses 普通 HTTP/SSE 路由到 filter（WS/OPTIONS 直连 Sub2API，filter 不可用回落），Sub2API 透传内部证据头且 Nginx 仅对客户端隐藏。生产 filter 容器内端口 18080（上游 `http://sub2api:8080`），默认 profile 为 `vmqfox,official-cpa`。详见 [动态引用 cpa-injector 与独立 filter 镜像](docs/动态引用cpa-injector与独立filter镜像-20261231.md)。
+
 > 2026-12-31 · 自动更新失效与最高容错修复（新镜像已发布）：旧 `config-sync`/`image-updater` 被 profile 排除后停止，旧更新器又跳过同 revision 重建，runtime 停在旧二进制；手动直连 rebuild 未 pin 意外生成新契约，先后触发 `source_binding_mismatch` 与 `binary_commit_mismatch` 两次 503。新四文件启用 `official-cpa` 默认 profile、`ALLOW_SAME_REVISION_REBUILD=1`、runtime/config-sync `pull_policy: missing`、one-shot 独立 profile；新镜像含直连 pin、更新器候选校验/隔离预检/事务/自愈/回滚。详见 [自动更新失效与最高容错修复](docs/自动更新失效与最高容错修复-20261231.md) 与 [图文教程第八部分](docs/VPS全链路部署与故障排查-20261209.html#vps-incident-20261231)。
 
 > 2026-12-31 · [原会话断流、图片与镜像核验](docs/原会话断流、图片与镜像核验-20261231.md)。本地改动，尚未远程更新。实际部署前要核对主镜像与 config-sync 的修订、源码标签、二进制提交及配置。预检后发现活动请求或输入变化时保留原服务。正式健康核对 binary_commit、expected_commit、consumer.commit 与本次构建。 更新器本身也需要核对镜像修订，不能仅凭容器运行判定已升级。 直接重建按当前镜像二进制绑定来源，激活前复核批次提交。
