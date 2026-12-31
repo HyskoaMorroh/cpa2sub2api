@@ -220,7 +220,10 @@ pull_candidate() {
   case "$1" in *@*) printf '%s\n' "$2"; return 0 ;; esac
   pull_ref="$1"
   case "${pull_ref##*/}" in *:*) pull_repo="${pull_ref%:*}" ;; *) pull_repo="$pull_ref" ;; esac
-  pull_digest="$(timeout "$PREFLIGHT_TIMEOUT" docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$pull_ref" 2>/dev/null)" || return 1
+  # Parse the default listing's Digest line. The buildx bundled in the updater
+  # image ignores .Manifest.Digest on imagetools inspect, while newer host
+  # clients accept it; default output works in both environments.
+  pull_digest="$(timeout "$PREFLIGHT_TIMEOUT" docker buildx imagetools inspect "$pull_ref" 2>/dev/null | sed -n 's/^Digest:[[:space:]]*//p' | head -n 1)" || return 1
   case "$pull_digest" in sha256:*) pull_hash="${pull_digest#sha256:}" ;; *) return 1 ;; esac
   case "$pull_hash" in *[!0-9a-f]*) return 1 ;; esac
   [ "${#pull_hash}" -eq 64 ] || return 1

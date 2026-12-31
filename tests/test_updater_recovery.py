@@ -220,8 +220,8 @@ timeout() { shift; "$@"; }
 docker() {
   case "$1 $2" in
     'buildx imagetools')
-      [ "$6" = "$SOURCE" ] || return 2
-      printf '%s' "$REMOTE" ;;
+      [ "$3" = inspect ] && [ "$4" = "$SOURCE" ] || return 2
+      printf 'Name: %s\nDigest: %s\n' "$SOURCE" "$REMOTE" ;;
     'image inspect')
       case "$4:$5" in
         *Architecture*:old) echo linux/arm64/v8 ;;
