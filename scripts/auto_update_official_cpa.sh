@@ -816,7 +816,7 @@ promote_candidate() (
 )
 
 while :; do
-  log "checking remote latest for: $SERVICES"
+  log "checking remote latest for: $SERVICES (release admission protocol 2)"
   check_foreign_stacks
 
   if [ -f "$TXN_FILE" ]; then
