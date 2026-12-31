@@ -225,6 +225,22 @@ flock() {
         admission = script[script.index('take_release_admission() {'):script.index('config_sync_ready() {')]
         self.assertIn('admission_identity "$admission_service" "$admission_cid"', admission)
 
+    def test_config_sync_identity_script_keeps_outer_quoting_intact(self):
+        script = _script()
+        identity = script[script.index('admission_identity() {'):script.index('take_release_admission() {')]
+        doubles = r"""
+set -u
+timeout() { shift; "$@"; }
+docker() {
+  printf 'ARGV'
+  for arg in "$@"; do printf ' [%s]' "$arg"; done
+  printf '\n'
+}
+"""
+        output = self._run(doubles + identity + '\nadmission_identity cpa2sub2api-config-sync cid\n')
+        self.assertIn('printf "2:%s:%s\\n" "$astat" "$dstat"', output)
+        self.assertIn('stat -c "%d:%i"', output)
+
     def test_held_admission_ignores_a_status_aged_during_drain(self):
         script = _script()
         functions = script[script.index('config_sync_busy() {'):script.index('config_sync_ready() {')]

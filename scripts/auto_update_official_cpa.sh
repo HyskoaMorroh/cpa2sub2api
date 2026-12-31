@@ -366,9 +366,9 @@ a="$CPA2SUB2API_CUTOVER_STATE_DIR/release-admission.lock"
 d="$CPA2SUB2API_CUTOVER_STATE_DIR/release-drain.lock"
 [ -f "$a" ] && [ ! -L "$a" ] && [ -f "$d" ] && [ ! -L "$d" ]
 [ "$(/app/config-sync.sh --cutover-lock-protocol)" = 2 ]
-astat="$(stat -c '%d:%i' "$a")"
-dstat="$(stat -c '%d:%i' "$d")"
-printf '2:%s:%s\n' "$astat" "$dstat"
+astat="$(stat -c "%d:%i" "$a")"
+dstat="$(stat -c "%d:%i" "$d")"
+printf "2:%s:%s\n" "$astat" "$dstat"
 ' 2>/dev/null ;;
     *) return 1 ;;
   esac
