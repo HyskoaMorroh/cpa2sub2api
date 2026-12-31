@@ -3,7 +3,7 @@ services:
   cpa2sub2api-release:
     image: ${CPA2SUB2API_OFFICIAL_IMAGE:?设置 CPA2SUB2API_OFFICIAL_IMAGE}
     platform: ${CPA2SUB2API_PLATFORM:?设置 CPA2SUB2API_PLATFORM}
-    profiles: [official-cpa]
+    profiles: [official-cpa-release]
     restart: "no"
     pull_policy: missing
     # 旧版行为（仅供迁移核对，当前命令不执行激活）
@@ -19,6 +19,13 @@ services:
           1) set -- --all-targets --sync --yes ;;
           *) echo "CPA2SUB2API_ONESHOT_SYNC must be 0 or 1" >&2; exit 2 ;;
         esac
+        # Refuse an incompatible converter before reserving the output directory.
+        help_text=$$(python /app/build_sub2api_release.py --help)
+        case "$$help_text" in
+          *--one-shot*) ;;
+          *) echo "Incompatible release image: --one-shot is required. No export or sync attempted." >&2; exit 64 ;;
+        esac
+        unset help_text
         umask 077
         run_dir=$$(mktemp -d /app/out/one-shot-XXXXXXXX)
         echo "One-shot output: $$run_dir"
@@ -100,7 +107,7 @@ services:
   official-cpa-runtime:
     image: ${CPA2SUB2API_OFFICIAL_IMAGE:?设置 CPA2SUB2API_OFFICIAL_IMAGE}
     platform: ${CPA2SUB2API_PLATFORM:?设置 CPA2SUB2API_PLATFORM}
-    profiles: [official-cpa]
+    profiles: [official-cpa, official-cpa-runtime]
     pull_policy: missing
     init: true
     environment:

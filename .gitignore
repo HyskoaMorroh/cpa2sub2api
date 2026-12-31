@@ -106,6 +106,9 @@ htmlcov/
 upstream-cache/
 .upstream_cache/
 
+# CI 动态检出的 cpa-injector 核心与 .runtime 构建产物（每次构建重新生成，不进版本库）
+third_party/cpa-injector/
+
 # graphify 代码图谱（本机分析产物，含全量路径与符号表，不进版本库）
 graphify-out/
 .graphify/

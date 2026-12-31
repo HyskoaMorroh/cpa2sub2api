@@ -1,4 +1,4 @@
-# The optional image accepts only its reviewed local runtime inputs.
+# The runtime and filter images accept only their reviewed inputs.
 # Real config/settings/env files, generated plans, credentials, backups, logs,
 # private tutorials, screenshots, repository history and new unknown files stay out.
 **
@@ -64,6 +64,52 @@ third_party/**
 !third_party/cpa_pin/apply.py
 !third_party/cpa_pin/cpa2sub2api_pin.go
 
+# CI stages the dynamically checked-out cpa-injector core here for the
+# independent filter image. Keep the source and generated .runtime snapshots,
+# but never local state, credentials, logs, clone caches or history.
+!third_party/cpa-injector/
+!third_party/cpa-injector/**
+!third_party/cpa-injector/.runtime/
+!third_party/cpa-injector/.runtime/**
+third_party/cpa-injector/.git
+third_party/cpa-injector/.git/**
+third_party/cpa-injector/.env
+third_party/cpa-injector/.env.*
+third_party/cpa-injector/*.log
+third_party/cpa-injector/*.pid
+third_party/cpa-injector/accounts.txt
+third_party/cpa-injector/config.yaml
+third_party/cpa-injector/settings.json
+third_party/cpa-injector/.local-*
+third_party/cpa-injector/node_modules
+third_party/cpa-injector/node_modules/**
+third_party/cpa-injector/.runtime/upstreams
+third_party/cpa-injector/.runtime/upstreams/**
+third_party/cpa-injector/.runtime/.transactions
+third_party/cpa-injector/.runtime/.transactions/**
+third_party/cpa-injector/.runtime/*.log
+third_party/cpa-injector/.runtime/*.pid
+third_party/cpa-injector/.runtime/context-guard-windows.json
+third_party/cpa-injector/.runtime/context-guard-learned.json
+third_party/cpa-injector/.runtime/context-guard.json
+third_party/cpa-injector/.runtime/session-affinity.json
+third_party/cpa-injector/.runtime/metrics.json
+third_party/cpa-injector/.runtime/ccr-store.json
+third_party/cpa-injector/.runtime/routes.json
+third_party/cpa-injector/.runtime/service.json
+third_party/cpa-injector/.runtime/dashboard-token
+third_party/cpa-injector/*.bak
+third_party/cpa-injector/*.bak-*
+third_party/cpa-injector/*.before-*
+third_party/cpa-injector/*.history-*
+third_party/cpa-injector/*.old*
+third_party/cpa-injector/__pycache__
+third_party/cpa-injector/**/__pycache__
+third_party/cpa-injector/*.pyc
+third_party/cpa-injector/**/*.pyc
+third_party/cpa-injector/.pytest_cache
+third_party/cpa-injector/.pytest_cache/**
+
 !docs/
 docs/**
 !docs/dynamic-source-contracts.md
@@ -98,3 +144,8 @@ scripts/**
 !scripts/auto_update_official_cpa.sh
 
 !image_normalize.py
+
+# Independent filter image definition and operator documentation.
+!filter/
+!filter/Dockerfile
+!filter/README.md

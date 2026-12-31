@@ -1,8 +1,21 @@
 # 多架构镜像构建与发布。
 #
-# 触发：推 master / main、推 tag（v*）、PR、手动。
+# 触发：推 master / main、推 tag（v*）、PR、手动、schedule，以及
+#       repository_dispatch(injector-updated)：cpa-injector 公共仓库推送后
+#       触发重建独立的 cpa2sub2api-filter 镜像。
 # 目标：PR 只构建、不推送。其余触发方式下 GHCR 始终发；Docker Hub 仅当
 #       DOCKERHUB_USERNAME 与 DOCKERHUB_TOKEN 两个都已设置时才发。
+#
+# 产出四个镜像：
+#   cpa2sub2api                 运行镜像（runtime）
+#   cpa2sub2api-config-sync     配置同步 sidecar
+#   cpa2sub2api-updater         自动更新器
+#   cpa2sub2api-filter          独立 filter 镜像：每次构建动态解析 cpa-injector
+#                               最新 main 提交，检出 tools/agentrouter-codex-filter，
+#                               运行 npm ci / npm run build / npm test，再把整个核心
+#                               目录（含生成的 .runtime）复制到 /app/injector。
+# 只有 injector-updated 的 repository_dispatch 会跳过 runtime/config-sync 重建，
+# 避免 cpa-injector 的变更顺带发布新的 runtime 镜像。
 #
 # ── 零硬编码 ────────────────────────────────────────────────────────
 # 镜像名、仓库地址、owner 全部来自 GitHub 上下文或仓库变量，fork 后无需改动：
@@ -36,6 +49,12 @@
 #   为什么 USERNAME 放 Variables 而 TOKEN 放 Secrets：Variables 在日志里是
 #   明文（用户名本来就公开，明文便于排查），Secrets 会被 Actions 自动打码。
 #   把 token 放进 Variables 等于把它印在每一次构建日志里。
+#
+#   cpa-injector（可选）：仓库变量 CPA_INJECTOR_REPO 默认
+#     HyskoaMorroh/cpa-injector；留空仍使用该公开仓库。它由 resolve job
+#     解析最新 main 并写入 io.cpa2sub2api.source.injector label。
+#   Node 基础镜像：仓库变量 NODE_IMAGE 可选，默认 node:24-bookworm-slim，
+#     仅用于 cpa2sub2api-filter 镜像。
 
 name: build
 
@@ -78,10 +97,15 @@ on:
         type: boolean
         required: false
         default: false
+  repository_dispatch:
+    # cpa-injector 的发布工作流在推送核心后发送 event_type=injector-updated。
+    types: [injector-updated]
 
 # 同一分支的新推送取消旧的构建 —— 多架构构建很贵，别让队列堆积
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # injector-updated 只重建 filter，不能取消正在发布 runtime/config-sync 的构建；
+  # 其余事件保持原有按 workflow+ref 取消的语义。
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'repository_dispatch' && 'injector' || 'release' }}
   cancel-in-progress: true
 
 jobs:
@@ -97,6 +121,8 @@ jobs:
       cpa_repo: ${{ steps.resolve.outputs.cpa_repo }}
       cpamp_repo: ${{ steps.resolve.outputs.cpamp_repo }}
       sub2api_repo: ${{ steps.resolve.outputs.sub2api_repo }}
+      injector_commit: ${{ steps.resolve.outputs.injector_commit }}
+      injector_repo: ${{ steps.resolve.outputs.cpa_injector_repo }}
     steps:
       - uses: actions/checkout@v4
       - name: 解析 GitHub 最新上游提交
@@ -106,6 +132,7 @@ jobs:
           SUB2API_REPO: ${{ vars.SUB2API_REPO }}
           CPA_REPO: ${{ vars.CPA_REPO }}
           CPAMP_REPO: ${{ vars.CPAMP_REPO }}
+          CPA_INJECTOR_REPO: ${{ vars.CPA_INJECTOR_REPO }}
         run: python scripts/resolve_upstreams.py
 
       - name: 检查 Sub2API 上游配置与请求契约
@@ -203,6 +230,9 @@ jobs:
         if: matrix.python != '3.9'
         run: python -m unittest tests.test_stream_abort tests.test_image_normalize tests.test_official_runtime_request_errors tests.test_persistent_effort_fallback tests.test_one_shot_release tests.test_runtime_rebuild_pin tests.test_runtime_health_recovery
 
+      - name: 动态引用 cpa-injector 与 filter 镜像 CI 契约回归
+        run: python -m unittest tests.test_dynamic_injector_ci
+
       - name: 推荐流程回归（不联网，干净检出即可通过）
         # 脱敏发布树不携带测试夹具；有完整测试的检出才执行门禁。
         run: |
@@ -234,8 +264,149 @@ jobs:
         run: |
           python tests/run_local_regressions.py
 
+  # ── 动态检出 cpa-injector 核心并生成 .runtime 构建产物 ─────────────
+  # 公共仓库直接检出，不需要额外 secret。checkout 固定到 resolve 解析出的
+  # commit；随后在该目录运行 npm ci / npm run build / npm test，并由
+  # scripts/verify_injector_artifact.py 校验检出内容、npm 脚本、策略、
+  # .runtime/upstream-sync.json 与每个模块快照摘要，最后上传 artifact 给
+  # filter job 使用。任何一步失败都不会产出新的 filter 镜像。
+  injector:
+    needs: [resolve]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      # cpa-injector's tests and proxy invoke image-recovery.py (Pillow) through
+      # this interpreter; the runner must not rely on a bare `python` alias.
+      CPA_IMAGE_PYTHON: python3
+    steps:
+      - uses: actions/checkout@v4
+      - name: 检出 cpa-injector 公共仓库（解析得到的最新 main 提交）
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.resolve.outputs.injector_repo }}
+          ref: ${{ needs.resolve.outputs.injector_commit }}
+          path: injector-src
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 校验 cpa-injector 检出提交
+        shell: bash
+        env:
+          INJECTOR_REPO: ${{ needs.resolve.outputs.injector_repo }}
+          INJECTOR_COMMIT: ${{ needs.resolve.outputs.injector_commit }}
+        run: |
+          set -euo pipefail
+          actual="$(git -C injector-src rev-parse HEAD)"
+          if [ "$actual" != "$INJECTOR_COMMIT" ]; then
+            echo "::error::cpa-injector checkout $actual != resolved $INJECTOR_COMMIT"
+            exit 1
+          fi
+          test -d injector-src/tools/agentrouter-codex-filter
+          test -f injector-src/tools/agentrouter-codex-filter/remote-filter.cjs
+      - name: 复制 cpa-injector 核心到构建上下文并校验源树
+        shell: bash
+        env:
+          INJECTOR_REPO: ${{ needs.resolve.outputs.injector_repo }}
+          INJECTOR_COMMIT: ${{ needs.resolve.outputs.injector_commit }}
+        run: |
+          set -euo pipefail
+          dst=third_party/cpa-injector
+          rm -rf "$dst"
+          mkdir -p "$dst"
+          # Copy the complete core tree, including turn-window/README.md,
+          # image-recovery.py and hidden files; never use an extension whitelist.
+          cp -a injector-src/tools/agentrouter-codex-filter/. "$dst"/
+          # Do not delete a checked-in .runtime/.env/node_modules here: the
+          # verifier must fail closed if the public repository ever ships state.
+          python3 scripts/verify_injector_artifact.py source \
+            --core "$dst" \
+            --checkout injector-src \
+            --subdir tools/agentrouter-codex-filter \
+            --expected-commit "$INJECTOR_COMMIT" \
+            --injector-repo "$INJECTOR_REPO"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 安装 image-recovery 依赖（Python 3 + Pillow）
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3 python3-pil
+          python3 -c 'import PIL; print("Pillow " + PIL.__version__)'
+      - name: 安装 cpa-injector 依赖（npm ci）
+        working-directory: third_party/cpa-injector
+        run: npm ci --no-audit --no-fund
+      - name: 构建 cpa-injector 核心（npm run build，瞬时网络失败最多重试 3 次）
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 只重试 build 本身：GitHub 克隆偶发 TLS/连接中断时退避后重跑；
+          # 下面的 npm test 与后续校验绝不重试，回归失败必须立即阻断发布。
+          python3 scripts/retry_command.py --retries 3 --backoff-seconds 10 \
+            --cwd third_party/cpa-injector -- npm run build
+      - name: 运行 cpa-injector 测试（npm test）
+        working-directory: third_party/cpa-injector
+        run: npm test
+      - name: 校验 .runtime、stamp injector 提交并生成构建记录
+        shell: bash
+        env:
+          INJECTOR_REPO: ${{ needs.resolve.outputs.injector_repo }}
+          INJECTOR_COMMIT: ${{ needs.resolve.outputs.injector_commit }}
+          CPA_COMMIT: ${{ needs.resolve.outputs.cpa_commit }}
+          CPAMP_COMMIT: ${{ needs.resolve.outputs.cpamp_commit }}
+          SUB2API_COMMIT: ${{ needs.resolve.outputs.sub2api_commit }}
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_injector_artifact.py build \
+            --core third_party/cpa-injector \
+            --checkout injector-src \
+            --subdir tools/agentrouter-codex-filter \
+            --expected-commit "$INJECTOR_COMMIT" \
+            --injector-repo "$INJECTOR_REPO" \
+            --upstream "cpa=$CPA_COMMIT" \
+            --upstream "cpamp=$CPAMP_COMMIT" \
+            --upstream "sub2api=$SUB2API_COMMIT" \
+            --write-build-info
+      - name: 清理构建缓存与测试临时目录（保留 .runtime 运行产物）
+        shell: bash
+        env:
+          INJECTOR_REPO: ${{ needs.resolve.outputs.injector_repo }}
+          INJECTOR_COMMIT: ${{ needs.resolve.outputs.injector_commit }}
+          CPA_COMMIT: ${{ needs.resolve.outputs.cpa_commit }}
+          CPAMP_COMMIT: ${{ needs.resolve.outputs.cpamp_commit }}
+          SUB2API_COMMIT: ${{ needs.resolve.outputs.sub2api_commit }}
+        run: |
+          set -euo pipefail
+          core=third_party/cpa-injector
+          rm -rf "$core/node_modules" "$core/.runtime/upstreams" "$core/.runtime/.transactions"
+          find "$core/.runtime" -maxdepth 1 -mindepth 1 -type d \
+            \( -name 'test-*' -o -name '.verify-*' -o -name 'upstream-sync-test-*' \) \
+            -exec rm -rf {} +
+          rm -f "$core/.runtime/upstream-sync.lock"
+          python3 scripts/verify_injector_artifact.py artifact \
+            --core "$core" \
+            --checkout injector-src \
+            --subdir tools/agentrouter-codex-filter \
+            --expected-commit "$INJECTOR_COMMIT" \
+            --injector-repo "$INJECTOR_REPO" \
+            --upstream "cpa=$CPA_COMMIT" \
+            --upstream "cpamp=$CPAMP_COMMIT" \
+            --upstream "sub2api=$SUB2API_COMMIT"
+      - name: 上传 cpa-injector 核心与 .runtime 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpa-injector-core
+          path: third_party/cpa-injector
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
   # ── 构建多架构镜像 ────────────────────────────────────────────────
   build:
+    # cpa-injector 更新只重建独立的 filter 镜像；runtime/config-sync 仍由
+    # push/tag/PR/schedule/workflow_dispatch 触发，行为保持不变。
+    if: github.event_name != 'repository_dispatch'
     needs: [test, resolve]
     runs-on: ubuntu-latest
     outputs:
@@ -703,3 +874,145 @@ jobs:
           labels: ${{ steps.updater_meta.outputs.labels }}
           cache-from: type=gha,scope=cpa2sub2api-updater
           cache-to: type=gha,scope=cpa2sub2api-updater,mode=max
+
+  # ── 构建独立 cpa2sub2api-filter 镜像 ───────────────────────────────
+  # 只依赖 resolve/test/injector，不依赖 runtime build：cpa-injector 或 filter
+  # 失败时不会发布新的 filter 镜像，旧镜像仍是 :latest；runtime/config-sync
+  # 的既有发布链保持独立。PR 只构建不推送；其余触发（含 repository_dispatch）
+  # 推送 GHCR，配置了 Docker Hub 凭据时同时推送。
+  filter:
+    needs: [resolve, test, injector]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_REPO: ${{ vars.DOCKERHUB_IMAGE || github.event.repository.name }}
+      DOCKERHUB_READY: >-
+        ${{ ((vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME) != ''
+             && secrets.DOCKERHUB_TOKEN != '') && 'yes' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载 cpa-injector 核心与 .runtime 构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: cpa-injector-core
+          path: third_party/cpa-injector
+
+      - name: 校验下载的 cpa-injector 核心、.runtime 与解析提交
+        shell: bash
+        env:
+          INJECTOR_REPO: ${{ needs.resolve.outputs.injector_repo }}
+          INJECTOR_COMMIT: ${{ needs.resolve.outputs.injector_commit }}
+          CPA_COMMIT: ${{ needs.resolve.outputs.cpa_commit }}
+          CPAMP_COMMIT: ${{ needs.resolve.outputs.cpamp_commit }}
+          SUB2API_COMMIT: ${{ needs.resolve.outputs.sub2api_commit }}
+        run: |
+          set -euo pipefail
+          test -n "$INJECTOR_REPO"
+          test -n "$INJECTOR_COMMIT"
+          test -n "$CPA_COMMIT"
+          test -n "$CPAMP_COMMIT"
+          test -n "$SUB2API_COMMIT"
+          python3 scripts/verify_injector_artifact.py artifact \
+            --core third_party/cpa-injector \
+            --subdir tools/agentrouter-codex-filter \
+            --expected-commit "$INJECTOR_COMMIT" \
+            --injector-repo "$INJECTOR_REPO" \
+            --upstream "cpa=$CPA_COMMIT" \
+            --upstream "cpamp=$CPAMP_COMMIT" \
+            --upstream "sub2api=$SUB2API_COMMIT"
+
+      - name: 装 QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: 装 buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: provenance-add-gha=false
+
+      - name: 登录 GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 登录 Docker Hub
+        if: >-
+          github.event_name != 'pull_request' &&
+          env.DOCKERHUB_READY == 'yes'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 算 filter 镜像名与标签
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          flavor: latest=false
+          images: |
+            ghcr.io/${{ github.repository }}-filter
+            ${{ env.DOCKERHUB_READY == 'yes' &&
+                format('{0}/{1}-filter', env.DOCKERHUB_USER, env.DOCKERHUB_REPO) || '' }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=long
+          labels: |
+            io.cpa2sub2api.source.injector=${{ needs.resolve.outputs.injector_commit }}
+            io.cpa2sub2api.source.cpa=${{ needs.resolve.outputs.cpa_commit }}
+            io.cpa2sub2api.source.cpamp=${{ needs.resolve.outputs.cpamp_commit }}
+            io.cpa2sub2api.source.sub2api=${{ needs.resolve.outputs.sub2api_commit }}
+
+      - name: 构建并推送 filter 镜像
+        id: publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./filter/Dockerfile
+          platforms: ${{ inputs.platforms || vars.BUILD_PLATFORMS || 'linux/amd64,linux/arm64' }}
+          build-args: |
+            NODE_IMAGE=${{ vars.NODE_IMAGE || 'node:24-bookworm-slim' }}
+            INJECTOR_REPO=${{ needs.resolve.outputs.injector_repo }}
+            INJECTOR_SOURCE_COMMIT=${{ needs.resolve.outputs.injector_commit }}
+            CPA_SOURCE_COMMIT=${{ needs.resolve.outputs.cpa_commit }}
+            CPAMP_SOURCE_COMMIT=${{ needs.resolve.outputs.cpamp_commit }}
+            SUB2API_SOURCE_COMMIT=${{ needs.resolve.outputs.sub2api_commit }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Deliberately no cache-from/cache-to: every run must build from this
+          # run's freshly resolved cpa-injector artifact, never an older layer.
+
+      - name: filter 镜像构建摘要
+        if: github.event_name != 'pull_request'
+        run: |
+          {
+            echo "## cpa2sub2api-filter 镜像构建结果"
+            echo ""
+            echo "**标签**"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+            echo ""
+            echo "**cpa-injector 提交**：\`${{ needs.resolve.outputs.injector_commit }}\`（${{ needs.resolve.outputs.injector_repo }}）"
+            echo ""
+            echo "**上游提交**：CPA \`${{ needs.resolve.outputs.cpa_commit }}\` / CPAMP \`${{ needs.resolve.outputs.cpamp_commit }}\` / Sub2API \`${{ needs.resolve.outputs.sub2api_commit }}\`"
+            echo ""
+            if [ "${{ env.DOCKERHUB_READY }}" = "yes" ]; then
+              echo "**推送到**：GHCR 与 Docker Hub"
+            else
+              echo "**推送到**：GHCR（没有发 Docker Hub：DOCKERHUB_USERNAME 与 DOCKERHUB_TOKEN 要两个都设置）"
+            fi
+            echo ""
+            echo "**拉取**（本次实际推送的每一个标签）"
+            echo '```bash'
+            printf '%s\n' "${{ steps.meta.outputs.tags }}" | while IFS= read -r tag; do
+              if [ -n "$tag" ]; then printf 'docker pull %s\n' "$tag"; fi
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

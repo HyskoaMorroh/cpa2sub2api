@@ -49,12 +49,12 @@ class UpstreamCIScriptTests(unittest.TestCase):
         self.assertLess(stage.index("done;"), stage.index("go build -trimpath"))
         self.assertNotRegex(stage, r"GOSUMDB=off|GOINSECURE=")
 
-    def test_latest_only_tracks_the_default_branch_for_runtime_and_sidecars(self):
+    def test_latest_only_tracks_the_default_branch_for_runtime_sidecars_and_filter(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         tags = re.findall(r"(?m)^\s*(type=raw,value=latest[^\n]*)$", workflow)
-        self.assertEqual(tags, ["type=raw,value=latest,enable={{is_default_branch}}"] * 3)
+        self.assertEqual(tags, ["type=raw,value=latest,enable={{is_default_branch}}"] * 4)
         actions = re.findall(r"(?m)^        uses: docker/metadata-action@[^\n]+\n        with:\n((?:          [^\n]*\n)+)", workflow)
-        self.assertEqual(len(actions), 3)
+        self.assertEqual(len(actions), 4)
         for action in actions:
             self.assertIn("flavor: latest=false", action)
             self.assertEqual(action.count(tags[0]), 1)
@@ -453,9 +453,14 @@ viper.SetDefault("security.response_headers.force_remove", []string{})
         self.assertIn('"tutorial.html"', pull_request)
         for key in ("cpa", "sub2api", "cpamp"):
             self.assertIn(key.upper() + "_REPO: ${{ steps.resolve.outputs." + key + "_repo }}", contract_step)
-            for suffix, field in (("_REPO", "_repo"), ("_SOURCE_COMMIT", "_commit")):
-                arg = key.upper() + suffix + "=${{ needs.resolve.outputs." + key + field + " }}"
-                self.assertEqual(workflow.count(arg), 2)
+            repo_arg = key.upper() + "_REPO=${{ needs.resolve.outputs." + key + "_repo }}"
+            commit_arg = key.upper() + "_SOURCE_COMMIT=${{ needs.resolve.outputs." + key + "_commit }}"
+            self.assertEqual(workflow.count(repo_arg), 2)
+            self.assertEqual(workflow.count(commit_arg), 3)
+            build = workflow.split("  build:\n", 1)[1].split("  config-sync:\n", 1)[0]
+            filter_job = workflow.split("  filter:\n", 1)[1]
+            self.assertEqual(build.count(commit_arg), 2)
+            self.assertEqual(filter_job.count(commit_arg), 1)
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("codeload.github.com/${CPA_REPO}/tar.gz/${CPA_SOURCE_COMMIT}", dockerfile)
 
