@@ -77,6 +77,7 @@ RUN apt-get update && \
     mkdir -p /app/out /app/state /app/.upstream_cache /CLIProxyAPI/plugins /CLIProxyAPI/static /CLIProxyAPI/logs && \
     install -d -m 0755 /var/lib/cpa-cutover && \
     install -m 0444 /dev/null /var/lib/cpa-cutover/release-admission.lock && \
+    install -m 0444 /dev/null /var/lib/cpa-cutover/release-drain.lock && \
     chown app:app /app/out /app/state /app/.upstream_cache /CLIProxyAPI /CLIProxyAPI/plugins /CLIProxyAPI/static /CLIProxyAPI/logs
 
 # Copy only the local CLI and its import dependencies. The relay config module

@@ -153,6 +153,80 @@ status_file() {
         self.assertIn('return 1', promote.split('if ! write_transaction;', 1)[1].split('fi\n', 1)[0])
         self.assertLess(main.index('promote_candidate ||'), main.index('wait_ready "$promote_epoch"'))
 
+    def test_release_admission_requests_drain_and_waits_for_shared_work(self):
+        script = _script()
+        functions = script[script.index('take_release_admission() {'):script.index('config_sync_ready() {')]
+        doubles = r"""
+set -u
+SERVICES='official-cpa-runtime cpa2sub2api-config-sync'
+CUTOVER_DRAIN_TIMEOUT=30
+log() { printf 'LOG %s\n' "$*"; }
+container_any_id() { printf 'cid-%s\n' "$1"; }
+docker() { printf 'true\n'; }
+admission_identity() {
+  printf '%s:%s:%s\n' "$PROTOCOL" \
+    "$(stat -c '%d:%i' "$ADMISSION_DIR/release-admission.lock")" \
+    "$(stat -c '%d:%i' "$ADMISSION_DIR/release-drain.lock")"
+}
+flock() {
+  printf 'FLOCK %s\n' "$*" >> "$FLOCK_LOG"
+  case "$1 $2" in
+    '-xn 8') return "$ADMISSION_FIRST" ;;
+    '-xn 7') return 0 ;;
+    '-xw 30') [ "$3" = 8 ] && return "$WAIT_RESULT" ;;
+  esac
+  return 9
+}
+"""
+        cases = [
+            ('free', dict(ADMISSION_FIRST='0', WAIT_RESULT='0', PROTOCOL='2'), 0, ['FLOCK -xn 8']),
+            ('drain', dict(ADMISSION_FIRST='1', WAIT_RESULT='0', PROTOCOL='2'), 0,
+             ['FLOCK -xn 8', 'FLOCK -xn 7', 'FLOCK -xw 30 8']),
+            ('old-peer', dict(ADMISSION_FIRST='1', WAIT_RESULT='0', PROTOCOL='1'), 1, ['FLOCK -xn 8']),
+            ('timeout', dict(ADMISSION_FIRST='1', WAIT_RESULT='1', PROTOCOL='2'), 1,
+             ['FLOCK -xn 8', 'FLOCK -xn 7', 'FLOCK -xw 30 8']),
+        ]
+        for name, settings, expected, calls in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / 'release-admission.lock').write_text('', encoding='utf-8')
+                (Path(folder) / 'release-drain.lock').write_text('', encoding='utf-8')
+                log_path = Path(folder) / 'flock.log'
+                output = self._run(doubles + functions +
+                    '\ntake_release_admission; echo "result=$?"\n',
+                    ADMISSION_DIR=folder, FLOCK_LOG=str(log_path), **settings)
+                self.assertIn(f'result={expected}', output)
+                recorded = log_path.read_text(encoding='utf-8').splitlines()
+                self.assertEqual(recorded, calls)
+                if name == 'drain':
+                    self.assertIn('draining active work', output)
+                if name == 'old-peer':
+                    self.assertIn('lacks protocol-2 drain support', output)
+                if name == 'timeout':
+                    self.assertIn('releasing drain intent', output)
+
+    def test_protocol_two_markers_in_runtime_and_sync_entrypoint(self):
+        root = Path(__file__).resolve().parents[1]
+        runtime = (root / 'official_cpa_runtime.py').read_text(encoding='utf-8')
+        sync = (root / 'config-sync' / 'entrypoint.sh').read_text(encoding='utf-8')
+        script = _script()
+        self.assertIn('CUTOVER_LOCK_PROTOCOL = 2', runtime)
+        self.assertIn('release-drain.lock', runtime)
+        self.assertIn("printf '%s\\n' 2", sync)
+        self.assertIn('flock -sn 8', sync)
+        self.assertIn('flock -xw "$CUTOVER_DRAIN_TIMEOUT" 8', script)
+        self.assertIn('CPA2SUB2API_CUTOVER_STATE_DIR', script)
+
+    def test_held_admission_ignores_a_status_aged_during_drain(self):
+        script = _script()
+        functions = script[script.index('config_sync_busy() {'):script.index('config_sync_ready() {')]
+        doubles = r"""
+set -u
+ADMISSION_HELD=1
+timed_compose() { return 99; }
+"""
+        output = self._run(doubles + functions + '\nconfig_sync_busy; echo "result=$?"\n')
+        self.assertIn('result=1', output)
+
     def test_owner_distinguishes_missing_stopped_and_unavailable_containers(self):
         script = _script()
         prefix = script[script.index('container_any_id() {'):script.index('ensure_services_running() {')]

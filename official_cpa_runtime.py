@@ -31,7 +31,7 @@ except ImportError:  # optional in minimal test environments
 
 
 FORMAT = "cpa2sub2api-official-runtime"
-CUTOVER_LOCK_PROTOCOL = 1
+CUTOVER_LOCK_PROTOCOL = 2
 SCOPE_HEADER = "x-cpa-request-scope"
 PIN_HEADER = "x-cpa2sub2api-pin"
 PIN_REGISTRY = "/__cpa2sub2api/registry"
@@ -1180,6 +1180,7 @@ class OfficialRuntime:
         self.waiting_requests = 0
         cutover_dir = os.environ.get("CPA2SUB2API_CUTOVER_STATE_DIR")
         self.cutover_path = Path(cutover_dir) / "release-admission.lock" if cutover_dir else None
+        self.drain_path = Path(cutover_dir) / "release-drain.lock" if cutover_dir else None
         # Per bundle route/model accounts that rejected Codex Persistent as "disabled".
         # The next request for that exact route degrades before sending; a new bundle hash resets it.
         self._persistent_downgrades = set()
@@ -1387,6 +1388,27 @@ class OfficialRuntime:
         if self.cutover_path is None:
             return None
         import fcntl
+
+        # The updater takes exclusive release-drain.lock before waiting for all
+        # in-flight shared leases to finish. Missing/unreadable intent files do
+        # not take the service down; the updater verifies protocol 2 identities
+        # before announcing drain, so a mismatched deployment fails closed.
+        if self.drain_path is not None:
+            drain = None
+            try:
+                drain = os.open(self.drain_path, os.O_RDONLY | os.O_NOFOLLOW)
+            except OSError:
+                drain = None
+            if drain is not None:
+                try:
+                    try:
+                        fcntl.flock(drain, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        raise
+                    except OSError:
+                        pass
+                finally:
+                    os.close(drain)
 
         lease = os.open(self.cutover_path, os.O_RDONLY | os.O_NOFOLLOW)
         try:

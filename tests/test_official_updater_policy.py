@@ -131,8 +131,13 @@ echo "ready $candidate_commit"
         self.assertIn('if ! current_pair_unchanged || ! runtime_check idle || config_sync_busy;', before)
         self.assertIn('if ! candidate_still_current; then', before)
         self.assertIn('-e CPA_SOURCE_REF="$candidate_commit" -e CPA2SUB2API_ALLOW_SOURCE_PIN=1', after)
-        self.assertIn('if ! runtime_check idle || config_sync_busy || [ "$preflight_sha" != "$config_sha" ]; then', after)
+        self.assertIn('if [ "$preflight_sha" != "$config_sha" ]; then', after)
+        self.assertNotIn('if ! runtime_check idle || config_sync_busy; then', after)
+        self.assertNotIn('if ! runtime_check idle || config_sync_busy || [ "$preflight_sha" != "$config_sha" ]; then', after)
         self.assertIn('! runtime_check "$candidate_commit"', after)
+        preflight = script[script.index('log "candidate images pulled; running config-sync release preflight"'):script.index('preflight_sha=')]
+        self.assertNotIn('runtime_check idle', preflight)
+        self.assertNotIn('config_sync_busy', preflight)
 
     def test_runtime_health_gate_requires_idle_then_matching_commits(self):
         import json

@@ -1,6 +1,7 @@
 """Health must expose enough state for the updater to repair a degraded runtime."""
 import asyncio
 import json
+import os
 import unittest
 
 import official_cpa_runtime as runtime
@@ -47,6 +48,38 @@ class RuntimeHealthRecoveryTests(unittest.TestCase):
             self.assertEqual(state.active, 0)
 
         asyncio.run(exercise())
+
+    @unittest.skipIf(os.name == 'nt', 'requires POSIX advisory file locks')
+    def test_drain_intent_blocks_new_leases_and_health_reports_starting(self):
+        import fcntl
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            admission = Path(folder) / 'release-admission.lock'
+            drain = Path(folder) / 'release-drain.lock'
+            admission.write_text('', encoding='utf-8')
+            drain.write_text('', encoding='utf-8')
+            state = self._state(0)
+            state.cutover_path = admission
+            state.drain_path = drain
+            descriptor = os.open(drain, os.O_RDONLY)
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                with self.assertRaises(BlockingIOError):
+                    state._take_cutover_lease()
+                response = asyncio.run(state.health(None))
+                payload = json.loads(response.text)
+                self.assertEqual(response.status, 503)
+                self.assertEqual(payload['status'], 'starting')
+                self.assertEqual(payload['active_requests'], 0)
+                self.assertIs(payload['official_cpa'], True)
+            finally:
+                os.close(descriptor)
+            lease = state._take_cutover_lease()
+            self.assertIsNotNone(lease)
+            if lease is not None:
+                os.close(lease)
 
     def test_degraded_health_exposes_active_request_count(self):
         state = self._state(0)

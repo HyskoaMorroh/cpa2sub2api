@@ -15,6 +15,7 @@ INTERVAL="${UPDATE_INTERVAL:-3600}"
 PREFLIGHT_TIMEOUT="${PREFLIGHT_TIMEOUT:-300}"
 PROMOTE_TIMEOUT="${PROMOTE_TIMEOUT:-1800}"
 BUSY_RETRY_INTERVAL="${BUSY_RETRY_INTERVAL:-120}"
+CUTOVER_DRAIN_TIMEOUT="${CPA_CUTOVER_DRAIN_TIMEOUT:-300}"
 ROLLBACK_TIMEOUT="${ROLLBACK_TIMEOUT:-180}"
 FAILURE_GRACE="${FAILURE_GRACE:-300}"
 AUTO_HEAL_SERVICES="${CPA_AUTO_HEAL_SERVICES:-1}"
@@ -30,6 +31,7 @@ case "$PROMOTE_TIMEOUT" in
   *) if [ "$PROMOTE_TIMEOUT" -lt 1800 ]; then PROMOTE_TIMEOUT=1800; fi ;;
 esac
 case "$BUSY_RETRY_INTERVAL" in ''|*[!0-9]*|0) BUSY_RETRY_INTERVAL=120 ;; esac
+case "$CUTOVER_DRAIN_TIMEOUT" in ''|*[!0-9]*|0) CUTOVER_DRAIN_TIMEOUT=300 ;; esac
 case "$ROLLBACK_TIMEOUT" in ''|*[!0-9]*) ROLLBACK_TIMEOUT=180 ;; esac
 case "$FAILURE_GRACE" in ''|*[!0-9]*) FAILURE_GRACE=300 ;; esac
 
@@ -315,6 +317,12 @@ raise SystemExit(0 if ok else 1)
 }
 
 config_sync_busy() {
+  # Once we hold exclusive release admission, config-sync cannot enter a new
+  # build/activation window (and any in-flight one already released its shared
+  # lease). A status file that aged during drain must not look like live work.
+  if [ "${ADMISSION_HELD:-0}" = "1" ]; then
+    return 1
+  fi
   # Confirm idle with the writer's JSON, without exposing its diagnostics.
   if timed_compose exec -T cpa2sub2api-config-sync python -c '
 import json, math, os, pathlib, time
@@ -340,20 +348,27 @@ admission_identity() {
       timed_compose exec -T "$1" python -c '
 import os, pathlib
 from official_cpa_runtime import CUTOVER_LOCK_PROTOCOL
-path = pathlib.Path(os.environ["CPA2SUB2API_CUTOVER_STATE_DIR"]) / "release-admission.lock"
-if path.is_symlink() or not path.is_file():
-    raise SystemExit(1)
-stat = path.stat()
-print(f"{CUTOVER_LOCK_PROTOCOL}:{stat.st_dev}:{stat.st_ino}")
+base = pathlib.Path(os.environ["CPA2SUB2API_CUTOVER_STATE_DIR"])
+admission = base / "release-admission.lock"
+drain = base / "release-drain.lock"
+for path in (admission, drain):
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(1)
+a = admission.stat()
+d = drain.stat()
+print(f"{CUTOVER_LOCK_PROTOCOL}:{a.st_dev}:{a.st_ino}:{d.st_dev}:{d.st_ino}")
 ' 2>/dev/null ;;
     cpa2sub2api-config-sync)
       timed_compose exec -T "$1" sh -c '
 set -eu
 command -v flock >/dev/null
-f="$CPA2SUB2API_CUTOVER_STATE_DIR/release-admission.lock"
-[ -f "$f" ] && [ ! -L "$f" ]
-[ "$(/app/config-sync.sh --cutover-lock-protocol)" = 1 ]
-stat -c "1:%d:%i" "$f"
+a="$CPA2SUB2API_CUTOVER_STATE_DIR/release-admission.lock"
+d="$CPA2SUB2API_CUTOVER_STATE_DIR/release-drain.lock"
+[ -f "$a" ] && [ ! -L "$a" ] && [ -f "$d" ] && [ ! -L "$d" ]
+[ "$(/app/config-sync.sh --cutover-lock-protocol)" = 2 ]
+astat="$(stat -c '%d:%i' "$a")"
+dstat="$(stat -c '%d:%i' "$d")"
+printf '2:%s:%s\n' "$astat" "$dstat"
 ' 2>/dev/null ;;
     *) return 1 ;;
   esac
@@ -369,12 +384,43 @@ take_release_admission() {
     log "cannot open release admission file; keeping the service pair"
     return 1
   fi
-  exec 8<"$admission_file"
-  if ! flock -xn 8; then
-    log "request or configuration sync holds release admission; retrying after it drains"
+  drain_file="$ADMISSION_DIR/release-drain.lock"
+  if [ -L "$drain_file" ] || [ ! -f "$drain_file" ] || [ ! -r "$drain_file" ]; then
+    log "cannot open release drain file; keeping the service pair"
     return 1
   fi
-  admission_stamp="$(stat -c '1:%d:%i' "$admission_file")" || return 1
+  admission_stamp="$(stat -c '2:%d:%i' "$admission_file")" || return 1
+  drain_stamp="$(stat -c '%d:%i' "$drain_file")" || return 1
+  admission_identity_expected="$admission_stamp:$drain_stamp"
+  exec 8<"$admission_file"
+  if ! flock -xn 8; then
+    # Only announce drain when every running participant can observe the
+    # intent; protocol-1 peers would ignore it and could starve this wait.
+    for admission_service in $SERVICES; do
+      admission_cid="$(container_any_id "$admission_service")" || return 1
+      [ -n "$admission_cid" ] || continue
+      admission_running="$(docker inspect -f '{{.State.Running}}' "$admission_cid" 2>/dev/null)" || return 1
+      case "$admission_running" in
+        true)
+          if [ "$(admission_identity "$admission_service")" != "$admission_identity_expected" ]; then
+            log "$admission_service lacks protocol-2 drain support or shared mount; keeping the service pair"
+            return 1
+          fi ;;
+        false) ;;
+        *) return 1 ;;
+      esac
+    done
+    exec 7<"$drain_file"
+    if ! flock -xn 7; then
+      log "another release operation holds drain intent; retrying after it drains"
+      return 1
+    fi
+    log "draining active work for up to ${CUTOVER_DRAIN_TIMEOUT}s before release admission"
+    if ! flock -xw "$CUTOVER_DRAIN_TIMEOUT" 8; then
+      log "active requests or config-sync did not drain within ${CUTOVER_DRAIN_TIMEOUT}s; releasing drain intent"
+      return 1
+    fi
+  fi
   # Rollback may recover a stopped or partially recreated pair. Only a
   # running participant can enter the critical section while we hold it.
   for admission_service in $SERVICES; do
@@ -383,14 +429,15 @@ take_release_admission() {
     admission_running="$(docker inspect -f '{{.State.Running}}' "$admission_cid" 2>/dev/null)" || return 1
     case "$admission_running" in
       true)
-        if [ "$(admission_identity "$admission_service")" != "$admission_stamp" ]; then
-          log "$admission_service lacks the shared release admission protocol or mount; keeping the service pair"
+        if [ "$(admission_identity "$admission_service")" != "$admission_identity_expected" ]; then
+          log "$admission_service lacks protocol-2 release admission support or mount; keeping the service pair"
           return 1
         fi ;;
       false) ;;
       *) return 1 ;;
     esac
   done
+  ADMISSION_HELD=1
 }
 
 config_sync_ready() {
@@ -861,12 +908,6 @@ while :; do
     sleep "$INTERVAL"
     continue
   fi
-  if ! runtime_check idle || config_sync_busy; then
-    log "runtime busy or config-sync syncing; keeping the current containers and retrying shortly"
-    discard_candidates
-    sleep "$BUSY_RETRY_INTERVAL"
-    continue
-  fi
   if ! prepare_preflight_tag; then
     log "could not prepare the isolated candidate config-sync image; keeping the current containers"
     discard_candidates
@@ -877,7 +918,8 @@ while :; do
   # The preflight is read-only with respect to the live release.  This service
   # shares the production state volume, so without an isolated state directory
   # a candidate image's build would overwrite STAGED/CURRENT while config-sync
-  # is activating the live generation.
+  # is activating the live generation. It may therefore run while requests are
+  # in flight; only promotion announces drain intent and waits for shared leases.
   if ! CPA2SUB2API_CONFIG_SYNC_IMAGE="$PREFLIGHT_SYNC_TAG" timeout "$PREFLIGHT_TIMEOUT" docker compose --profile official-cpa \
       -f /deploy/docker-compose.yml run --rm --no-deps --pull never \
       -e CPA_SOURCE_REF="$candidate_commit" -e CPA2SUB2API_ALLOW_SOURCE_PIN=1 \
@@ -892,8 +934,8 @@ while :; do
   fi
 
   config_sha="$(read_config_sha)" || config_sha=""
-  if ! runtime_check idle || config_sync_busy || [ "$preflight_sha" != "$config_sha" ]; then
-    log "runtime busy, config-sync syncing or config changed during preflight; retrying shortly"
+  if [ "$preflight_sha" != "$config_sha" ]; then
+    log "config changed during preflight; retrying shortly"
     discard_candidates
     sleep "$BUSY_RETRY_INTERVAL"
     continue

@@ -46,6 +46,14 @@ class UpdaterComposeContract(unittest.TestCase):
         mounts = self.services["cpa2sub2api-image-updater"]["volumes"]
         self.assertIn("cpa2sub2api-cutover:/var/lib/cpa-cutover:ro", mounts)
 
+    def test_lock_initializer_creates_admission_and_drain_files(self):
+        init = self.services["cpa2sub2api-cutover-init"]
+        command = init.get("command")
+        text = command if isinstance(command, str) else "\n".join(command or [])
+        self.assertIn("release-admission.lock", text)
+        self.assertIn("release-drain.lock", text)
+        self.assertIn('for name in release-admission.lock release-drain.lock', text)
+
 
 if __name__ == "__main__":
     unittest.main()

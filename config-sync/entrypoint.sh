@@ -8,7 +8,7 @@ set -u
 
 if [ "${1:-}" = --cutover-lock-protocol ]; then
   command -v flock >/dev/null || exit 1
-  printf '%s\n' 1
+  printf '%s\n' 2
   exit 0
 fi
 
@@ -235,20 +235,38 @@ release_admission() {
 while :; do
   # Keep the lock through settings writes, build, activation and upstream sync.
   if [ -n "$ADMISSION_DIR" ]; then
+    # The updater holds release-drain.lock exclusively while it waits for
+    # in-flight requests and this writer to release their shared admission
+    # leases. New sync cycles pause as soon as drain intent is visible.
+    drain_file="$ADMISSION_DIR/release-drain.lock"
+    if [ -L "$drain_file" ] || [ ! -f "$drain_file" ] || [ ! -r "$drain_file" ]; then
+      log "cannot open release drain file; retry without syncing"
+      sleep "$INTERVAL"
+      continue
+    fi
+    exec 8<"$drain_file"
+    if ! flock -sn 8; then
+      exec 8>&-
+      sleep "$INTERVAL"
+      continue
+    fi
     # Check redirection before exec: POSIX shells can exit when redirection
     # of a special builtin fails. Never rotate the file on this volume.
     admission_file="$ADMISSION_DIR/release-admission.lock"
     if [ -L "$admission_file" ] || [ ! -f "$admission_file" ] || [ ! -r "$admission_file" ]; then
+      exec 8>&-
       log "cannot open release admission file; retry without syncing"
       sleep "$INTERVAL"
       continue
     fi
     exec 9<"$admission_file"
     if ! flock -sn 9; then
+      exec 8>&-
       release_admission
       sleep "$INTERVAL"
       continue
     fi
+    exec 8>&-
   fi
   if probe_runtime_pin; then
     :

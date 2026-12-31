@@ -74,13 +74,15 @@ services:
     entrypoint: [/bin/sh, -ec]
     command:
       - |
-        lock=/var/lib/cpa-cutover/release-admission.lock
-        if [ -L "$$lock" ]; then echo "release admission path is a symlink" >&2; exit 1; fi
-        if [ ! -e "$$lock" ]; then
-          umask 222
-          (set -C; : > "$$lock") 2>/dev/null || true
-        fi
-        [ -f "$$lock" ] && [ ! -L "$$lock" ] && [ -r "$$lock" ] || { echo "release admission file is invalid" >&2; exit 1; }
+        for name in release-admission.lock release-drain.lock; do
+          lock=/var/lib/cpa-cutover/$$name
+          if [ -L "$$lock" ]; then echo "release lock path is a symlink: $$name" >&2; exit 1; fi
+          if [ ! -e "$$lock" ]; then
+            umask 222
+            (set -C; : > "$$lock") 2>/dev/null || true
+          fi
+          [ -f "$$lock" ] && [ ! -L "$$lock" ] && [ -r "$$lock" ] || { echo "release lock file is invalid: $$name" >&2; exit 1; }
+        done
     volumes:
       - cpa2sub2api-cutover:/var/lib/cpa-cutover
 
