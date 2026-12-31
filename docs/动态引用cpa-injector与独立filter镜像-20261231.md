@@ -208,6 +208,10 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
   `deploy-cpa2sub2api-filter-1`、`config-sync`、`image-updater`、`sub2api`、
   `official-cpa-runtime` 均在运行；filter/config-sync/sub2api/runtime healthy。
   updater 正在按设计等待 runtime 空闲后晋级新 runtime 镜像（不强制打断活动请求）。
+- 镜像下发：filter 使用 Watchtower 跟随 `latest`（`watchtower.enable=true` 标签，
+  不在禁用清单）；image-updater 仍只管理 runtime/config-sync 成对发布，不把
+  filter 绑入其事务。本次首次上线为立即生效手动 pull 并重建一次，之后
+  cpa-injector 推送触发的 filter 新镜像由 Watchtower 轮询拉取。
 - filter 容器内端口改为 `18080`（宿主回环仍为 `8071`）。首测暴露了 `proxy_loop`
   的端口比较未区分主机：容器内 8080 与 `http://sub2api:8080` 相同被误判为回环。
   已在线先改容器端口恢复服务，并修复核心（`082eca6`）使其只在回环上游时判环；
@@ -253,6 +257,10 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
 - 已交付语义输出后不重放；Cloudflare 边缘超时无法由服务端重试消除；POST 的
   filter 502/503/504 不在 Nginx 重放（避免重复生成）；filter 进程不可用时的连接
   层回落已由本地上线前 55 项 Nginx 冒烟验证。
+- 远程 filter 资源边界：单请求体默认 128 MiB、并发默认 64、单容器 1.5 CPU/1G；
+  超限返回明确 JSON 413/429，可用 `REMOTE_FILTER_MAX_BODY_BYTES`/
+  `REMOTE_FILTER_MAX_ACTIVE` 调整。超过 128 MiB 的 Responses 请求会被 filter 以
+  413 拒绝，需要时调大上限；Nginx 本身仍允许至 512 MiB。
 - 本地 `config.yaml`（585,587 字节）仍较 VPS（589,487 字节）旧；本次未上传覆盖，
   云端 config-sync 继续以 VPS 文件为准。后续若要让本地副本与线上一致，应单独
   做一次受控同步，不与本次过滤器发布混在一起。
