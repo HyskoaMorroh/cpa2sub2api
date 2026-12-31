@@ -283,8 +283,10 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
   阻断（预期行为）。
 - 根 README 与 `DOCKER_DEPLOY.md` 已加入本条入口与部署说明（docs-only 提交不会
   触发新的镜像构建）；文档入口为本文件与 `filter/README.md`。部署侧已确认
-   `/__remote_filter__/*` 不对外暴露（Nginx 不代理，filter 仅对回环/私网 socket
-  放行健康与指标）、`REMOTE_FILTER_UPSTREAM` 显式传入、`/data` 可写卷与 `/tmp` tmpfs。
+  公网只代理只读观测台 UI/登录/快照/SSE 路径（需要独立
+  `REMOTE_FILTER_DASHBOARD_TOKEN`；健康与指标仍仅对回环/私网 socket 放行，
+  公网 `/__remote_filter__/health`、`/metrics` 返回 404）、
+  `REMOTE_FILTER_UPSTREAM` 显式传入、`/data` 可写卷与 `/tmp` tmpfs。
 
 ## 8. v48 原会话续接发布与 ARM1 升级（2026-12-31 11:27 CST）
 
@@ -326,3 +328,74 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
   在 ARM1 镜像缓存与 Docker Hub 历史中保留；`docker compose up -d --no-deps`
   可回退到指定 digest。旧 runtime/config-sync 未重建；VPS `/opt/deploy/config.yaml`
   仍保持 `55689ed8...` 未被覆盖。
+
+## 9. 远程观测台与 ARM2 等价上线（2026-12-31 12:15 CST）
+
+- **代码与 CI**：cpa-injector `main` 在 `32591dc` 之上新增 `2738e79`
+  （`feat(filter): add secure remote observatory`）与 `9e9b8c2`
+  （`fix(filter): accept Pirten 1.10 handoff contract`）。首次 core CI
+  `52897839608` 因上游 `jliushi/magpie-pirten-turn-guard` 1.10.0 删除
+  `callLimitError`/`contextLimitError` 常量而失败；`9e9b8c2` 改为对 1.10+ 使用
+  精确的 100 次/250K 回退识别（边界变化 fail-closed），本地 `npm run build`
+  对最新上游成功、全量 **369/369** 通过。core CI `52898436132` 成功；
+  cpa2sub2api run `52898676224` 成功（4m42s；resolve、Python 3.9/3.12/3.13、
+  injector、filter 全成功，build/config-sync skipped）。
+- **最终镜像**：`swhesong/cpa2sub2api-filter:latest` 索引摘要
+  `sha256:687ea4b5b31ebeb634414eed360f86ad0f6e8aa54f8bc9da497f229f228a2f70`
+  （amd64 `148d3962796e…`、arm64 `f843de80b0fa…`），ARM1/ARM2 上 image ID
+  `sha256:33821b87bb08406d5d938815ba2ee3d39a65d4cb2b2757596aef42f847205f5b`
+  与 latest 摘要一致；injector label `9e9b8c284eee4d85bf6703fbb7b8cfdc85255723`、
+  CPA `ca3da71e…`、CPAMP `e4a1e061…`、Sub2API `d3dc15d7…`、仓库 revision
+  `de92ab8bbfd4958bdf1aebfcaa082ea4c79f0075`。
+- **远程观测台**：`/__remote_filter__/ui` 为只读实时观测台，需配置
+  `REMOTE_FILTER_DASHBOARD_TOKEN`（16–256 位 URL 安全字符；未配置时 UI 路径全
+  404）。登录 `POST /ui/login`（JSON）经常量时间比较后种下 `HttpOnly`、
+  `SameSite=Strict`、`Path=/__remote_filter__/` 的 Cookie（浏览器 `Max-Age`
+  12 小时，HTTPS 时带 `Secure`）；`NODE_ENV=production` 下非 HTTPS 登录返回
+  `https_required`，登录/退出拒绝跨站 `Origin`/`Sec-Fetch-Site`。令牌不进入
+  HTML、snapshot、`localStorage`、Access 日志或查询参数；支持 `Authorization:
+  Bearer` 只读自动化。页面只读，无 stop/restart/控制面动作，使用 CSP
+  （`connect-src 'self'`、`frame-ancestors 'none'`）、`X-Frame-Options: DENY`、
+  `Cache-Control: no-store`；`/health`、`/metrics` 公网仍 404。
+- **观测数据**：SSE 每秒 snapshot、15s 注释 ping；背压时跳过生成并在 `drain`
+  恢复，1 MiB 缓冲或 20s 无 drain 断连；并发流上限 8（超限 429），容器停机
+  主动关闭流。学习文件按 mtime/size 缓存；窗口作用域的 model 汇总不重复计数；
+  channels 仅使用真实账号指纹（完整指纹键、最多渲染 50 行），recentEvidence 上限
+  24 行；上下文 token 能力有独立展示，本机报错/关联列显示“不采集”，文件缺失或
+  非法时 observer 为 `degraded`。12 小时与退出为浏览器 Cookie 边界，非服务端
+  会话吊销；立即吊销需轮换令牌并重启容器，已打开 SSE 亦随之关闭。详见 cpa-injector
+  `CORE_README.md` 的 Remote observatory 一节。
+- **ARM1**：04:11:38Z pull + `--no-deps` 重建，容器 healthy；health v48/injector
+  `9e9b8c2`；真实流量 `request-started=23`、`context-guard-account-observed=14`、
+  `observedChannelResponses=14`。公网 UI 200、登录 200 + HttpOnly/Strict/Secure
+  Cookie、snapshot 200、SSE 连续两帧、health/metrics 404、非法 Key 的
+  `/v1/responses` 与 `/v1/responses/compact` 均 401。
+- **ARM2（api.siffcity.ccwu.cc）**：主 compose 给 Sub2API 增加
+  `SECURITY_RESPONSE_HEADERS_ENABLED=true` 与
+  `SECURITY_RESPONSE_HEADERS_ADDITIONAL_ALLOWED=x-cpa-route-id,x-cpa-image-retried,x-should-retry`，
+  配置 hash `52c746dc…` → `4c98e948…`，04:12:48Z 重建 healthy。新增独立
+  `/opt/cpa-remote-filter` Compose 项目（容器 `cpa2sub2api-filter`、
+  `127.0.0.1:18084→18080`、外部网络 `sub2api-vps_sub2api-backend`、独立状态卷、
+  Watchtower `enable=false`）；filter 与 ARM1 同镜像、同策略、healthy。Nginx 增加
+  `responses_backend`（18084 主、18083 backup）、`/v1/responses`、`/compact`、
+  UI 路径与 `/__remote_filter__/` 404，公网探针：UI 200、health/metrics 404、
+  非法 Key 401，filter 日志确认请求进入。ARM2 当前仅有非法 Key 探测
+  （`observedChannelResponses=0`），尚无真实渠道学习样本；已对齐证据头环境，
+  真实流量到达后进入同一学习路径。
+- **等价与差异**：两站同镜像摘要/版本、同 guard 配置（turnLimit 90、
+  inputItemLimit 800、contextWindowTokens 1,000,000、autoCompact 950,000、
+  bufferAlwaysModels 3、bufferModels `gpt-6.3-astra`、bufferMinTurns 60、CCR
+  关闭）、同 Nginx Responses/观测台路由语义、同 Sub2API 证据头透传与客户端隐藏。
+  WS/OPTIONS/HEAD、Chat Completions、Messages 在两边同样直连 Sub2API。两站为
+  独立 VPS/账号池/状态，模型结果与统计不会逐位相同；ARM1 另有 runtime/config-sync/
+  updater 与 `/r/`、`/cpa/`，ARM2 为单站 Sub2API。
+- **运维边界**：ARM2 filter 被 Watchtower 排除，后续需在 `/opt/cpa-remote-filter`
+  手动 `pull` + `up -d`；ARM1 runtime/Sub2API/CPAMP 与 resolved 的版本漂移、
+  ARM2 Sub2API 旧版本仍按前文记录，不伪装为已升级。两站共用同一只读观测令牌；
+  轮换/吊销需同时更新两站并重启 filter。配置备份：ARM1
+  `/root/backups/remote-observatory-20261231-113834/`（及本地
+  `_work-backups\remote-observatory-20261231-113834\`）；回滚 ARM1 可指定旧镜像
+  `sha256:a8e34b68…`，ARM2 可停止/移除新 filter 项目并恢复主 compose、Nginx 备份。
+- **本机 live**：v48 pending reload 已恢复为
+  `pending-context-guard-reload.json`，watcher 运行中；截至 12:15 CST 仍有活动
+  请求，live 仍为 v46/PID 12136，未强停。
