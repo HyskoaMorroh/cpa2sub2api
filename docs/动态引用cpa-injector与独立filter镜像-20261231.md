@@ -401,3 +401,93 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
 - **本机 live**：v48 pending reload 已恢复为
   `pending-context-guard-reload.json`，watcher 运行中；截至 12:15 CST 仍有活动
   请求，live 仍为 v46/PID 12136，未强停。
+
+## 10. 观测台用户级登录与按用户数据隔离（2026-12-31）
+
+### 10.1 取代 §9 的临时令牌/公开入口模式
+
+- 按用户后续要求，`/__remote_filter__/ui` 的登录框从“访问令牌”改为
+  **Sub2API 邮箱或用户名 + 密码**；`aci.chiangma.com` 的 Nginx 免密自动注入
+  Authorization 已撤销，任何公网访问都必须先登录。`REMOTE_FILTER_DASHBOARD_TOKEN`
+  只保留为可选的运维/自动化 `Authorization: Bearer` 凭证，不再用于浏览器登录，
+  也不再由 Nginx 注入；`aci.chiangma.com` 根路径仍直接打开观测台页面，但现在
+  先显示登录表单。
+- **历史边界**：功能上线前过滤器没有调用者归属字段，历史请求无法安全拆分到个人；
+  它们只在管理员“全部”视图中显示并标为“未归属”，不会出现在任何人的个人视图。
+  个人统计只覆盖上线后的新请求。
+
+### 10.2 登录、会话与映射
+
+- 浏览器原生表单 POST 到 `/__remote_filter__/ui/login`（`autocomplete=username` /
+  `current-password`，支持浏览器保存密码），`dashboard-auth.cjs` 用服务端
+  `REMOTE_FILTER_SUB2API_ADMIN_KEY` 解析用户名到邮箱，再调用 Sub2API
+  `POST /api/v1/auth/login` 校验密码。支持 TOTP 第二步（服务端保存 Sub2API 临时
+  token，浏览器仅拿 HttpOnly 挑战 Cookie，5 分钟内最多 5 次尝试）。
+- 登录后只签发不透明 HttpOnly 会话 Cookie（`Secure`、`SameSite=Strict`、
+  `Path=/__remote_filter__/`、默认 12 小时）；服务端保存会话哈希，退出时删除会话、
+  清 Cookie 并关闭该会话 SSE。密码、Sub2API access/refresh token、TOTP 临时 token
+  与原始 API Key 均不落盘、不写日志、不返回浏览器。
+- `sub2api-directory.cjs` 分页读取管理端用户与该用户 API Key，原始 Key 只在内存
+  计算与代理一致的 SHA-256 租户 ID；跨用户重复 Key 视为歧义并从所有个人视图剔除。
+  目录默认 60 秒刷新，失败保留上一份完整映射；只有当前目录映射的 Key 才创建租户
+  记录器（伪造 Key 不能挤占真实用户）。同一 Key 归属变化时清除旧租户历史，重启后
+  由持久化的归属表继续校验。
+- 会话每次请求和 SSE tick 均按当前目录重新校验：账号删除/禁用立即失效，角色降权
+  立即失去 `all`；管理员浏览器 `all` 需目录映射新鲜且当前仍为活跃管理员，否则退回
+  `own`；运维 Bearer 始终拥有全部权限。
+
+### 10.3 按请求归属与范围隔离
+
+- `proxy.cjs` 在请求解析出租户后、任何观测事件之前回调 `onTenantResolved`
+  （POST 与允许的 GET 均归属）；`tenant-metrics.cjs` 将同一事件写入全局 Recorder
+  和所属租户 Recorder。个人视图只合并本人名下租户记录器，**不返回**全局 stats、
+  守卫配置、observer 证据、upstream 或其他调用者行；`scope=all` 仅管理员且由服务端
+  强制（`userId` 等查询参数无效，普通用户返回 403 `scope_forbidden`）。
+- 管理员“全部”返回全局数据，最近请求新增“调用者”列（Sub2API 用户名/邮箱与 Key
+  名称）；个人范围的调用者标签只取已验证会话身份，避免可变请求 ID 串人。请求 ID
+  在重启后从已持久化的最大 ID 之后继续。`tenant-metrics.json` 仅保存不透明哈希、
+  归属用户 ID、请求 ID 与 Recorder 安全字段。
+- 前端新增当前用户、管理员“仅自己/全部”切换、数据范围提示；个人范围隐藏全局
+  守卫/学习卡片。原生表单、管理员/普通用户范围切换、退出、TOTP 和并发/隔离边界
+  均有自动化测试。
+
+### 10.4 发布与实机验收
+
+- 最终镜像：`swhesong/cpa2sub2api-filter:latest` 摘要
+  `sha256:1f91ad452d0c1fabdcab80345357f10db6be2030ed0e75434ae3a356f60c08b5`
+  （image ID `sha256:3e95ab6c…`；injector `64dd826`、CPA `ca3da71e`、CPAMP
+  `c4688187`、Sub2API `73c6954c`）。cpa-injector 最终提交 `64dd826`；core CI
+  `52919613063`、cpa2sub2api `52919792214` 成功。ARM1/ARM2 均运行该镜像并
+  healthy，health v48、目录映射 ready（ARM1 28 用户/29 Key；ARM2 1 用户/3 Key）。
+- 配置：ARM1 `nginx.conf` `68f152ea…`（74,501 B）、`docker-compose.yml`
+  `765aca5c…`（135,384 B）、`.env` 不变；ARM2 Nginx `828fb6fd…`（65,952 B）、
+  filter compose `def395bd…`（2,594 B）、独立 `.env` 600 权限并含 ARM2 管理员 Key。
+  ARM1 compose 用 `${SUB2API_ADMIN_KEY:-}` 传入
+  `REMOTE_FILTER_SUB2API_ADMIN_KEY`；ARM2 独立 env 使用 ARM1 `.env` 中的
+  `SUB2API_SIFFCITY_ADMIN_KEY`。两站 Nginx UI 路由把 `X-Real-IP`/
+  `X-Forwarded-For` 设为 `$remote_addr`，登录体 8 KiB，保持 SSE 关缓冲；aci 所有
+  位置不再 include 认证文件/隐藏退出按钮，旧 include 已移入备份。
+- 公网与真实 Chrome（Playwright + 系统 Chrome，27/27 检查通过）：
+  - aci 根路径 200 显示 Sub2API 登录表单；无会话 snapshot 401、health 404；
+    ARM1/ARM2 的 API UI 均 200 登录页、无会话 snapshot 401。
+  - 错误密码回跳并显示“邮箱/用户名或密码不正确”，无 Cookie、不回显密码；用户名
+    `root` + 密码与邮箱 + 密码两种方式均登录成功。
+  - 管理员默认“全部”：200 条最近请求有 3 个不同调用者标签（96 条含邮箱），
+    observer/stats/guard 正常；切换“仅自己”后 79 条请求、1 个调用者且全部等于
+    当前用户，payload 无 observer/stats/contextGuard/upstream，页面隐藏全局卡片；
+    再切回“全部”恢复。两站管理员 own/all 均验证。
+  - Cookie 为 `HttpOnly` + `Secure` + `SameSite=Strict` + `Path=/__remote_filter__/`
+    + 带过期时间；`document.cookie` 与 localStorage 均无会话/凭证。
+  - 退出后立即显示登录页、`/ui/session` 为 `{"authenticated":false}`、Cookie 清除，
+    服务端会话与 SSE 同时吊销。ARM2 无页面 JS 错误；ARM1 仅有 CSP 按设计拦截
+    Cloudflare Insights 的既有报错。
+  - 实机验收中额外发现并修复：Chrome 在 `Referrer-Policy: no-referrer` 下原生表单
+    发送 `Origin: null`（仅对 `Sec-Fetch-Site: same-origin` 放行，跨站仍拒绝）；
+    退出按钮 fetch 与重载竞态（改为等待退出成功后直接收起应用、清 SSE/登录态）。
+- 备份与回滚：本地 `_work-backups\remote-user-auth-20261231-141505\`，远端两站
+  `/root/backups/remote-user-auth-20261231-141505/`（旧 Nginx/compose/env、自动认证
+  include 与验证证据）。回滚 ARM1 需恢复 Nginx/compose 并重建 filter；ARM2 恢复
+  `/opt/cpa-remote-filter` 的 compose/env 与 Nginx 后重建。
+- 未实机覆盖：普通用户实机登录（无授权生产密码，不能擅自创建/改生产账号）与 TOTP
+  实机步骤（管理员未开 TOTP）由自动化测试覆盖；两站 Sub2API 登录验证码当前关闭，
+  若未来开启需另行适配（观测台密码适配器不提供验证码证明）。
