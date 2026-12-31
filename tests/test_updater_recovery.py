@@ -216,6 +216,15 @@ flock() {
         self.assertIn('flock -xw "$CUTOVER_DRAIN_TIMEOUT" 8', script)
         self.assertIn('CPA2SUB2API_CUTOVER_STATE_DIR', script)
 
+    def test_admission_identity_uses_verified_container_ids(self):
+        script = _script()
+        identity = script[script.index('admission_identity() {'):script.index('take_release_admission() {')]
+        self.assertIn('timeout 12 docker exec "$2" python -c', identity)
+        self.assertIn('timeout 12 docker exec "$2" sh -c', identity)
+        self.assertNotIn('timed_compose exec', identity)
+        admission = script[script.index('take_release_admission() {'):script.index('config_sync_ready() {')]
+        self.assertIn('admission_identity "$admission_service" "$admission_cid"', admission)
+
     def test_held_admission_ignores_a_status_aged_during_drain(self):
         script = _script()
         functions = script[script.index('config_sync_busy() {'):script.index('config_sync_ready() {')]

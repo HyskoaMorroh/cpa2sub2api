@@ -345,7 +345,7 @@ raise SystemExit(0 if idle else 1)
 admission_identity() {
   case "$1" in
     official-cpa-runtime)
-      timed_compose exec -T "$1" python -c '
+      timeout 12 docker exec "$2" python -c '
 import os, pathlib
 from official_cpa_runtime import CUTOVER_LOCK_PROTOCOL
 base = pathlib.Path(os.environ["CPA2SUB2API_CUTOVER_STATE_DIR"])
@@ -359,7 +359,7 @@ d = drain.stat()
 print(f"{CUTOVER_LOCK_PROTOCOL}:{a.st_dev}:{a.st_ino}:{d.st_dev}:{d.st_ino}")
 ' 2>/dev/null ;;
     cpa2sub2api-config-sync)
-      timed_compose exec -T "$1" sh -c '
+      timeout 12 docker exec "$2" sh -c '
 set -eu
 command -v flock >/dev/null
 a="$CPA2SUB2API_CUTOVER_STATE_DIR/release-admission.lock"
@@ -402,7 +402,7 @@ take_release_admission() {
       admission_running="$(docker inspect -f '{{.State.Running}}' "$admission_cid" 2>/dev/null)" || return 1
       case "$admission_running" in
         true)
-          if [ "$(admission_identity "$admission_service")" != "$admission_identity_expected" ]; then
+          if [ "$(admission_identity "$admission_service" "$admission_cid")" != "$admission_identity_expected" ]; then
             log "$admission_service lacks protocol-2 drain support or shared mount; keeping the service pair"
             return 1
           fi ;;
@@ -429,7 +429,7 @@ take_release_admission() {
     admission_running="$(docker inspect -f '{{.State.Running}}' "$admission_cid" 2>/dev/null)" || return 1
     case "$admission_running" in
       true)
-        if [ "$(admission_identity "$admission_service")" != "$admission_identity_expected" ]; then
+        if [ "$(admission_identity "$admission_service" "$admission_cid")" != "$admission_identity_expected" ]; then
           log "$admission_service lacks protocol-2 release admission support or mount; keeping the service pair"
           return 1
         fi ;;
