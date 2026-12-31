@@ -3,7 +3,9 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 
@@ -31,6 +33,64 @@ class UpdaterRecovery(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def test_final_promotion_rechecks_actual_config_and_container_ownership(self):
+        script = _script()
+        functions = script[script.index('candidate_still_current() {'):script.index('current_pair_unchanged() {')]
+        doubles = r"""
+set -u
+runtime_ref=ref-r; sync_ref=ref-s; new_runtime_id=new-r; new_sync_id=new-s
+runtime_cid=cid-r; sync_cid=cid-s; preflight_sha="$EXPECTED_SHA"; config_sha="$EXPECTED_SHA"
+docker() { case "$5" in ref-r) echo "$TAG_R" ;; ref-s) echo new-s ;; esac; }
+container_id() { case "$1" in official-cpa-runtime) echo "$CID_R" ;; *) echo cid-s ;; esac; }
+sha256sum() { [ "$LIVE_SHA" != unreadable ] || return 6; printf '%s  %s\n' "$LIVE_SHA" "$1"; }
+"""
+        for tag, cid, sha, expected in [('new-r', 'cid-r', 'same', 0),
+                                        ('new-r', 'cid-r', 'changed', 1),
+                                        ('new-r', 'cid-r', 'unreadable', 1),
+                                        ('retagged', 'cid-r', 'same', 1),
+                                        ('new-r', '', 'same', 1),
+                                        ('new-r', 'other-r', 'same', 1)]:
+            with self.subTest(tag=tag, cid=cid, sha=sha):
+                result = self._run(doubles + functions + '\n(candidate_still_current); echo "result=$?"\n',
+                                   TAG_R=tag, CID_R=cid, EXPECTED_SHA='a' * 64,
+                                   LIVE_SHA={'same': 'a' * 64, 'changed': 'b' * 64}.get(sha, sha))
+                self.assertIn(f'result={expected}', result)
+
+    def test_sync_admission_requires_readable_fresh_idle_status(self):
+        script = _script()
+        functions = script[script.index('config_sync_busy() {'):script.index('config_sync_ready() {')]
+        doubles = r"""
+set -u
+timed_compose() {
+  [ "$STATUS" != unavailable ] || return 28
+  [ "$1 $2 $3 $4 $5" = 'exec -T cpa2sub2api-config-sync python -c' ] || return 29
+  "$PYTHON_EXE" -c "$6"
+}
+status_file() { [ "$STATUS" != unavailable ] || return 28; printf '%s\n' "$STATUS"; }
+"""
+        now = time.time()
+        for status, busy in [('{"status": "ready", "updated": 499}', False),
+                             ('{"status": "waiting", "updated": 499}', False),
+                             ('{"status": "sync_failed", "updated": 499}', False),
+                             ('{"status": "syncing", "updated": 499}', True),
+                             ('{"status": "syncing", "updated": 300}', True),
+                             ('{"status": "ready", "updated": 300}', True),
+                             ('{"status": "ready", "updated": 540}', True),
+                             ('{"status": "ready"}', True),
+                             ('{"status": "ready", "updated": NaN}', True),
+                             ('{"status": "ready", "updated": true}', True),
+                             ('["ready", 499]', True),
+                             ('{"state": "ready", "updated": 499}', True),
+                             ('unavailable', True), ('missing', True), ('', True)]:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as folder:
+                if status != 'missing':
+                    contents = status.replace('499', str(now)).replace('300', str(now - 200)).replace('540', str(now + 40))
+                    (Path(folder) / 'config-sync-status.json').write_text(contents, encoding='utf-8')
+                result = self._run(doubles + functions + '\n(config_sync_busy); echo "result=$?"\n',
+                                   STATUS=status, PYTHON_EXE=Path(sys.executable).as_posix(),
+                                   CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR=folder)
+                self.assertIn(f'result={0 if busy else 1}', result)
+
     def wait_ready(self, status, after=100, now=110, timeout='1000', grace='10'):
         script = _script()
         functions = script[script.index('wait_ready() {'):script.index('rollback_and_pause() {')]
@@ -48,6 +108,170 @@ FAILURE_GRACE="$FAILURE_GRACE"
         return self._run(program, STATUS=status, AFTER=str(after), NOW_EPOCH=str(now),
                          PROMOTE_TIMEOUT=timeout, FAILURE_GRACE=grace)
 
+    def test_settings_failure_before_config_read_counts_and_grace_restarts(self):
+        failed = '{"status": "settings_failed", "sha": "", "updated": 101.5}'
+        self.assertIn('result=2', self.wait_ready(failed, timeout='35', grace='20'))
+        self.assertIn('result=1', self.wait_ready(failed.replace('101.5', '99'), timeout='35'))
+        script = _script()
+        functions = script[script.index('wait_ready() {'):script.index('rollback_and_pause() {')]
+        fake = r"""
+set -u
+NOW=110
+PROMOTE_TIMEOUT=35
+FAILURE_GRACE=20
+date() { echo "$NOW"; }
+sleep() { NOW=$((NOW + 10)); }
+log() { :; }
+status_file() {
+    case "$NOW" in
+      120) printf '%s\n' "$GAP" ;;
+      *) echo '{"status": "build_failed", "sha": "cfg-sha", "updated": 101.5}' ;;
+    esac
+}
+"""
+        for gap in ('syncing', 'waiting', 'ready', 'invalid', 'unknown', ''):
+            with self.subTest(gap=gap):
+                status = '{"status": "%s", "sha": "other", "updated": 102}' % gap if gap else ''
+                out = self._run(fake + functions + '\nwait_ready 100 cfg-sha; echo "result=$?"\n', GAP=status)
+                self.assertIn('result=1', out)
+
+    def test_pending_promotion_never_overwrites_a_different_release(self):
+        for runtime, sync in [('other-r', 'new-s'), ('old-r', 'other-s'), ('other-r', 'other-s')]:
+            output, txn, _, actions = self.recover(runtime, sync)
+            self.assertTrue(txn)
+            self.assertNotIn('ROLLBACK', output)
+            self.assertNotIn('DOCKER tag', actions)
+
+    def test_transaction_covers_the_whole_promotion_window(self):
+        script = _script()
+        main = script[script.index('while :; do'):]
+        promote = script[script.index('promote_candidate() ('):script.index('while :; do')]
+        self.assertLess(main.index('if [ -f "$TXN_FILE" ]'), main.index('if ! ensure_services_running;'))
+        self.assertLess(promote.index('take_release_admission'), promote.index('if ! write_transaction;'))
+        self.assertLess(promote.index('if ! write_transaction;'), promote.index('if ! activate_candidate_refs;'))
+        self.assertLess(promote.index('if ! activate_candidate_refs;'), promote.index('compose up -d'))
+        self.assertIn('return 1', promote.split('if ! write_transaction;', 1)[1].split('fi\n', 1)[0])
+        self.assertLess(main.index('promote_candidate ||'), main.index('wait_ready "$promote_epoch"'))
+
+    def test_owner_distinguishes_missing_stopped_and_unavailable_containers(self):
+        script = _script()
+        prefix = script[script.index('container_any_id() {'):script.index('ensure_services_running() {')]
+        owner = script[script.index('transaction_owner() {'):script.index('rollback_window() {')]
+        doubles = r"""
+set -u
+AUTO_HEAL_SERVICES="$HEAL"
+compose() { [ "$QUERY" = ok ] || return 12; printf '%s' "$CID"; }
+timeout() { shift; "$@"; }
+docker() {
+  case "$1 $2" in
+    'inspect -f')
+      case "$3" in
+        '{{.Image}}') printf '%s' "$CONTAINER_IMAGE" ;;
+        '{{.Config.Image}}') printf '%s' "$CONTAINER_REF" ;;
+        *) printf '%s' "$STATE" ;;
+      esac ;;
+    'image inspect') printf '%s' "$TAG" ;;
+    'events --since') [ "$EVENT_QUERY" = ok ] || return 13; printf '%s' "$EVENT" ;;
+    *) return 14 ;;
+  esac
+}
+"""
+        normal = dict(HEAL='1', QUERY='ok', CID='abcd', CONTAINER_IMAGE='new', CONTAINER_REF='ref',
+                      STATE='running:0:false:time', TAG='new', EVENT_QUERY='ok', EVENT='')
+        for changes, expected in [({}, 0), ({'CID': ''}, 0), ({'CID': '', 'HEAL': '0'}, 1),
+                                  ({'CID': '', 'QUERY': 'failed'}, 1), ({'CID': 'not-a-single-id'}, 1),
+                                  ({'STATE': 'exited:0:false:time'}, 1),
+                                  ({'STATE': 'exited:143:false:time', 'EVENT': 'stop'}, 1),
+                                  ({'STATE': 'exited:137:false:time', 'EVENT_QUERY': 'failed'}, 1),
+                                  ({'STATE': 'exited:1:false:time'}, 0),
+                                  ({'STATE': 'exited:137:true:time'}, 0),
+                                  ({'STATE': 'exited:1:false:time', 'HEAL': '0'}, 1),
+                                  ({'STATE': 'paused:0:false:time'}, 1),
+                                  ({'TAG': 'other'}, 1), ({'CONTAINER_IMAGE': 'other'}, 1),
+                                  ({'CONTAINER_REF': 'other'}, 1)]:
+            with self.subTest(changes=changes):
+                self.assertIn(f'result={expected}', self._run(
+                    doubles + prefix + owner + '\ntransaction_owner service old new ref; echo "result=$?"\n',
+                    **(normal | changes)))
+
+    def test_rollback_refuses_failed_second_container_query_even_when_empty(self):
+        script = _script()
+        window = script[script.index('rollback_window() {'):script.index('# The updater image has no Python.')]
+        doubles = r"""
+set -u
+new_runtime_id=new-r
+new_sync_id=new-s
+transaction_owner() { owner_cid=; owner_state=absent; }
+container_any_id() {
+  [ "$1" = official-cpa-runtime ] || [ "$QUERY" = success ] || return 1
+}
+"""
+        for query, expected in [('success', 0), ('failed', 1)]:
+            self.assertIn(f'result={expected}', self._run(doubles + window +
+                '\nrollback_window old-r old-s ref-r ref-s; echo "result=$?"\n', QUERY=query))
+
+    def test_candidate_pull_pins_manifest_and_matches_running_platform(self):
+        script = _script()
+        pull = script[script.index('pull_candidate() {'):script.index('restore_refs() {')]
+        doubles = r"""
+set -u
+PREFLIGHT_TIMEOUT=30
+timeout() { shift; "$@"; }
+docker() {
+  case "$1 $2" in
+    'buildx imagetools')
+      [ "$6" = "$SOURCE" ] || return 2
+      printf '%s' "$REMOTE" ;;
+    'image inspect')
+      case "$4:$5" in
+        *Architecture*:old) echo linux/arm64/v8 ;;
+        *Id*:"$PIN") echo new ;;
+        *) return 3 ;;
+      esac ;;
+    'pull --platform')
+      [ "$3" = linux/arm64/v8 ] && [ "$4" = "$PIN" ] || return 4 ;;
+    *) return 5 ;;
+  esac
+}
+"""
+        digest = 'sha256:' + 'a' * 64
+        for source, remote, pin, result in [
+            ('registry:5000/group/image:latest', digest, 'registry:5000/group/image@' + digest, 'new'),
+            ('registry:5000/group/image', digest, 'registry:5000/group/image@' + digest, 'new'),
+            ('image:latest', 'not-a-digest', '', 'error'), ('image@' + digest, '', '', 'old')]:
+            with self.subTest(source=source, remote=remote):
+                output = self._run(doubles + pull + '\nif id="$(pull_candidate "$SOURCE" old)"; then echo "$id"; else echo error; fi\n',
+                                   SOURCE=source, REMOTE=remote, PIN=pin)
+                self.assertEqual(output.strip(), result)
+
+    def test_rollback_fails_closed_when_a_new_request_or_sync_is_active(self):
+        script = _script()
+        functions = script[script.index('transaction_owner() {'):script.index('read_state_value() {')]
+        doubles = r"""
+set -u
+ROLLBACK_TIMEOUT=0
+new_runtime_id=new-r
+new_sync_id=new-s
+log() { echo "$*"; }
+container_id() { echo "$1-cid"; }
+container_any_id() { container_id "$1"; }
+image_id() { case "$1" in official*) echo new-r ;; *) echo new-s ;; esac; }
+image_ref() { case "$1" in official*) echo ref-r ;; *) echo ref-s ;; esac; }
+runtime_check() { [ "$IDLE" = 1 ]; }
+status_file() { echo '{"status": "ready"}'; }
+transaction_owner() { owner_cid="$1-cid"; owner_state=running; }
+previous_proof() { previous_commit=old; previous_sha=cfg; }
+config_sync_busy() { [ "$SYNC" = 1 ]; }
+docker() { echo "DOCKER $*"; }
+compose() { case "$1" in ps) echo "$4-cid" ;; *) echo "COMPOSE $*" ;; esac; }
+"""
+        for idle, busy in [('0', '0'), ('1', '1')]:
+            out = self._run(functions + doubles + '\nrollback old-r old-s ref-r ref-s; echo "result=$?"\n',
+                            IDLE=idle, SYNC=busy)
+            self.assertNotIn('DOCKER tag', out)
+            self.assertNotIn('COMPOSE up', out)
+            self.assertIn('result=1', out)
+
     def test_wait_ready_ignores_a_stale_ready_timestamp(self):
         old = '{"status": "ready", "sha": "cfg-sha", "updated": 99.5}'
         self.assertIn('result=1', self.wait_ready(old, timeout='20'))
@@ -64,9 +288,9 @@ FAILURE_GRACE="$FAILURE_GRACE"
         syncing = '{"status": "syncing", "sha": "cfg-sha", "updated": 101.5}'
         self.assertIn('result=1', self.wait_ready(syncing, timeout='20'))
 
-    def ensure(self, running_r, running_s, auto_heal='1', missing=''):
+    def ensure(self, running_r, running_s, auto_heal='1', missing='', state='exited:1:false:time', events=''):
         script = _script()
-        functions = script[script.index('ensure_services_running() {'):script.index('image_ref() {')]
+        functions = script[script.index('operator_stop_state() {'):script.index('image_ref() {')]
         fake = r"""
 set -u
 SERVICES="official-cpa-runtime cpa2sub2api-config-sync"
@@ -76,10 +300,11 @@ RUNNING_S="$RUNNING_S"
 MISSING="$MISSING"
 log() { printf '%s\n' "$*"; }
 sleep() { :; }
+timeout() { shift; "$@"; }
 container_any_id() {
   case "$1" in
-    official-cpa-runtime) [ "$MISSING" = runtime ] || echo cid-r ;;
-    cpa2sub2api-config-sync) [ "$MISSING" = sync ] || echo cid-s ;;
+    official-cpa-runtime) [ "$MISSING" = runtime ] || echo cid-r; return 0 ;;
+    cpa2sub2api-config-sync) [ "$MISSING" = sync ] || echo cid-s; return 0 ;;
   esac
 }
 container_id() {
@@ -90,7 +315,9 @@ container_id() {
 }
 docker() {
   case "$1 $2" in
+    'events --since') printf '%s' "$EVENTS" ;;
     'inspect -f')
+      case "$3" in *StartedAt*) printf '%s' "$STOPPED_STATE"; return ;; esac
       case "$4" in
         cid-r) printf '%s\n' "$RUNNING_R" ;;
         cid-s) printf '%s\n' "$RUNNING_S" ;;
@@ -104,7 +331,7 @@ docker() {
 """
         program = fake + functions + '\nensure_services_running; echo "result=$?"\n'
         return self._run(program, RUNNING_R=running_r, RUNNING_S=running_s,
-                         AUTO_HEAL=auto_heal, MISSING=missing)
+                         AUTO_HEAL=auto_heal, MISSING=missing, STOPPED_STATE=state, EVENTS=events)
 
     def test_self_heal_starts_an_existing_stopped_container(self):
         output = self.ensure('false', 'true')
@@ -127,29 +354,37 @@ docker() {
         script = _script()
         functions = script[script.index('config_sync_busy() {'):script.index('config_sync_ready() {')]
         fake = r"""
-date() { printf '%s\n' "$NOW_EPOCH"; }
-status_file() { printf '%s\n' "$STATUS"; }
+timed_compose() { "$PYTHON_EXE" -c "$6"; }
 """
         program = fake + functions + '\nconfig_sync_busy; echo "busy=$?"\n'
-        recent = '{"status": "syncing", "updated": 1000.5}'
-        stale = '{"status": "syncing", "updated": 800.5}'
-        ready = '{"status": "ready", "updated": 1000.5}'
-        for status, expected in ((recent, 'busy=0'), (stale, 'busy=1'), (ready, 'busy=1'), ('', 'busy=1')):
-            with self.subTest(status=status):
-                self.assertIn(expected, self._run(program, STATUS=status, NOW_EPOCH='1000'))
+        now = time.time()
+        recent = f'{{"status":"syncing","updated":{now}}}'
+        stale = f'{{"status":"syncing","updated":{now - 200}}}'
+        ready = f'{{"status":"ready","updated":{now}}}'
+        with tempfile.TemporaryDirectory() as folder:
+            status_path = Path(folder) / 'config-sync-status.json'
+            for status, expected in ((recent, 'busy=0'), (stale, 'busy=0'), (ready, 'busy=1'), ('', 'busy=0')):
+                with self.subTest(status=status):
+                    status_path.write_text(status, encoding='utf-8')
+                    self.assertIn(expected, self._run(program, PYTHON_EXE=Path(sys.executable).as_posix(),
+                                                     CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR=folder))
 
     def test_candidate_tags_are_restored_before_preflight_and_only_moved_for_promotion(self):
         script = _script()
-        pulled = script.index('  if ! compose pull --policy always official-cpa-runtime cpa2sub2api-config-sync; then')
-        restored = script.index('  if ! restore_refs; then')
-        preflight = script.index('CPA2SUB2API_CONFIG_SYNC_IMAGE="$PREFLIGHT_SYNC_TAG"')
-        tags = script.index('  if ! activate_candidate_refs; then')
-        promotion = script.index('  log "preflight passed; promoting candidate images"')
-        self.assertLess(pulled, restored)
-        self.assertLess(restored, preflight)
-        self.assertLess(preflight, tags)
+        main = script[script.index('while :; do'):]
+        promote = script[script.index('promote_candidate() ('):script.index('while :; do')]
+        pulled = main.index('  if ! new_runtime_id="$(pull_candidate')
+        preflight = main.index('CPA2SUB2API_CONFIG_SYNC_IMAGE="$PREFLIGHT_SYNC_TAG"')
+        tags = promote.index('  if ! activate_candidate_refs; then')
+        restored = promote.index('restore_refs || log "could not restore owned tags;')
+        promotion = promote.index('  log "preflight passed; promoting candidate images"')
+        self.assertLess(pulled, preflight)
+        self.assertLess(preflight, main.index('promote_candidate ||'))
         self.assertLess(tags, promotion)
-        self.assertIn('restore_refs || log "WARNING: could not restore the previous image tags after a partial pull"', script)
+        self.assertLess(tags, restored)
+        self.assertLess(restored, promotion)
+        self.assertIn('restore_refs || log "could not restore owned tags;', script)
+        self.assertNotIn('compose pull --policy always', script)
         self.assertIn('rollback_and_pause "$old_runtime_id" "$old_sync_id" "$runtime_ref" "$sync_ref"', script)
         self.assertIn('wait_ready "$promote_epoch" "$config_sha"', script)
         self.assertIn('discard_candidates', script)
@@ -174,9 +409,11 @@ status_file() { printf '%s\n' "$STATUS"; }
             error.close()
 
     def recover(self, current_runtime, current_sync, current_sync_cid='cid-new-s',
-                wait_result='0', runtime_result='0', rollback_result='0', timeout='20'):
+                wait_result='0', runtime_result='0', rollback_result='0', timeout='20',
+                runtime_tag='new-r', sync_tag='new-s', owner_sync_cid=None):
         script = _script()
-        functions = script[script.index('read_state_value() {'):script.index('while :; do')]
+        functions = (script[script.index('restore_refs() {'):script.index('activate_candidate_refs() {')]
+                     + script[script.index('read_state_value() {'):script.index('while :; do')])
         with tempfile.TemporaryDirectory() as directory:
             txn = Path(directory) / 'pending-promotion'
             txn.write_text('\n'.join([
@@ -213,8 +450,19 @@ image_id() {
     cpa2sub2api-config-sync) printf '%s' "$CURRENT_SYNC" ;;
   esac
 }
-container_id() { printf '%s' "$CURRENT_SYNC_CID"; }
-docker() { printf 'DOCKER %s\n' "$*" >> "$DOCKER_LOG"; }
+container_id() {
+  case "$1" in
+    official-cpa-runtime) printf '%s' cid-current-r ;;
+    cpa2sub2api-config-sync) printf '%s' "$CURRENT_SYNC_CID" ;;
+  esac
+}
+docker() {
+  if [ "$1" = image ] && [ "$2" = inspect ]; then
+    case "$5" in ref-r) printf '%s' "$RUNTIME_TAG" ;; ref-s) printf '%s' "$SYNC_TAG" ;; *) return 1 ;; esac
+  else
+    printf 'DOCKER %s\n' "$*" >> "$DOCKER_LOG"
+  fi
+}
 runtime_check() {
   case "$1" in
     ready) return "$RUNTIME_RESULT" ;;
@@ -222,6 +470,16 @@ runtime_check() {
   esac
 }
 config_sync_ready() { return "$RUNTIME_RESULT"; }
+transaction_owner() {
+  case "$1" in
+    official-cpa-runtime) owner_cid=cid-current-r; live_tag="$RUNTIME_TAG" ;;
+    cpa2sub2api-config-sync) owner_cid="$OWNER_SYNC_CID"; live_tag="$SYNC_TAG" ;;
+  esac
+  [ "$live_tag" = "$2" ] || [ "$live_tag" = "$3" ]
+}
+rollback_window() { return 0; }
+previous_proof() { previous_commit=old; previous_sha=cfg; }
+release_matches() { return "$RUNTIME_RESULT"; }
 wait_ready() { return "$WAIT_RESULT"; }
 rollback() { printf 'ROLLBACK %s %s\n' "$1" "$2"; return "$ROLLBACK_RESULT"; }
 write_last_known_good() { printf 'LKG %s %s\n' "$1" "$2"; }
@@ -231,6 +489,8 @@ write_last_known_good() { printf 'LKG %s %s\n' "$1" "$2"; }
                                CURRENT_RUNTIME=current_runtime, CURRENT_SYNC=current_sync,
                                CURRENT_SYNC_CID=current_sync_cid, WAIT_RESULT=wait_result,
                                RUNTIME_RESULT=runtime_result, ROLLBACK_RESULT=rollback_result,
+                               RUNTIME_TAG=runtime_tag, SYNC_TAG=sync_tag,
+                               OWNER_SYNC_CID=current_sync_cid if owner_sync_cid is None else owner_sync_cid,
                                DOCKER_LOG=str(Path(directory) / 'docker.log'))
             lkg = Path(directory) / 'last-known-good'
             docker_log = Path(directory) / 'docker.log'
@@ -267,6 +527,22 @@ write_last_known_good() { printf 'LKG %s %s\n' "$1" "$2"; }
         self.assertIn('result=0', output)
         self.assertIn('runtime_id=old-r', lkg)
         self.assertFalse(txn)
+
+    def test_pending_promotion_restores_owned_refs_without_recreating_busy_old_pair(self):
+        output, txn, _lkg, docker_log = self.recover('old-r', 'old-s', runtime_result='1', rollback_result='1')
+        self.assertIn('DOCKER tag old-r ref-r', docker_log)
+        self.assertIn('DOCKER tag old-s ref-s', docker_log)
+        self.assertNotIn('DOCKER up', docker_log)
+        self.assertIn('result=1', output)
+        self.assertTrue(txn)
+
+    def test_pending_promotion_does_not_repair_tags_after_losing_ownership(self):
+        for changes in ({'sync_tag': 'third-party'}, {'owner_sync_cid': 'cid-replaced'}):
+            with self.subTest(changes=changes):
+                output, txn, _lkg, docker_log = self.recover('old-r', 'old-s', **changes)
+                self.assertNotIn('DOCKER tag', docker_log)
+                self.assertNotIn('ROLLBACK', output)
+                self.assertTrue(txn)
 
     def test_transaction_state_round_trips(self):
         script = _script()

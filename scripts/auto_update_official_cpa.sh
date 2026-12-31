@@ -7,6 +7,9 @@ cd /deploy || exit 1
 compose() {
   docker compose --profile official-cpa -f /deploy/docker-compose.yml "$@"
 }
+timed_compose() {
+  timeout 12 docker compose --profile official-cpa -f /deploy/docker-compose.yml "$@"
+}
 SERVICES="official-cpa-runtime cpa2sub2api-config-sync"
 INTERVAL="${UPDATE_INTERVAL:-3600}"
 PREFLIGHT_TIMEOUT="${PREFLIGHT_TIMEOUT:-300}"
@@ -18,6 +21,7 @@ AUTO_HEAL_SERVICES="${CPA_AUTO_HEAL_SERVICES:-1}"
 PREFLIGHT_SYNC_TAG="cpa2sub2api-updater-preflight:sync"
 UPDATER_STATE_DIR="${CPA_UPDATER_STATE_DIR:-/var/lib/cpa-updater}"
 TXN_FILE="$UPDATER_STATE_DIR/pending-promotion"
+ADMISSION_DIR="${CPA2SUB2API_CUTOVER_STATE_DIR:-}"
 # Two Sub2API targets can each take several minutes for 193+ account updates.
 # A 600s promotion window is too close to the real sync duration. Keep the
 # operator-configurable value but never let it fall below this safety floor.
@@ -47,8 +51,8 @@ check_foreign_stacks() {
 }
 
 status_file() {
-  compose exec -T cpa2sub2api-config-sync \
-    sh -c 'cat /app/state/config-sync-status.json 2>/dev/null' 2>/dev/null || true
+  timed_compose exec -T cpa2sub2api-config-sync \
+    sh -c 'cat "${CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR:-/app/state}/config-sync-status.json" 2>/dev/null' 2>/dev/null
 }
 
 container_id() {
@@ -56,15 +60,37 @@ container_id() {
 }
 
 container_any_id() {
-  compose ps -a -q "$1" 2>/dev/null | head -n 1
+  any_cid="$(compose ps -a -q "$1" 2>/dev/null)" || return 1
+  case "$any_cid" in *[!0-9a-f]*) return 1 ;; esac
+  printf '%s
+' "$any_cid"
+}
+
+operator_stop_state() {
+  # Docker retains a bounded event history. Fail closed on a query failure,
+  # distinguish its empty result from a recorded stop, and keep crash recovery.
+  case "$2" in
+    exited:0:false:*) return 1 ;;
+    exited:*:false:*)
+      started_at="${2#*:*:*:}"
+      [ -n "$started_at" ] || return 2
+      stop_events="$(timeout 5 docker events --since "$started_at" --until 0s \
+        --filter "container=$1" --filter event=stop --format '{{.Action}}' 2>/dev/null)" || return 2
+      [ -z "$stop_events" ] || return 1
+      ;;
+    exited:*:true:*) ;;
+    *) return 2 ;;
+  esac
+  return 0
 }
 
 ensure_services_running() {
   missing=""
   for service in $SERVICES; do
-    cid="$(container_any_id "$service")"
-    if [ -n "$cid" ] && [ "$(docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null || true)" = "true" ]; then
-      continue
+    cid="$(container_any_id "$service")" || return 1
+    if [ -n "$cid" ]; then
+      running="$(docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null)" || return 1
+      [ "$running" != true ] || continue
     fi
     missing="$missing $service"
   done
@@ -75,11 +101,23 @@ ensure_services_running() {
   fi
   log "services not running:$missing; attempting recovery with existing containers"
   for service in $missing; do
-    cid="$(container_any_id "$service")"
+    cid="$(container_any_id "$service")" || return 1
     if [ -z "$cid" ]; then
       log "$service container is absent; leaving creation to compose so no unverified image is started"
       continue
     fi
+    # A normal operator stop and a process crash both leave an exited container.
+    # Respect recorded stop events and clean exits; OOM and abnormal exits still heal.
+    stopped_state="$(docker inspect -f '{{.State.Status}}:{{.State.ExitCode}}:{{.State.OOMKilled}}:{{.State.StartedAt}}' "$cid" 2>/dev/null)" || return 1
+    case "$stopped_state" in
+      exited:*)
+        operator_stop_state "$cid" "$stopped_state" || {
+          log "$service has a clean/operator stop or unknown stop state; leaving it stopped"
+          continue
+        } ;;
+      *) log "$service is not available for automatic start"; continue ;;
+    esac
+    [ "$(container_any_id "$service")" = "$cid" ] || return 1
     if docker start "$cid" >/dev/null 2>&1; then
       log "started $service container $cid"
     else
@@ -152,16 +190,67 @@ candidate_pair() {
 candidate_still_current() {
   [ "$(docker image inspect -f '{{.Id}}' "$runtime_ref" 2>/dev/null)" = "$new_runtime_id" ] &&
     [ "$(docker image inspect -f '{{.Id}}' "$sync_ref" 2>/dev/null)" = "$new_sync_id" ] &&
-    [ "$(container_id official-cpa-runtime)" = "$runtime_cid" ] &&
-    [ "$(container_id cpa2sub2api-config-sync)" = "$sync_cid" ] &&
-    [ -n "$preflight_sha" ] && [ "$preflight_sha" = "$config_sha" ]
+    [ -n "$runtime_cid" ] && [ "$(container_id official-cpa-runtime)" = "$runtime_cid" ] &&
+    [ -n "$sync_cid" ] && [ "$(container_id cpa2sub2api-config-sync)" = "$sync_cid" ] &&
+    [ -n "$preflight_sha" ] && [ "$preflight_sha" = "$config_sha" ] &&
+    [ "$(read_config_sha)" = "$preflight_sha" ]
+}
+
+read_config_sha() {
+  config_digest="$(sha256sum /deploy/config.yaml 2>/dev/null)" || return 1
+  config_digest="${config_digest%% *}"
+  case "$config_digest" in ''|*[!0-9a-f]*) return 1 ;; esac
+  [ "${#config_digest}" -eq 64 ] || return 1
+  printf '%s\n' "$config_digest"
+}
+
+current_pair_unchanged() {
+  [ -n "$runtime_cid" ] && [ "$(container_id official-cpa-runtime)" = "$runtime_cid" ] &&
+    [ -n "$sync_cid" ] && [ "$(container_id cpa2sub2api-config-sync)" = "$sync_cid" ] &&
+    [ "$(image_id official-cpa-runtime)" = "$old_runtime_id" ] &&
+    [ "$(image_id cpa2sub2api-config-sync)" = "$old_sync_id" ] &&
+    [ "$(docker image inspect -f '{{.Id}}' "$runtime_ref" 2>/dev/null)" = "$old_runtime_id" ] &&
+    [ "$(docker image inspect -f '{{.Id}}' "$sync_ref" 2>/dev/null)" = "$old_sync_id" ] &&
+    [ -n "$config_sha" ] && [ "$(read_config_sha)" = "$config_sha" ]
+}
+
+pull_candidate() {
+  # Pull by digest so an interrupted pull or an operator's compose up during
+  # preflight cannot use a candidate through the live service tag.
+  case "$1" in *@*) printf '%s\n' "$2"; return 0 ;; esac
+  pull_ref="$1"
+  case "${pull_ref##*/}" in *:*) pull_repo="${pull_ref%:*}" ;; *) pull_repo="$pull_ref" ;; esac
+  pull_digest="$(timeout "$PREFLIGHT_TIMEOUT" docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$pull_ref" 2>/dev/null)" || return 1
+  case "$pull_digest" in sha256:*) pull_hash="${pull_digest#sha256:}" ;; *) return 1 ;; esac
+  case "$pull_hash" in *[!0-9a-f]*) return 1 ;; esac
+  [ "${#pull_hash}" -eq 64 ] || return 1
+  pull_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}' "$2" 2>/dev/null)" || return 1
+  case "$pull_platform" in linux/*) ;; *) return 1 ;; esac
+  pull_pin="$pull_repo@$pull_digest"
+  timeout "$PREFLIGHT_TIMEOUT" docker pull --platform "$pull_platform" "$pull_pin" >&2 || return 1
+  docker image inspect -f '{{.Id}}' "$pull_pin" 2>/dev/null
 }
 
 restore_refs() {
+  # Put the running image IDs back on the official tags immediately.  The
+  # candidates stay addressable by image ID; an operator's plain
+  # `docker compose up -d` must never recreate the live pair from a candidate
+  # that has not passed preflight.  Only the short window before promotion
+  # moves the official tags, and rollback restores them on every failure.
   [ -n "${old_runtime_id:-}" ] && [ -n "${runtime_ref:-}" ] || return 1
   [ -n "${old_sync_id:-}" ] && [ -n "${sync_ref:-}" ] || return 1
-  docker tag "$old_runtime_id" "$runtime_ref" >/dev/null 2>&1 || return 1
-  docker tag "$old_sync_id" "$sync_ref" >/dev/null 2>&1 || return 1
+  for pair in runtime sync; do
+    case "$pair" in
+      runtime) restore_ref="$runtime_ref"; restore_old="$old_runtime_id"; restore_new="$new_runtime_id" ;;
+      sync) restore_ref="$sync_ref"; restore_old="$old_sync_id"; restore_new="$new_sync_id" ;;
+    esac
+    restore_live="$(docker image inspect -f '{{.Id}}' "$restore_ref" 2>/dev/null)" || return 1
+    case "$restore_live" in
+      "$restore_old") ;;
+      "$restore_new") docker tag "$restore_old" "$restore_ref" >/dev/null 2>&1 || return 1 ;;
+      *) return 1 ;;
+    esac
+  done
 }
 
 activate_candidate_refs() {
@@ -214,16 +303,91 @@ elif mode == "ready":
 else:
     ready = status == "ready" and h.get("official_cpa") is True and not h.get("stale")
     ok = ready and mode == h.get("binary_commit") == h.get("expected_commit") == (h.get("consumer") or {}).get("commit")
+    if ok and len(sys.argv) > 2 and sys.argv[2]:
+        expected_source = sys.argv[2]
+        ok = (h.get("source_sha256") == expected_source and
+              (h.get("consumer") or {}).get("source_sha256", expected_source) == expected_source)
 raise SystemExit(0 if ok else 1)
-' "$1" >/dev/null 2>&1
+' "$1" "${2:-}" >/dev/null 2>&1
 }
 
 config_sync_busy() {
-  raw="$(status_file)"
-  printf '%s' "$raw" | grep -q '"status": "syncing"' || return 1
-  updated="$(printf '%s' "$raw" | sed -n 's/.*"updated": \([0-9][0-9.]*\).*/\1/p')"
-  [ -n "$updated" ] || return 1
-  awk "BEGIN{exit !($(date +%s) - $updated < 120)}"
+  # Confirm idle with the writer's JSON, without exposing its diagnostics.
+  if timed_compose exec -T cpa2sub2api-config-sync python -c '
+import json, math, os, pathlib, time
+try:
+    base = pathlib.Path(os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR", "/app/state"))
+    raw = json.loads((base / "config-sync-status.json").read_bytes())
+    updated = raw.get("updated")
+    idle = (raw.get("status") in ("ready", "waiting", "settings_failed", "invalid", "build_failed", "sync_failed")
+            and type(updated) in (int, float)
+            and math.isfinite(updated) and -2 <= time.time() - updated < 120)
+except (OSError, ValueError, AttributeError, OverflowError):
+    idle = False
+raise SystemExit(0 if idle else 1)
+' >/dev/null 2>&1; then
+    return 1
+  fi
+  return 0
+}
+
+admission_identity() {
+  case "$1" in
+    official-cpa-runtime)
+      timed_compose exec -T "$1" python -c '
+import os, pathlib
+from official_cpa_runtime import CUTOVER_LOCK_PROTOCOL
+path = pathlib.Path(os.environ["CPA2SUB2API_CUTOVER_STATE_DIR"]) / "release-admission.lock"
+if path.is_symlink() or not path.is_file():
+    raise SystemExit(1)
+stat = path.stat()
+print(f"{CUTOVER_LOCK_PROTOCOL}:{stat.st_dev}:{stat.st_ino}")
+' 2>/dev/null ;;
+    cpa2sub2api-config-sync)
+      timed_compose exec -T "$1" sh -c '
+set -eu
+command -v flock >/dev/null
+f="$CPA2SUB2API_CUTOVER_STATE_DIR/release-admission.lock"
+[ -f "$f" ] && [ ! -L "$f" ]
+[ "$(/app/config-sync.sh --cutover-lock-protocol)" = 1 ]
+stat -c "1:%d:%i" "$f"
+' 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+
+take_release_admission() {
+  if [ -z "$ADMISSION_DIR" ] || [ ! -d "$ADMISSION_DIR" ] || ! command -v flock >/dev/null; then
+    log "release admission is not mounted; keeping the service pair until a drained migration"
+    return 1
+  fi
+  admission_file="$ADMISSION_DIR/release-admission.lock"
+  if [ -L "$admission_file" ] || [ ! -f "$admission_file" ] || [ ! -r "$admission_file" ]; then
+    log "cannot open release admission file; keeping the service pair"
+    return 1
+  fi
+  exec 8<"$admission_file"
+  if ! flock -xn 8; then
+    log "request or configuration sync holds release admission; retrying after it drains"
+    return 1
+  fi
+  admission_stamp="$(stat -c '1:%d:%i' "$admission_file")" || return 1
+  # Rollback may recover a stopped or partially recreated pair. Only a
+  # running participant can enter the critical section while we hold it.
+  for admission_service in $SERVICES; do
+    admission_cid="$(container_any_id "$admission_service")" || return 1
+    [ -n "$admission_cid" ] || continue
+    admission_running="$(docker inspect -f '{{.State.Running}}' "$admission_cid" 2>/dev/null)" || return 1
+    case "$admission_running" in
+      true)
+        if [ "$(admission_identity "$admission_service")" != "$admission_stamp" ]; then
+          log "$admission_service lacks the shared release admission protocol or mount; keeping the service pair"
+          return 1
+        fi ;;
+      false) ;;
+      *) return 1 ;;
+    esac
+  done
 }
 
 config_sync_ready() {
@@ -264,18 +428,108 @@ wait_ready() {
       fi
       case "$current_status" in
         build_failed|sync_failed|invalid|settings_failed)
-          if printf '%s' "$raw" | grep -q "\"sha\": \"$config_sha\""; then
+          if printf '%s' "$raw" | grep -Fq "\"sha\": \"$config_sha\"" \
+             || { [ "$current_status" = settings_failed ] && printf '%s' "$raw" | grep -Fq '"sha": ""'; }; then
             [ -n "$failed_since" ] || failed_since="$(date +%s)"
             if [ $(( $(date +%s) - failed_since )) -ge "$FAILURE_GRACE" ]; then
               return 2
             fi
+          else
+            failed_since=""
           fi
           ;;
+        *) failed_since="" ;;
       esac
+    else
+      failed_since=""
     fi
     sleep 5
   done
   return 1
+}
+
+# Only touch a recorded image (including a partially recreated service). An
+# empty successful ps is distinct from a Docker error or a stopped container.
+transaction_owner() {
+  owner_state=absent
+  owner_cid="$(container_any_id "$1")" || return 1
+  if [ -n "$owner_cid" ]; then
+    owner_image="$(docker inspect -f '{{.Image}}' "$owner_cid" 2>/dev/null)" || return 1
+    [ "$owner_image" = "$2" ] || [ "$owner_image" = "$3" ] || return 1
+    [ "$(docker inspect -f '{{.Config.Image}}' "$owner_cid" 2>/dev/null)" = "$4" ] || return 1
+    owner_state="$(docker inspect -f '{{.State.Status}}:{{.State.ExitCode}}:{{.State.OOMKilled}}:{{.State.StartedAt}}' "$owner_cid" 2>/dev/null)" || return 1
+    case "$owner_state" in
+      running:*) ;;
+      exited:*)
+        [ "${AUTO_HEAL_SERVICES:-1}" = 1 ] && operator_stop_state "$owner_cid" "$owner_state" || return 1 ;;
+      created:*) [ "${AUTO_HEAL_SERVICES:-1}" = 1 ] || return 1 ;;
+      *) return 1 ;;
+    esac
+  else
+    [ "${AUTO_HEAL_SERVICES:-1}" = 1 ] || return 1
+  fi
+  owner_tag="$(docker image inspect -f '{{.Id}}' "$4" 2>/dev/null)" || return 1
+  [ "$owner_tag" = "$2" ] || [ "$owner_tag" = "$3" ]
+}
+
+rollback_window() {
+  transaction_owner official-cpa-runtime "$1" "$new_runtime_id" "$3" || return 1
+  runtime_owner="$owner_cid"
+  runtime_state="${owner_state%%:*}"
+  transaction_owner cpa2sub2api-config-sync "$2" "$new_sync_id" "$4" || return 1
+  sync_owner="$owner_cid"
+  sync_state="${owner_state%%:*}"
+  if [ -n "$sync_owner" ] && [ "$sync_state" = running ]; then
+    [ "$(container_id cpa2sub2api-config-sync)" = "$sync_owner" ] || return 1
+    [ -n "$(status_file)" ] || return 1
+    config_sync_busy && return 1
+  fi
+  if [ -n "$runtime_owner" ] && [ "$runtime_state" = running ]; then
+    [ "$(container_id official-cpa-runtime)" = "$runtime_owner" ] && runtime_check idle || return 1
+  fi
+  checked_runtime="$(container_any_id official-cpa-runtime)" || return 1
+  checked_sync="$(container_any_id cpa2sub2api-config-sync)" || return 1
+  [ "$checked_runtime" = "$runtime_owner" ] && [ "$checked_sync" = "$sync_owner" ]
+}
+
+# The updater image has no Python. Read only the mounted files inside config-sync
+# and use the same parser and canonical digest as the running release.
+release_matches() {
+  [ -n "$2" ] && [ -n "$3" ] && [ "$(read_config_sha)" = "$3" ] || return 1
+  release_source="$(compose exec -T cpa2sub2api-config-sync python -c '
+import hashlib, json, math, os, pathlib, sys, time
+import build_sub2api_release as release
+import official_cpa_runtime as runtime
+state = pathlib.Path(os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR", "/app/state"))
+config = pathlib.Path(os.environ.get("CONFIG_PATH", "/app/config.yaml"))
+status = json.loads((state / "config-sync-status.json").read_bytes())
+updated = status.get("updated")
+raw = config.read_bytes()
+if (status.get("status") != "ready" or status.get("sha") != sys.argv[2]
+        or hashlib.sha256(raw).hexdigest() != sys.argv[2]
+        or type(updated) not in (float, int) or not math.isfinite(updated)
+        or not float(sys.argv[1]) < updated <= time.time() + 1):
+    raise SystemExit(1)
+auto = os.environ.get("CPA2SUB2API_AUTO_SYNC") == "1"
+if status.get("auto_sync", auto) is not auto or status.get("targets_synced", auto) is not auto:
+    raise SystemExit(1)
+canonical = runtime.digest(release._read_direct_cpa_document(str(config)))
+# Old status files have no canonical field. Derive it from the mounted bytes
+# and always require the runtime to prove the same digest and binary commit.
+if status.get("source_sha256", canonical) != canonical or config.read_bytes() != raw:
+    raise SystemExit(1)
+print(canonical)
+' "$1" "$3" 2>/dev/null)" || return 1
+  case "$release_source" in *[!0-9a-f]*) return 1 ;; esac
+  [ "${#release_source}" -eq 64 ] && runtime_check "$2" "$release_source" &&
+    [ "$(read_config_sha)" = "$3" ]
+}
+
+previous_proof() {
+  previous_commit="$(candidate_binary_commit "$1")" || return 1
+  [ -n "$previous_commit" ] && [ "$(candidate_binary_commit "$2")" = "$previous_commit" ] || return 1
+  previous_sha="$(read_config_sha)" || previous_sha=""
+  [ -n "$previous_sha" ]
 }
 
 rollback_and_pause() {
@@ -285,7 +539,6 @@ rollback_and_pause() {
     discard_candidates
     sleep "$INTERVAL"
   else
-    discard_candidates
     log "rollback could not be verified; retrying after ${BUSY_RETRY_INTERVAL}s"
     sleep "$BUSY_RETRY_INTERVAL"
   fi
@@ -296,16 +549,18 @@ rollback() {
   old_sync_id="$2"
   runtime_ref="$3"
   sync_ref="$4"
-  log "rolling back to the previously running image IDs"
-  docker tag "$old_runtime_id" "$runtime_ref" || return 1
-  docker tag "$old_sync_id" "$sync_ref" || return 1
-  compose up -d --no-deps --pull never official-cpa-runtime cpa2sub2api-config-sync || return 1
+  if ! rollback_window "$@" || ! previous_proof "$1" "$2"; then
+    log "rollback deferred: active work, changed ownership or unavailable previous image proof"
+    return 1
+  fi
   rollback_epoch="$(date +%s)"
+  recreate_previous "$@" || return 1
   deadline=$(( $(date +%s) + ROLLBACK_TIMEOUT ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if [ "$(image_id official-cpa-runtime)" = "$old_runtime_id" ] \
        && [ "$(image_id cpa2sub2api-config-sync)" = "$old_sync_id" ] \
-       && runtime_check ready && config_sync_ready "$rollback_epoch"; then
+       && runtime_check ready && config_sync_ready "$rollback_epoch" \
+       && release_matches "$rollback_epoch" "$previous_commit" "$previous_sha"; then
       log "rollback verified: previous runtime and config-sync are ready"
       return 0
     fi
@@ -314,6 +569,20 @@ rollback() {
   log "rollback did not reach ready within ${ROLLBACK_TIMEOUT}s; keeping the previous image IDs tagged"
   return 1
 }
+
+recreate_previous() (
+  take_release_admission || return 1
+  rollback_window "$@" || return 1
+  [ "$(read_config_sha)" = "$previous_sha" ] || return 1
+  log "rolling back to the previously running image IDs"
+  docker tag "$old_runtime_id" "$runtime_ref" || return 1
+  docker tag "$old_sync_id" "$sync_ref" || return 1
+  rollback_window "$@" || return 1
+  [ "$(docker image inspect -f '{{.Id}}' "$runtime_ref" 2>/dev/null)" = "$old_runtime_id" ] &&
+    [ "$(docker image inspect -f '{{.Id}}' "$sync_ref" 2>/dev/null)" = "$old_sync_id" ] || return 1
+  [ "$(read_config_sha)" = "$previous_sha" ] || return 1
+  compose up -d --no-deps --pull never official-cpa-runtime cpa2sub2api-config-sync
+)
 
 read_state_value() {
   sed -n "s/^${2}=//p" "$1" 2>/dev/null | head -n 1
@@ -333,7 +602,9 @@ write_transaction() {
     printf 'candidate_commit=%s\n' "$candidate_commit"
     printf 'config_sha=%s\n' "$config_sha"
   } > "$tmp" 2>/dev/null || return 1
+  [ "$(read_state_value "$tmp" config_sha)" = "$config_sha" ] && [ -n "$config_sha" ] || return 1
   mv "$tmp" "$TXN_FILE" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  [ -f "$TXN_FILE" ] && [ "$(read_state_value "$TXN_FILE" candidate_commit)" = "$candidate_commit" ]
 }
 
 clear_transaction() {
@@ -355,6 +626,20 @@ write_last_known_good() {
   }
 }
 
+restore_previous_running_refs() (
+  [ "$(image_id official-cpa-runtime)" = "$1" ] &&
+    [ "$(image_id cpa2sub2api-config-sync)" = "$2" ] || return 1
+  transaction_owner official-cpa-runtime "$1" "$new_runtime_id" "$3" || return 1
+  runtime_owner="$owner_cid"
+  transaction_owner cpa2sub2api-config-sync "$2" "$new_sync_id" "$4" || return 1
+  sync_owner="$owner_cid"
+  [ -n "$runtime_owner" ] && [ "$(container_id official-cpa-runtime)" = "$runtime_owner" ] &&
+    [ -n "$sync_owner" ] && [ "$(container_id cpa2sub2api-config-sync)" = "$sync_owner" ] || return 1
+  # A tag repair does not recreate either container. Use the atomic admission
+  # window for actual starts or replacements, never to gate this repair on SSE.
+  old_runtime_id="$1" old_sync_id="$2" runtime_ref="$3" sync_ref="$4" restore_refs
+)
+
 recover_pending_transaction() {
   [ -f "$TXN_FILE" ] || return 0
   t_old_runtime_id="$(read_state_value "$TXN_FILE" old_runtime_id)"
@@ -369,20 +654,32 @@ recover_pending_transaction() {
   if [ -z "$t_old_runtime_id" ] || [ -z "$t_old_sync_id" ] || [ -z "$t_new_runtime_id" ] \
      || [ -z "$t_new_sync_id" ] || [ -z "$t_runtime_ref" ] || [ -z "$t_sync_ref" ] \
      || [ -z "$t_candidate_commit" ] || [ -z "$t_config_sha" ]; then
-    log "pending transaction record is incomplete; moving it aside"
-    mv "$TXN_FILE" "$TXN_FILE.incomplete" 2>/dev/null || rm -f "$TXN_FILE" 2>/dev/null || true
-    return 0
+    log "pending transaction record is incomplete; keeping it for inspection"
+    return 1
   fi
   current_runtime_id="$(image_id official-cpa-runtime || true)"
   current_sync_id="$(image_id cpa2sub2api-config-sync || true)"
   current_sync_cid="$(container_id cpa2sub2api-config-sync || true)"
+  if { [ -n "$current_runtime_id" ] && [ "$current_runtime_id" != "$t_old_runtime_id" ] && [ "$current_runtime_id" != "$t_new_runtime_id" ]; } ||
+     { [ -n "$current_sync_id" ] && [ "$current_sync_id" != "$t_old_sync_id" ] && [ "$current_sync_id" != "$t_new_sync_id" ]; }; then
+    log "pending transaction does not own the running images; keeping the record without changing the release"
+    return 1
+  fi
+  new_runtime_id="$t_new_runtime_id"
+  new_sync_id="$t_new_sync_id"
+  transaction_owner official-cpa-runtime "$t_old_runtime_id" "$t_new_runtime_id" "$t_runtime_ref" &&
+    transaction_owner cpa2sub2api-config-sync "$t_old_sync_id" "$t_new_sync_id" "$t_sync_ref" || return 1
   recovery_epoch="$(date +%s)"
   log "pending promotion found: old=$(printf '%s' "$t_old_runtime_id" | cut -c1-12)/$(printf '%s' "$t_old_sync_id" | cut -c1-12) new=$(printf '%s' "$t_new_runtime_id" | cut -c1-12)/$(printf '%s' "$t_new_sync_id" | cut -c1-12)"
   if [ "$current_runtime_id" = "$t_new_runtime_id" ] && [ "$current_sync_id" = "$t_new_sync_id" ]; then
     if [ -n "$t_old_sync_cid" ] && [ "$current_sync_cid" != "$t_old_sync_cid" ]; then
       wait_result=0
       wait_ready "$recovery_epoch" "$t_config_sha" || wait_result=$?
-      if [ "$wait_result" -eq 0 ] && runtime_check "$t_candidate_commit"; then
+      if [ "$wait_result" -eq 0 ] && runtime_check "$t_candidate_commit" \
+         && [ "$(image_id official-cpa-runtime)" = "$t_new_runtime_id" ] \
+         && [ "$(image_id cpa2sub2api-config-sync)" = "$t_new_sync_id" ] \
+         && [ "$(container_id cpa2sub2api-config-sync)" = "$current_sync_cid" ] \
+         && release_matches "$recovery_epoch" "$t_candidate_commit" "$t_config_sha"; then
         log "pending promotion verified healthy; keeping the new release"
         clear_transaction
         write_last_known_good "$t_new_runtime_id" "$t_new_sync_id" "$t_runtime_ref" "$t_sync_ref" "$t_candidate_commit" "$t_config_sha" || true
@@ -403,11 +700,14 @@ recover_pending_transaction() {
     # If the updater died between moving the official tags and `compose up`,
     # the containers are still old but the tags may point at the unverified
     # candidate.  Restore the old refs before clearing the transaction.
-    docker tag "$t_old_runtime_id" "$t_runtime_ref" >/dev/null 2>&1 || true
-    docker tag "$t_old_sync_id" "$t_sync_ref" >/dev/null 2>&1 || true
+    restore_previous_running_refs "$t_old_runtime_id" "$t_old_sync_id" "$t_runtime_ref" "$t_sync_ref" || return 1
+    previous_proof "$t_old_runtime_id" "$t_old_sync_id" || return 1
     deadline=$(( $(date +%s) + ROLLBACK_TIMEOUT ))
     while [ "$(date +%s)" -lt "$deadline" ]; do
-      if runtime_check ready && config_sync_ready; then
+      if runtime_check ready && config_sync_ready "$recovery_epoch" \
+         && [ "$(image_id official-cpa-runtime)" = "$t_old_runtime_id" ] \
+         && [ "$(image_id cpa2sub2api-config-sync)" = "$t_old_sync_id" ] \
+         && release_matches "$recovery_epoch" "$previous_commit" "$previous_sha"; then
         log "pending promotion was already rolled back; previous release is ready"
         clear_transaction
         write_last_known_good "$t_old_runtime_id" "$t_old_sync_id" "$t_runtime_ref" "$t_sync_ref" "" "" || true
@@ -434,18 +734,40 @@ recover_pending_transaction() {
   return 1
 }
 
+promote_candidate() (
+  take_release_admission || return 1
+  # Release the exclusive lease before wait_ready so the new sync service
+  # can do its work. Subshell exit closes the descriptor on every path.
+  if ! current_pair_unchanged || ! runtime_check idle || config_sync_busy; then
+    log "current release, activity or configuration changed before promotion"
+    return 1
+  fi
+  if ! write_transaction; then
+    log "previous images changed or promotion transaction could not be verified; skipping promotion"
+    return 1
+  fi
+  if ! activate_candidate_refs; then
+    log "could not tag candidate images for promotion; restoring the previous tags"
+    restore_refs || log "could not restore owned tags; keeping the promotion record"
+    return 1
+  fi
+  if ! candidate_still_current; then
+    log "preflight inputs changed before promotion; restoring the previous tags"
+    restore_refs || log "could not restore owned tags; keeping the promotion record"
+    return 1
+  fi
+  if config_sync_busy || ! runtime_check idle || ! candidate_still_current; then
+    log "activity or ownership changed at promotion; preserving transaction for recheck"
+    restore_previous_running_refs "$old_runtime_id" "$old_sync_id" "$runtime_ref" "$sync_ref" || true
+    return 1
+  fi
+  log "preflight passed; promoting candidate images"
+  compose up -d --no-deps --pull never official-cpa-runtime cpa2sub2api-config-sync || return 2
+)
+
 while :; do
   log "checking remote latest for: $SERVICES"
   check_foreign_stacks
-
-  if ! ensure_services_running; then
-    if [ "$AUTO_HEAL_SERVICES" = "1" ]; then
-      sleep "$BUSY_RETRY_INTERVAL"
-    else
-      sleep "$INTERVAL"
-    fi
-    continue
-  fi
 
   if [ -f "$TXN_FILE" ]; then
     if recover_pending_transaction; then
@@ -453,6 +775,15 @@ while :; do
     else
       log "pending transaction could not be resolved; retrying after ${BUSY_RETRY_INTERVAL}s"
       sleep "$BUSY_RETRY_INTERVAL"
+    fi
+    continue
+  fi
+
+  if ! ensure_services_running; then
+    if [ "$AUTO_HEAL_SERVICES" = "1" ]; then
+      sleep "$BUSY_RETRY_INTERVAL"
+    else
+      sleep "$INTERVAL"
     fi
     continue
   fi
@@ -487,23 +818,11 @@ while :; do
 
   # Pull explicitly even when the host compose uses pull_policy: missing so a
   # normal `docker compose up -d` cannot bypass candidate preflight/rollback.
-  if ! compose pull --policy always official-cpa-runtime cpa2sub2api-config-sync; then
-    log "pull failed; keeping the current containers"
-    restore_refs || log "WARNING: could not restore the previous image tags after a partial pull"
+  # Candidates stay addressable by image ID without moving the official tags.
+  if ! new_runtime_id="$(pull_candidate "$runtime_ref" "$old_runtime_id")" ||
+     ! new_sync_id="$(pull_candidate "$sync_ref" "$old_sync_id")"; then
+    log "digest pull failed; keeping the current containers and service tags"
     sleep "$INTERVAL"
-    continue
-  fi
-
-  new_runtime_id="$(docker image inspect -f '{{.Id}}' "$runtime_ref" 2>/dev/null || true)"
-  new_sync_id="$(docker image inspect -f '{{.Id}}' "$sync_ref" 2>/dev/null || true)"
-  # Put the running image IDs back on the official tags immediately.  The
-  # candidates stay addressable by image ID; an operator's plain
-  # `docker compose up -d` must never recreate the live pair from a candidate
-  # that has not passed preflight.  Only the short window before promotion
-  # moves the official tags, and rollback restores them on every failure.
-  if ! restore_refs; then
-    log "WARNING: could not restore previous image tags after pull; skipping this cycle"
-    sleep "$BUSY_RETRY_INTERVAL"
     continue
   fi
   if [ "$new_runtime_id" = "$old_runtime_id" ] && [ "$new_sync_id" = "$old_sync_id" ]; then
@@ -551,7 +870,7 @@ while :; do
     sleep "$BUSY_RETRY_INTERVAL"
     continue
   fi
-  preflight_sha="$(sha256sum /deploy/config.yaml | awk '{print $1}')"
+  preflight_sha="$(read_config_sha)" || preflight_sha=""
   # The preflight is read-only with respect to the live release.  This service
   # shares the production state volume, so without an isolated state directory
   # a candidate image's build would overwrite STAGED/CURRENT while config-sync
@@ -569,7 +888,7 @@ while :; do
     continue
   fi
 
-  config_sha="$(sha256sum /deploy/config.yaml | awk '{print $1}')"
+  config_sha="$(read_config_sha)" || config_sha=""
   if ! runtime_check idle || config_sync_busy || [ "$preflight_sha" != "$config_sha" ]; then
     log "runtime busy, config-sync syncing or config changed during preflight; retrying shortly"
     discard_candidates
@@ -578,31 +897,19 @@ while :; do
   fi
   # From here the candidate pair owns the official tags.  Every failure path
   # either restores the old IDs or enters rollback.
-  if ! activate_candidate_refs; then
-    log "could not tag candidate images for promotion; restoring the previous tags"
-    restore_refs || true
-    discard_candidates
-    sleep "$BUSY_RETRY_INTERVAL"
-    continue
-  fi
-  if ! candidate_still_current; then
-    log "preflight inputs changed before promotion; restoring the previous tags"
-    restore_refs || true
-    discard_candidates
-    sleep "$BUSY_RETRY_INTERVAL"
-    continue
-  fi
-  if ! write_transaction; then
-    log "WARNING: could not persist the promotion transaction; crash recovery is unavailable for this attempt"
-  fi
-  log "preflight passed; promoting candidate images"
-  if ! compose up -d --no-deps --pull never official-cpa-runtime cpa2sub2api-config-sync; then
+  promote_epoch="$(date +%s)"
+  promotion_result=0
+  promote_candidate || promotion_result=$?
+  if [ "$promotion_result" -eq 2 ]; then
     log "compose up failed; rolling back"
     rollback_and_pause "$old_runtime_id" "$old_sync_id" "$runtime_ref" "$sync_ref"
     continue
   fi
-  promote_epoch="$(date +%s)"
-
+  if [ "$promotion_result" -ne 0 ]; then
+    [ -f "$TXN_FILE" ] || discard_candidates
+    sleep "$BUSY_RETRY_INTERVAL"
+    continue
+  fi
   wait_result=0
   wait_ready "$promote_epoch" "$config_sha" || wait_result=$?
   if [ "$wait_result" -ne 0 ]; then
@@ -621,7 +928,8 @@ while :; do
   fi
 
   if [ "$(image_id official-cpa-runtime)" != "$new_runtime_id" ] ||
-     [ "$(image_id cpa2sub2api-config-sync)" != "$new_sync_id" ] || ! runtime_check "$candidate_commit"; then
+     [ "$(image_id cpa2sub2api-config-sync)" != "$new_sync_id" ] || ! runtime_check "$candidate_commit" ||
+     ! release_matches "$promote_epoch" "$candidate_commit" "$config_sha"; then
     log "running images or runtime commit do not match the preflight; rolling back"
     rollback_and_pause "$old_runtime_id" "$old_sync_id" "$runtime_ref" "$sync_ref"
     continue

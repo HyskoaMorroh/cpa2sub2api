@@ -256,6 +256,8 @@ docker compose --profile official-cpa-release run --rm cpa2sub2api-release
 
 `COMPOSE_PROJECT_NAME=deploy` 在 `.env` 显式固定，让 Watchtower 的容器屏蔽清单稳定展开为 `deploy-*`，并避免 updater 内部 Compose 与实际项目名不一致。更新器状态卷 `cpa2sub2api-updater-state` 只存晋级事务与 last-known-good，不是业务数据；详情与恢复边界见 [自动更新失效与最高容错修复](docs/自动更新失效与最高容错修复-20261231.md)。
 
+2026-12-31 后续为镜像替换加上了跨容器“发布准入锁”：runtime 转发、config-sync 激活 generation 和 updater 替换镜像必须争用同一个卷内文件锁，避免“刚检查完空闲、请求却已进入”或“切换期间 config-sync 正好重建”的竞态。新 Compose 增加一次性 `cpa2sub2api-cutover-init`、`cpa2sub2api-cutover` 卷，并把该卷只读挂载给 runtime/config-sync/updater。升级旧部署时必须先备份、核对共享文件与 inode，并在已排空和 updater 暂停的维护窗口里把三方一起切到带协议的新镜像；不要在运行中删除或重建该卷。实现、验证和迁移步骤见 [发布准入锁与更新器原子切换](docs/发布准入门闩与更新器原子切换-20261231.md)。
+
 另外，runtime `/health` 在激活锁被占用（drain、探测新二进制或启动 consumer）时会**立即返回 `status: starting` 的 503 并带 `binary_commit`/`consumer.commit`**，不再让 config-sync 的 8 秒探针排在 30 秒激活流程后面。正常 ready 后仍返回原来的 ready 结构；config-sync 继续只接受 40 位 commit，不放宽 pin 校验。
 
 VPS 只保留：

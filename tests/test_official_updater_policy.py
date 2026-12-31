@@ -71,9 +71,10 @@ runtime_cid=container-r
 sync_cid=container-s
 new_runtime_revision="$REVISION"
 new_sync_revision="$SYNC_REVISION"
-preflight_sha=before
+preflight_sha="$EXPECTED_SHA"
 config_sha="$CONFIG"
 timeout() { shift; "$@"; }
+sha256sum() { printf '%s  %s\n' "$CONFIG" "$1"; }
 container_id() {
   if [ "$1" = official-cpa-runtime ]; then printf '%s' "$CURRENT"; else echo container-s; fi
 }
@@ -102,7 +103,8 @@ if ! candidate_pair; then echo incompatible; exit; fi
 if ! candidate_still_current; then echo drift; exit; fi
 echo "ready $candidate_commit"
 """
-        env = dict(os.environ, REVISION='a' * 40, SYNC_REVISION='a' * 40, CONFIG='before', IMAGE='image-r',
+        env = dict(os.environ, REVISION='a' * 40, SYNC_REVISION='a' * 40, CONFIG='e' * 64,
+                   EXPECTED_SHA='e' * 64, IMAGE='image-r',
                    CURRENT='container-r', BINARY='b' * 40, SYNC_BINARY='b' * 40, SOURCE='b' * 40,
                    SYNC_SOURCE='b' * 40, CPAMP='b' * 40)
         env.update(overrides)
@@ -121,14 +123,15 @@ echo "ready $candidate_commit"
         self.assertEqual(self.run_gate(**old, REVISION='', SYNC_REVISION=''), 'incompatible')
 
     def test_preflight_inputs_are_rechecked_before_promotion(self):
-        for change in (dict(IMAGE='different'), dict(CONFIG='changed'), dict(CURRENT='other-container')):
+        for change in (dict(IMAGE='different'), dict(CONFIG='f' * 64), dict(CONFIG='changed'),
+                       dict(CURRENT='other-container')):
             self.assertEqual(self.run_gate(**change), 'drift')
         script = (Path(__file__).resolve().parents[1] / 'scripts' / 'auto_update_official_cpa.sh').read_text('utf-8')
         before, after = script.split('  log "preflight passed; promoting candidate images"')
-        self.assertIn('-e CPA_SOURCE_REF="$candidate_commit" -e CPA2SUB2API_ALLOW_SOURCE_PIN=1', before)
-        self.assertIn('if ! runtime_check idle || config_sync_busy; then', before)
-        self.assertIn('if ! runtime_check idle || config_sync_busy || [ "$preflight_sha" != "$config_sha" ]; then', before)
+        self.assertIn('if ! current_pair_unchanged || ! runtime_check idle || config_sync_busy;', before)
         self.assertIn('if ! candidate_still_current; then', before)
+        self.assertIn('-e CPA_SOURCE_REF="$candidate_commit" -e CPA2SUB2API_ALLOW_SOURCE_PIN=1', after)
+        self.assertIn('if ! runtime_check idle || config_sync_busy || [ "$preflight_sha" != "$config_sha" ]; then', after)
         self.assertIn('! runtime_check "$candidate_commit"', after)
 
     def test_runtime_health_gate_requires_idle_then_matching_commits(self):
@@ -175,5 +178,6 @@ echo "ready $candidate_commit"
 
     def test_updater_pulls_explicitly_so_plain_up_cannot_bypass_preflight(self):
         script = (Path(__file__).resolve().parents[1] / 'scripts' / 'auto_update_official_cpa.sh').read_text('utf-8')
-        self.assertIn(
-            'compose pull --policy always official-cpa-runtime cpa2sub2api-config-sync', script)
+        self.assertIn('docker pull --platform "$pull_platform" "$pull_pin"', script)
+        self.assertIn('new_runtime_id="$(pull_candidate "$runtime_ref" "$old_runtime_id")"', script)
+        self.assertNotIn('compose pull --policy always', script)

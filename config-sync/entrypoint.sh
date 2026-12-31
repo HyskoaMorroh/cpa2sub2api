@@ -6,6 +6,12 @@
 # It never replaces the one-shot release service and never rebuilds an image.
 set -u
 
+if [ "${1:-}" = --cutover-lock-protocol ]; then
+  command -v flock >/dev/null || exit 1
+  printf '%s\n' 1
+  exit 0
+fi
+
 # Canonical upstream aliases.  CPA-Manager-Plus source releases are consumed
 # from cpamp-hq/cpamp; the ref is resolved dynamically as "latest".
 export SUB2API_REPO="${SUB2API_REPO:-Wei-Shaw/sub2api}"
@@ -15,6 +21,7 @@ export CPAMP_REPO="${CPAMP_REPO:-cpamp-hq/cpamp}"
 CONFIG=${CONFIG_PATH:-/app/config.yaml}
 STATE_DIR=${CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR:-/app/state}
 STATUS=${STATE_DIR}/config-sync-status.json
+ADMISSION_DIR=${CPA2SUB2API_CUTOVER_STATE_DIR:-}
 AUDIT=${STATE_DIR}/config-audit.json
 RECEIPT=${CPA2SUB2API_RELEASE_RECEIPT:-/app/out/generated-release.receipt.json}
 INTERVAL=${CONFIG_SYNC_INTERVAL:-10}
@@ -118,7 +125,9 @@ audit_config() {
     }
 }
 
-write_status waiting "" ""
+if [ -z "$ADMISSION_DIR" ]; then
+  write_status waiting "" ""
+fi
 log "started; config=$CONFIG interval=${INTERVAL}s"
 if [ -d "$CONFIG" ]; then
   log "config path $CONFIG is a directory, not a file; if this is /app/config.yaml, the host ./config.yaml bind source is probably missing and Docker created a directory. Remove that host directory and upload the real config.yaml."
@@ -217,7 +226,30 @@ PY
 
 export SETTINGS_PATH="$SETTINGS_FILE"
 
+release_admission() {
+  if [ -n "$ADMISSION_DIR" ]; then
+    exec 9>&-
+  fi
+}
+
 while :; do
+  # Keep the lock through settings writes, build, activation and upstream sync.
+  if [ -n "$ADMISSION_DIR" ]; then
+    # Check redirection before exec: POSIX shells can exit when redirection
+    # of a special builtin fails. Never rotate the file on this volume.
+    admission_file="$ADMISSION_DIR/release-admission.lock"
+    if [ -L "$admission_file" ] || [ ! -f "$admission_file" ] || [ ! -r "$admission_file" ]; then
+      log "cannot open release admission file; retry without syncing"
+      sleep "$INTERVAL"
+      continue
+    fi
+    exec 9<"$admission_file"
+    if ! flock -sn 9; then
+      release_admission
+      sleep "$INTERVAL"
+      continue
+    fi
+  fi
   if probe_runtime_pin; then
     :
   else
@@ -231,6 +263,7 @@ while :; do
       write_status settings_failed "" "cannot prepare sync targets"
       log "target settings failed; skip build, activation and sync"
     fi
+    release_admission
     sleep "$INTERVAL"
     continue
   fi
@@ -309,5 +342,6 @@ while :; do
     fi
   fi
   STABLE_SHA="$current"
+  release_admission
   sleep "$sleep_for"
 done

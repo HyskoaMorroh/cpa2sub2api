@@ -70,11 +70,13 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends git ca-certificates && \
+    apt-get install -y --no-install-recommends git ca-certificates util-linux && \
     rm -rf /var/lib/apt/lists/* && \
     python -m pip install --no-cache-dir -r requirements.txt && \
     useradd --create-home --uid 1000 --shell /bin/sh app && \
     mkdir -p /app/out /app/state /app/.upstream_cache /CLIProxyAPI/plugins /CLIProxyAPI/static /CLIProxyAPI/logs && \
+    install -d -m 0755 /var/lib/cpa-cutover && \
+    install -m 0444 /dev/null /var/lib/cpa-cutover/release-admission.lock && \
     chown app:app /app/out /app/state /app/.upstream_cache /CLIProxyAPI /CLIProxyAPI/plugins /CLIProxyAPI/static /CLIProxyAPI/logs
 
 # Copy only the local CLI and its import dependencies. The relay config module

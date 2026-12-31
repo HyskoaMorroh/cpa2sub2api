@@ -31,6 +31,7 @@ except ImportError:  # optional in minimal test environments
 
 
 FORMAT = "cpa2sub2api-official-runtime"
+CUTOVER_LOCK_PROTOCOL = 1
 SCOPE_HEADER = "x-cpa-request-scope"
 PIN_HEADER = "x-cpa2sub2api-pin"
 PIN_REGISTRY = "/__cpa2sub2api/registry"
@@ -1175,6 +1176,10 @@ class OfficialRuntime:
         except (TypeError, ValueError):
             self.consumer_drain_timeout = 15.0
         self.active = 0
+        # Include admitted waiters in updater health, never in the consumer drain loop.
+        self.waiting_requests = 0
+        cutover_dir = os.environ.get("CPA2SUB2API_CUTOVER_STATE_DIR")
+        self.cutover_path = Path(cutover_dir) / "release-admission.lock" if cutover_dir else None
         # Per bundle route/model accounts that rejected Codex Persistent as "disabled".
         # The next request for that exact route degrades before sending; a new bundle hash resets it.
         self._persistent_downgrades = set()
@@ -1363,15 +1368,41 @@ class OfficialRuntime:
             retry = bool(self.last_rebuild_error) and time.monotonic() - last_attempt >= 60
             if not (changed or retry):
                 continue
-            if changed:
-                last = stamp
-                await asyncio.sleep(1)
-            last_attempt = time.monotonic()
             try:
-                await asyncio.to_thread(self.rebuild_from_source)
+                if changed:
+                    await asyncio.sleep(1)
+                # The worker owns its lease until the write has actually ended,
+                # even when its awaiting coroutine is cancelled during shutdown.
+                await asyncio.to_thread(self._rebuild_with_admission)
+                last = stamp
                 self.last_rebuild_error = None
+            except BlockingIOError:
+                continue
             except Exception as exc:  # keep the previous batch, retry in 60s
+                last = stamp
+                last_attempt = time.monotonic()
                 self.last_rebuild_error = str(exc)
+
+    def _take_cutover_lease(self):
+        if self.cutover_path is None:
+            return None
+        import fcntl
+
+        lease = os.open(self.cutover_path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BaseException:
+            os.close(lease)
+            raise
+        return lease
+
+    def _rebuild_with_admission(self):
+        lease = self._take_cutover_lease()
+        try:
+            return self.rebuild_from_source()
+        finally:
+            if lease is not None:
+                os.close(lease)
 
     async def start(self, _app):
         import aiohttp
@@ -1382,16 +1413,23 @@ class OfficialRuntime:
         if self.source_config:
             watch_enabled = self._source_watch_enabled()
             if watch_enabled:
+                start_lease = None
                 try:
+                    start_lease = self._take_cutover_lease()
                     if self.consumer_binary is not None:
                         await asyncio.to_thread(self._probe_consumer_binary)
                     self.bound_bundle()
+                except BlockingIOError:
+                    self.last_rebuild_error = "official_cpa_runtime_update_in_progress"
                 except (OfficialRuntimeError, OSError, ValueError):
                     try:
-                        await asyncio.to_thread(self.rebuild_from_source)
+                        await asyncio.to_thread(self._rebuild_with_admission)
                         self.last_rebuild_error = None
                     except Exception as exc:
                         self.last_rebuild_error = str(exc)
+                finally:
+                    if start_lease is not None:
+                        os.close(start_lease)
             elif self.consumer_binary is not None:
                 # config-sync is the sole generation writer in this mode.  Use a
                 # read-only binary probe so its /health 503 still advertises the
@@ -1625,10 +1663,29 @@ class OfficialRuntime:
         from aiohttp import web
 
         try:
+            lease = self._take_cutover_lease()
+        except OSError:
+            # The updater needs an idle readback while holding the exclusive
+            # lease. Do not adopt STAGED or start a consumer on that path.
+            return web.json_response({"status": "starting", "official_cpa": True,
+                                      "active_requests": self.active + self.waiting_requests,
+                                      "waiting_requests": self.waiting_requests,
+                                      "binary_commit": self.binary_commit,
+                                      "expected_commit": self.expected_commit}, status=503)
+        try:
+            return await self._health_with_admission(_request)
+        finally:
+            if lease is not None:
+                os.close(lease)
+
+    async def _health_with_admission(self, _request):
+        from aiohttp import web
+
+        try:
             bundle = self.bound_bundle()
             consumer_alive = self.consumer is not None and self.consumer.returncode is None
             if consumer_alive and self.active and self.consumer_generation != bundle["sha256"]:
-                return web.json_response({"status": "draining", "active_requests": self.active,
+                return web.json_response({"status": "draining", "active_requests": self.active + self.waiting_requests,
                                           "generation": self.consumer_generation,
                                           "pending_generation": bundle["sha256"], "official_cpa": True,
                                           "binary_commit": self.binary_commit,
@@ -1653,7 +1710,8 @@ class OfficialRuntime:
                                           "binary_commit": self.binary_commit,
                                           "expected_commit": self.expected_commit,
                                           "consumer": self.consumer_proof,
-                                          "active_requests": self.active,
+                                          "active_requests": self.active + self.waiting_requests,
+                                          "waiting_requests": self.waiting_requests,
                                           "external_consumer": self.consumer_binary is None,
                                           "drain_warning_after_seconds": self.consumer_drain_timeout},
                                          status=503)
@@ -1665,14 +1723,14 @@ class OfficialRuntime:
             except (OfficialRuntimeError, OSError, ValueError):
                 return web.json_response({"status": "unavailable",
                                           "official_cpa": True,
-                                          "active_requests": self.active,
+                                          "active_requests": self.active + self.waiting_requests,
                                           "error": str(exc) or type(exc).__name__,
                                           "rebuild_error": self.last_rebuild_error,
                                           "binary_commit": self.binary_commit,
                                           "expected_commit": self.expected_commit}, status=503)
             return web.json_response({"status": "degraded",
                                       "stale": True,
-                                      "active_requests": self.active,
+                                      "active_requests": self.active + self.waiting_requests,
                                       "binary_commit": self.binary_commit,
                                       "expected_commit": self.expected_commit,
                                       "error": str(exc) or type(exc).__name__,
@@ -1686,7 +1744,7 @@ class OfficialRuntime:
                                   "generation": bundle["sha256"], "official_cpa": True,
                                   "binary_commit": self.binary_commit, "expected_commit": self.expected_commit,
                                   "consumer": self.consumer_proof, "external_consumer": self.consumer_binary is None,
-                                  "active_requests": self.active,
+                                  "active_requests": self.active + self.waiting_requests,
                                   "drain_warning_after_seconds": self.consumer_drain_timeout})
 
     async def forward(self, request):
@@ -1695,9 +1753,15 @@ class OfficialRuntime:
         from yarl import URL
 
         leased = False
+        cutover_lease = None
         try:
+            cutover_busy = False
             try:
-                bundle = self.bound_bundle()
+                cutover_lease = self._take_cutover_lease()
+            except BlockingIOError:
+                cutover_busy = True
+            try:
+                bundle = load_bundle(self.state_dir) if cutover_busy else self.bound_bundle()
             except (OfficialRuntimeError, OSError, ValueError) as exc:
                 bundle = self._stale_bundle(exc)
             raw = request.rel_url.raw_path
@@ -1728,12 +1792,18 @@ class OfficialRuntime:
                     return web.json_response({"error": "source_account_inactive"}, status=403)
                 if not route.get("pin"):
                     return web.json_response({"error": "source_route_binding_missing"}, status=403)
+            if cutover_busy:
+                return web.json_response({"error": "official_cpa_runtime_update_in_progress"}, status=503,
+                                         headers={"Retry-After": "2"})
+            self.waiting_requests += 1
             try:
                 await self._ensure_consumer(bundle)
             except RoutePinError:
                 if route is not None:
                     return web.json_response({"error": "source_route_binding_invalid"}, status=403)
                 raise
+            finally:
+                self.waiting_requests -= 1
             self.active += 1
             leased = True
             if route is not None and (self.consumer_generation != bundle["sha256"] or not self.consumer_pin
@@ -1924,6 +1994,8 @@ class OfficialRuntime:
         finally:
             if leased:
                 self.active -= 1
+            if cutover_lease is not None:
+                os.close(cutover_lease)
 
     async def _websocket(self, request, target, headers, route):
         import aiohttp

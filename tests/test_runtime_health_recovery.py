@@ -13,6 +13,41 @@ class RuntimeHealthRecoveryTests(unittest.TestCase):
         state.consumer_proof = {'commit': 'c' * 40, 'pin_protocol': 1, 'bound_routes': 1}
         return state
 
+    def test_waiting_for_activation_is_busy_but_does_not_block_drain(self):
+        from types import SimpleNamespace
+        from yarl import URL
+
+        async def exercise():
+            state = self._state(0)
+            state.bound_bundle = lambda: {'sha256': 'a' * 64, 'source_sha256': 'b' * 64,
+                                          'source_document': {}, 'control_token': 'test'}
+            entered = asyncio.Event()
+            hold = asyncio.Event()
+
+            async def activate(_bundle):
+                async with state.activate_lock:
+                    entered.set()
+                    await hold.wait()
+
+            state._ensure_consumer = activate
+            request = SimpleNamespace(rel_url=URL('/cpa/v1/responses'), headers={'Authorization': 'Bearer test'})
+            tasks = [asyncio.create_task(state.forward(request)) for _ in range(2)]
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                self.assertEqual(state.active, 0)
+                reply = json.loads((await asyncio.wait_for(state.health(None), 2)).text)
+                self.assertEqual(reply['status'], 'starting')
+                self.assertEqual(reply['active_requests'], 2)
+                self.assertEqual(reply['waiting_requests'], 2)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            self.assertEqual(state.waiting_requests, 0)
+            self.assertEqual(state.active, 0)
+
+        asyncio.run(exercise())
+
     def test_degraded_health_exposes_active_request_count(self):
         state = self._state(0)
 

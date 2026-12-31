@@ -1,0 +1,26 @@
+services:
+  # 可选。只在已排空并完成首次共享锁迁移后启用。挂载 Docker socket 的容器可控制宿主 Docker。
+  cpa2sub2api-image-updater:
+    image: ${CPA2SUB2API_UPDATER_IMAGE:-swhesong/cpa2sub2api-updater:latest}
+    platform: ${CPA2SUB2API_PLATFORM:-}
+    pull_policy: missing
+    profiles: [official-cpa-updater]
+    restart: unless-stopped
+    depends_on:
+      official-cpa-runtime:
+        condition: service_started
+      cpa2sub2api-config-sync:
+        condition: service_started
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:?设置与主 Compose 一致的项目名}
+      CONFIG_YAML_PATH: ${CONFIG_YAML_PATH:-/opt/deploy/config.yaml}
+      CPA2SUB2API_CUTOVER_STATE_DIR: /var/lib/cpa-cutover
+      CPA_UPDATER_STATE_DIR: /var/lib/cpa-updater
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./:/deploy:ro
+      - cpa2sub2api-updater-state:/var/lib/cpa-updater
+      - cpa2sub2api-cutover:/var/lib/cpa-cutover:ro
+volumes:
+  cpa2sub2api-cutover: {}
+  cpa2sub2api-updater-state: {}
