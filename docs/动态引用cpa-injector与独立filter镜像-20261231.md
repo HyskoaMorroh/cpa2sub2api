@@ -382,7 +382,9 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
   非法 Key 401，filter 日志确认请求进入。ARM2 当前仅有非法 Key 探测
   （`observedChannelResponses=0`），尚无真实渠道学习样本；已对齐证据头环境，
   真实流量到达后进入同一学习路径。
-- **等价与差异**：两站同镜像摘要/版本、同 guard 配置（turnLimit 90、
+- **等价与差异**：两站同镜像摘要/版本；健康快照深比较 `filterVersion`、`upstream`、
+  `guard`、`build` 完全相等，`policy` 仅 `loadedAt` 时间戳不同。guard 配置
+  （turnLimit 90、
   inputItemLimit 800、contextWindowTokens 1,000,000、autoCompact 950,000、
   bufferAlwaysModels 3、bufferModels `gpt-6.3-astra`、bufferMinTurns 60、CCR
   关闭）、同 Nginx Responses/观测台路由语义、同 Sub2API 证据头透传与客户端隐藏。
