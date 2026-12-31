@@ -1,5 +1,7 @@
 # 模型处理规则（2026-12-10 现行唯一版本）
 
+> 2026-12-31 · 过滤器 v48 / 远程镜像二次上线：cpa-injector `main` `32591dc` 已推送，core CI `52892946223`、cpa2sub2api dispatch `52893131471` 均成功；`swhesong/cpa2sub2api-filter:latest` 摘要 `sha256:a8e34b68fba4a9a4fe83847346d041d12728bdf267d81ad79e2cd2b44683183c`（injector `32591dc`、CPA `ca3da71e`、CPAMP `e4a1e061`、Sub2API `d3dc15d7`）。ARM1 filter 已重建，health `filterVersion=48`、健康、公网无效 Key 401。v48 新增：原生压缩被拒后的本地摘录回退、近 250K/硬轮次安全折叠、脱敏 400 限额裁剪、显式/观测器缺模型能力重放、`auth_unavailable` 重试、嵌套密文清理、缓冲下客户端工具参数重试、输出前最大流时长单次重试、窗口容量可配置与观测台计数。已交付输出/绑定/状态型请求/顶层密文/本地摘要质量等边界见 [动态引用 cpa-injector 与独立 filter 镜像](docs/动态引用cpa-injector与独立filter镜像-20261231.md) §8 与 cpa-injector `CORE_README.md`。本机 live 仍持续有 4–5 个活动请求，已排队空闲重载，未强停。
+
 > 2026-12-31 · 远程 Responses 过滤器与 cpa-injector 动态引用（filter 镜像已发布并上线 ARM1）：新增独立 `cpa2sub2api-filter`（Node 24 + Python/Pillow），CI 每次从公开仓库 `HyskoaMorroh/cpa-injector` 解析最新 `main`，执行 `npm ci`/`npm run build`/`npm test` 后构建；镜像记录 injector 与 CPA/CPAMP/Sub2API 三个上游提交。cpa-injector 推送会通过 `repository_dispatch(injector-updated)` 只重建 filter。Nginx 的 `/v1/responses`、`/v1/responses/compact` 走 filter（WS 与 OPTIONS 直连 Sub2API；filter 不可用时回落 backup）。远程 filter 在 Sub2API 前承担上下文守卫、原生压缩信号、安全历史压缩、turn-window、有限重试/保活、usage 信号与限额学习，Sub2API 继续负责鉴权、选号、计费与首字前 failover。Sub2API 现透传 `x-cpa-route-id`/`x-cpa-image-retried`/`x-should-retry`，Nginx 只对客户端隐藏这些证据头，`/r/` 内部链路保留。实测公网正常请求 200、证据头对客户端隐藏、context guard 命中、渠道证据学习生效、Sub2API 重启期间 filter 重试后恢复；filter 容器内端口为 18080，默认 profile 恢复 `vmqfox,official-cpa`。详见 [动态引用 cpa-injector 与独立 filter 镜像](docs/动态引用cpa-injector与独立filter镜像-20261231.md)。
 
 > 2026-12-31 · [原会话断流、图片与镜像核验](docs/原会话断流、图片与镜像核验-20261231.md)。本地改动，尚未远程更新。原会话排障先核对同一请求的失败阶段、是否已输出和重试预算。输入压缩不扩大单次输出预算。图片默认直连，仅确认单图字节硬上限、实际超限且可安全重发时，才压缩超限内嵌图并重试一次。更新器先核对两幅候选镜像，预检后再次检查输入是否变化。 直接重建按当前镜像二进制绑定来源，激活前复核批次提交。
@@ -25,7 +27,7 @@
 
 > [2026-12-28 逐站核对与双站候选](docs/网页并集与双站候选验收-20261228.md) · [一次性服务与并发](docs/一次性双站生成与并发一致性-20261228.md)。网页验收未通过，仅供本地复核。
 
-> cpa2sub2api 在响应已含输出、工具项或明确认证不可用时阻止 Persistent 参数回退和图片重发。过滤器 v39 在收到 auth_unavailable 时停止本层重发。HTTP 400 只有通用 upstream_error 或参数拒绝时保留错误。HTTP 200 返回 HTML 时，符合条件的请求最多重试一次，仍收到 HTML 则返回 upstream_html_response。流式 internal_server_error 仅在未交付、无状态绑定、无工具执行迹象且无业务拒绝时尝试一次恢复。已观察到服务端搜索等操作后提前断流不重放。
+> cpa2sub2api 在响应已含输出、工具项或明确认证不可用时阻止 Persistent 参数回退和图片重发。过滤器 v39–v47 历史上在收到 auth_unavailable 时停止本层重发；v48 起将池级 `auth_unavailable` 归为 availability 并在预算内重试（真实 401/403 认证拒绝仍终止）。HTTP 400 只有通用 upstream_error 或参数拒绝时保留错误。HTTP 200 返回 HTML 时，符合条件的请求最多重试一次，仍收到 HTML 则返回 upstream_html_response。流式 internal_server_error 仅在未交付、无状态绑定、无工具执行迹象且无业务拒绝时尝试一次恢复。已观察到服务端搜索等操作后提前断流不重放。
 
 > 本地改动，尚未远程更新。过滤器 v38 仅对空正文且有有效等待时间的 HTTP 429 新增有限退避。输入项折叠前检查整条工具链，缺失、重号、类型不匹配或包含附件时保留原请求。两端图片回退都识别单个输出项。已出现工具项时不因图片或输入项超限重新发送。运行版本以工具箱 9 为准。
 

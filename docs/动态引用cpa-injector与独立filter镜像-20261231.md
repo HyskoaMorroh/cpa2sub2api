@@ -283,5 +283,46 @@ commit 来自 cpa-injector 构建时对各自 GitHub HEAD 的独立解析；`res
   阻断（预期行为）。
 - 根 README 与 `DOCKER_DEPLOY.md` 已加入本条入口与部署说明（docs-only 提交不会
   触发新的镜像构建）；文档入口为本文件与 `filter/README.md`。部署侧已确认
-  `/__remote_filter__/*` 不对外暴露（Nginx 不代理，filter 仅对回环/私网 socket
+   `/__remote_filter__/*` 不对外暴露（Nginx 不代理，filter 仅对回环/私网 socket
   放行健康与指标）、`REMOTE_FILTER_UPSTREAM` 显式传入、`/data` 可写卷与 `/tmp` tmpfs。
+
+## 8. v48 原会话续接发布与 ARM1 升级（2026-12-31 11:27 CST）
+
+- **injector**：`HyskoaMorroh/cpa-injector` `main` 推送 `32591dc`（11 files，
+  `feat(filter): recover original sessions after compaction and limit rejections`）。
+  core CI `52892946223` 成功（core 1m15s、dispatch 3s）；cpa-injector 回归由 CI
+  366 项通过。新增能力：原生压缩被拒后的本地摘录回退、近 250K/硬轮次安全折叠、
+  脱敏通用 400 的限额裁剪、显式/观测器缺模型能力重放、`auth_unavailable` 重试、
+  嵌套密文清理、缓冲下客户端工具参数重试、输出前最大流时长单次重试、窗口容量
+  可配置与观测台新计数。边界（已交付输出/绑定/顶层密文/本地摘要质量等）见
+  cpa-injector 本地报告《错误.docx 逐条排查与 v48 原会话续接修复》与
+  `CORE_README.md`；本仓库内的对应记录见下文验收与最终报告。
+- **重建**：cpa-injector 推送触发 `repository_dispatch(injector-updated)`，
+  cpa2sub2api run `52893131471` 成功（resolve、Python 3.9/3.12/3.13 测试、
+  injector、filter 全部成功；build/config-sync 按设计 skipped）。filter 构建
+  2m55s。
+- **镜像**：`swhesong/cpa2sub2api-filter:latest` 索引摘要
+  `sha256:a8e34b68fba4a9a4fe83847346d041d12728bdf267d81ad79e2cd2b44683183c`
+  （linux/amd64 + linux/arm64）。ARM1 上 `RepoDigests` 与 Docker Hub latest 匹配；
+  镜像标签：injector `32591dc1930daf74e3aa49968c97216ac6df9a27`、CPA
+  `ca3da71e2d62c4a08c41539b24cbb854a0c85db5`、CPAMP
+  `e4a1e061d536f489c590aeb2306d07fee1b2feb7`、Sub2API
+  `d3dc15d7bc27ee824dacfbd9cd6a2ce7324de9fa`；cpa2sub2api 仓库 revision
+  `5f61a72882cb766353872c770f804a433412732d`。本次 resolve 的 Sub2API commit
+  已从上次的 `0cc9f5da` 前进到 `d3dc15d7`，镜像内实际携带最新的 filter 构建。
+- **ARM1 升级**：`cd /opt/deploy && docker compose --profile official-cpa pull
+  cpa2sub2api-filter && docker compose --profile official-cpa up -d --no-deps
+  cpa2sub2api-filter`；容器健康，`nginx -t` 成功。升级后健康：`ok=true`、
+  `filterVersion=48`、injector `32591dc`、Recorder success=1152/failed=26、
+  `contextGuardWindows=42`；公网无效 Key 探针返回 401；filter 近期日志无
+  `service-error`/`stream-error`/`transport-error`。
+- **未改变的运维边界**：本机 live 仍持续有 4–5 个活动请求，尚未在 active=0 窗口
+  重载；已排队 `pending-context-guard-reload.json`，watcher 会在首次空闲时装载
+  v48。远程仅普通 GET/POST `/v1/responses`、`/v1/responses/compact` 经 filter；
+  WS Upgrade、OPTIONS、HEAD、Chat Completions、Messages、`chiangma.com` vhost
+  继续直连 Sub2API。运行中 Sub2API/CPAMP/runtime 与 resolved 的版本漂移与
+  Watchtower label 语义仍需运维在低峰收口；本次只对 filter 做了手动重建并验证。
+- **回滚**：旧 filter 镜像 digest `sha256:e1949b2f...`（injector `082eca6`）
+  在 ARM1 镜像缓存与 Docker Hub 历史中保留；`docker compose up -d --no-deps`
+  可回退到指定 digest。旧 runtime/config-sync 未重建；VPS `/opt/deploy/config.yaml`
+  仍保持 `55689ed8...` 未被覆盖。
