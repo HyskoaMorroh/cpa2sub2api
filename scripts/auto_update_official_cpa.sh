@@ -16,6 +16,7 @@ PREFLIGHT_TIMEOUT="${PREFLIGHT_TIMEOUT:-300}"
 PROMOTE_TIMEOUT="${PROMOTE_TIMEOUT:-1800}"
 BUSY_RETRY_INTERVAL="${BUSY_RETRY_INTERVAL:-120}"
 CUTOVER_DRAIN_TIMEOUT="${CPA_CUTOVER_DRAIN_TIMEOUT:-300}"
+CUTOVER_IDLE_WAIT="${CPA_CUTOVER_IDLE_WAIT:-}"
 ROLLBACK_TIMEOUT="${ROLLBACK_TIMEOUT:-180}"
 FAILURE_GRACE="${FAILURE_GRACE:-300}"
 AUTO_HEAL_SERVICES="${CPA_AUTO_HEAL_SERVICES:-1}"
@@ -32,6 +33,10 @@ case "$PROMOTE_TIMEOUT" in
 esac
 case "$BUSY_RETRY_INTERVAL" in ''|*[!0-9]*|0) BUSY_RETRY_INTERVAL=120 ;; esac
 case "$CUTOVER_DRAIN_TIMEOUT" in ''|*[!0-9]*|0) CUTOVER_DRAIN_TIMEOUT=300 ;; esac
+case "$CUTOVER_IDLE_WAIT" in
+  '') CUTOVER_IDLE_WAIT="$CUTOVER_DRAIN_TIMEOUT" ;;
+  *[!0-9]*) CUTOVER_IDLE_WAIT="$CUTOVER_DRAIN_TIMEOUT" ;;
+esac
 case "$ROLLBACK_TIMEOUT" in ''|*[!0-9]*) ROLLBACK_TIMEOUT=180 ;; esac
 case "$FAILURE_GRACE" in ''|*[!0-9]*) FAILURE_GRACE=300 ;; esac
 
@@ -375,6 +380,7 @@ printf "2:%s:%s\n" "$astat" "$dstat"
 }
 
 take_release_admission() {
+  admission_mode="${1:-drain}"
   if [ -z "$ADMISSION_DIR" ] || [ ! -d "$ADMISSION_DIR" ] || ! command -v flock >/dev/null; then
     log "release admission is not mounted; keeping the service pair until a drained migration"
     return 1
@@ -410,6 +416,13 @@ take_release_admission() {
         *) return 1 ;;
       esac
     done
+    # Normal promotion waits for an idle runtime before asking for admission.
+    # If a new request wins the race, give the service back immediately instead
+    # of announcing a drain and holding new work behind this lock.
+    if [ "$admission_mode" = "nowait" ]; then
+      log "release admission is busy; deferring promotion without announcing drain"
+      return 1
+    fi
     exec 7<"$drain_file"
     if ! flock -xn 7; then
       log "another release operation holds drain intent; retrying after it drains"
@@ -438,6 +451,24 @@ take_release_admission() {
     esac
   done
   ADMISSION_HELD=1
+}
+
+# Observe a natural idle window without taking the admission lock. The runtime
+# keeps admitting normal traffic while this waits. Only the final nowait lock
+# attempt can make new requests retryable for the short image-switch window.
+wait_for_runtime_idle() {
+  if runtime_check idle; then
+    return 0
+  fi
+  log "runtime has active requests; waiting up to ${CUTOVER_IDLE_WAIT}s for an idle window without announcing drain"
+  idle_deadline=$(( $(date +%s) + CUTOVER_IDLE_WAIT ))
+  while [ "$(date +%s)" -lt "$idle_deadline" ]; do
+    sleep 1
+    if runtime_check idle; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 config_sync_ready() {
@@ -825,7 +856,15 @@ recover_pending_transaction() {
 }
 
 promote_candidate() (
-  take_release_admission || return 1
+  if ! wait_for_runtime_idle; then
+    log "runtime remained active for ${CUTOVER_IDLE_WAIT}s; deferring promotion without interrupting new requests"
+    return 1
+  fi
+  if config_sync_busy; then
+    log "config-sync is busy; deferring promotion without interrupting new requests"
+    return 1
+  fi
+  take_release_admission nowait || return 1
   # Release the exclusive lease before wait_ready so the new sync service
   # can do its work. Subshell exit closes the descriptor on every path.
   if ! current_pair_unchanged || ! runtime_check idle || config_sync_busy; then

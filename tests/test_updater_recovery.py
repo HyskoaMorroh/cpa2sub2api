@@ -348,6 +348,102 @@ flock() {
                 if name == 'timeout':
                     self.assertIn('releasing drain intent', output)
 
+    def test_release_admission_nowait_defers_before_announcing_drain(self):
+        script = _script()
+        functions = script[script.index('take_release_admission() {'):script.index('config_sync_ready() {')]
+        doubles = r"""
+set -u
+SERVICES='official-cpa-runtime cpa2sub2api-config-sync'
+CUTOVER_DRAIN_TIMEOUT=30
+log() { printf 'LOG %s\n' "$*"; }
+container_any_id() { printf 'cid-%s\n' "$1"; }
+docker() { printf 'true\n'; }
+admission_identity() {
+  printf '%s:%s:%s\n' "$PROTOCOL" \
+    "$(stat -c '%d:%i' "$ADMISSION_DIR/release-admission.lock")" \
+    "$(stat -c '%d:%i' "$ADMISSION_DIR/release-drain.lock")"
+}
+flock() {
+  printf 'FLOCK %s\n' "$*" >> "$FLOCK_LOG"
+  case "$1 $2" in '-xn 8') return 1 ;; esac
+  return 9
+}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'release-admission.lock').write_text('', encoding='utf-8')
+            (Path(folder) / 'release-drain.lock').write_text('', encoding='utf-8')
+            log_path = Path(folder) / 'flock.log'
+            output = self._run(doubles + functions +
+                '\ntake_release_admission nowait; echo "result=$?"\n',
+                ADMISSION_DIR=folder, FLOCK_LOG=str(log_path), PROTOCOL='2')
+            self.assertIn('result=1', output)
+            self.assertIn('deferring promotion without announcing drain', output)
+            self.assertEqual(log_path.read_text(encoding='utf-8').splitlines(), ['FLOCK -xn 8'])
+
+    def test_wait_for_runtime_idle_observes_without_admission_lock(self):
+        script = _script()
+        functions = script[script.index('wait_for_runtime_idle() {'):
+                           script.index('config_sync_ready() {')]
+        doubles = r"""
+set -u
+CUTOVER_IDLE_WAIT="${IDLE_WAIT:-5}"
+log() { printf 'LOG %s\n' "$*"; }
+runtime_check() {
+  n=$(( $(cat "$COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
+  printf '%s\n' "$n" > "$COUNT_FILE"
+  [ "$n" -ge "${IDLE_AFTER:-2}" ]
+}
+sleep() { :; }
+date() { printf '%s\n' 100; }
+"""
+        cases = [
+            ('immediate', dict(IDLE_AFTER='1', IDLE_WAIT='5'), 0, 1),
+            ('after-poll', dict(IDLE_AFTER='2', IDLE_WAIT='5'), 0, 2),
+            ('timeout', dict(IDLE_AFTER='99', IDLE_WAIT='0'), 1, 1),
+        ]
+        for name, settings, expected, calls in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                count_file = Path(folder) / 'calls'
+                output = self._run(doubles + functions +
+                    '\nwait_for_runtime_idle; echo "result=$?"\n',
+                    COUNT_FILE=str(count_file), **settings)
+                self.assertIn(f'result={expected}', output)
+                self.assertEqual(int(count_file.read_text(encoding='utf-8')), calls)
+                if name == 'immediate':
+                    self.assertNotIn('LOG ', output)
+                else:
+                    self.assertIn('without announcing drain', output)
+
+    def test_promotion_waits_without_lock_and_never_enters_blocking_drain(self):
+        script = _script()
+        promote = script[script.index('promote_candidate() ('):script.index('while :; do')]
+        self.assertLess(promote.index('wait_for_runtime_idle'), promote.index('take_release_admission nowait'))
+        self.assertLess(promote.index('config_sync_busy'), promote.index('take_release_admission nowait'))
+        doubles = r"""
+set -u
+CUTOVER_IDLE_WAIT=5
+log() { printf '%s\n' "$*"; }
+wait_for_runtime_idle() { echo WAIT; return "$WAIT_RESULT"; }
+config_sync_busy() { echo SYNC; return "$SYNC_RESULT"; }
+take_release_admission() { echo "TAKE:$*"; return "$TAKE_RESULT"; }
+"""
+        cases = [
+            ('active', dict(WAIT_RESULT='1', SYNC_RESULT='1', TAKE_RESULT='1'), 1,
+             ['WAIT', 'runtime remained active'], 'TAKE:'),
+            ('sync-busy', dict(WAIT_RESULT='0', SYNC_RESULT='0', TAKE_RESULT='1'), 1,
+             ['WAIT', 'SYNC', 'config-sync is busy'], 'TAKE:'),
+            ('lock-race', dict(WAIT_RESULT='0', SYNC_RESULT='1', TAKE_RESULT='1'), 1,
+             ['WAIT', 'SYNC', 'TAKE:nowait'], None),
+        ]
+        for name, settings, expected, expected_output, forbidden in cases:
+            with self.subTest(name=name):
+                output = self._run(doubles + promote + '\n(promote_candidate); echo "result=$?"\n', **settings)
+                self.assertIn(f'result={expected}', output)
+                for text in expected_output:
+                    self.assertIn(text, output)
+                if forbidden:
+                    self.assertNotIn(forbidden, output)
+
     def test_protocol_two_markers_in_runtime_and_sync_entrypoint(self):
         root = Path(__file__).resolve().parents[1]
         runtime = (root / 'official_cpa_runtime.py').read_text(encoding='utf-8')
