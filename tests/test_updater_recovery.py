@@ -499,6 +499,22 @@ ADMISSION_HELD=0
                 self.assertEqual(recorded.count('TAKE:probe'), takes)
                 self.assertEqual(recorded.count('CHECK:idle'), checks)
 
+    def test_idle_admission_defaults_and_diagnostics(self):
+        script = _script()
+        self.assertIn('CUTOVER_IDLE_DEFAULT=1800', script)
+        self.assertIn('CUTOVER_IDLE_WAIT="$CUTOVER_IDLE_DEFAULT"', script)
+        wait = script[script.index('wait_for_idle_admission() {'):
+                       script.index('config_sync_ready() {')]
+        self.assertIn('sleep 0.01', wait)
+        for marker in ('admission_probe_attempts', 'admission_probe_busy',
+                       'admission_probe_released', 'idle release admission acquired after',
+                       'idle admission observation ended after'):
+            self.assertIn(marker, wait)
+        # The diagnostic counters must not be confused with the rollback's
+        # bounded drain timeout or turn observation into a blocking wait.
+        self.assertNotIn('sleep 1', wait)
+        self.assertNotIn('draining active work', wait)
+
     def test_promotion_uses_atomic_idle_admission_without_blocking_drain(self):
         script = _script()
         promote = script[script.index('promote_candidate() ('):script.index('while :; do')]

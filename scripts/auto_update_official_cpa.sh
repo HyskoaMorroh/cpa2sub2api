@@ -17,6 +17,11 @@ PROMOTE_TIMEOUT="${PROMOTE_TIMEOUT:-1800}"
 BUSY_RETRY_INTERVAL="${BUSY_RETRY_INTERVAL:-120}"
 CUTOVER_DRAIN_TIMEOUT="${CPA_CUTOVER_DRAIN_TIMEOUT:-300}"
 CUTOVER_IDLE_WAIT="${CPA_CUTOVER_IDLE_WAIT:-}"
+# Keep rollback's bounded drain independent from normal promotion's observation
+# window. The observability period takes no lease and does not pause traffic;
+# a longer default covers bursts of overlapping long-lived streams, while an
+# explicit CPA_CUTOVER_IDLE_WAIT still overrides it for operator diagnostics.
+CUTOVER_IDLE_DEFAULT=1800
 ROLLBACK_TIMEOUT="${ROLLBACK_TIMEOUT:-180}"
 FAILURE_GRACE="${FAILURE_GRACE:-300}"
 AUTO_HEAL_SERVICES="${CPA_AUTO_HEAL_SERVICES:-1}"
@@ -34,8 +39,8 @@ esac
 case "$BUSY_RETRY_INTERVAL" in ''|*[!0-9]*|0) BUSY_RETRY_INTERVAL=120 ;; esac
 case "$CUTOVER_DRAIN_TIMEOUT" in ''|*[!0-9]*|0) CUTOVER_DRAIN_TIMEOUT=300 ;; esac
 case "$CUTOVER_IDLE_WAIT" in
-  '') CUTOVER_IDLE_WAIT="$CUTOVER_DRAIN_TIMEOUT" ;;
-  *[!0-9]*) CUTOVER_IDLE_WAIT="$CUTOVER_DRAIN_TIMEOUT" ;;
+  '') CUTOVER_IDLE_WAIT="$CUTOVER_IDLE_DEFAULT" ;;
+  *[!0-9]*) CUTOVER_IDLE_WAIT="$CUTOVER_IDLE_DEFAULT" ;;
 esac
 case "$ROLLBACK_TIMEOUT" in ''|*[!0-9]*) ROLLBACK_TIMEOUT=180 ;; esac
 case "$FAILURE_GRACE" in ''|*[!0-9]*) FAILURE_GRACE=300 ;; esac
@@ -490,16 +495,22 @@ wait_for_runtime_idle() {
 wait_for_idle_admission() {
   idle_deadline=$(( $(date +%s) + CUTOVER_IDLE_WAIT ))
   idle_attempted=0
+  admission_probe_attempts=0
+  admission_probe_busy=0
+  admission_probe_released=0
   log "waiting up to ${CUTOVER_IDLE_WAIT}s for an idle release admission window without announcing drain"
   while [ "$idle_attempted" -eq 0 ] || [ "$(date +%s)" -le "$idle_deadline" ]; do
     idle_attempted=1
+    admission_probe_attempts=$((admission_probe_attempts + 1))
     if take_release_admission probe; then
       if runtime_check idle; then
+        log "idle release admission acquired after ${admission_probe_attempts} non-blocking probe(s)"
         return 0
       fi
       # The kernel admitted us while no shared lease existed, but the health
       # count disagreed. Give the lease straight back and keep looking; an
       # active runtime must never be replaced under this lease.
+      admission_probe_released=$((admission_probe_released + 1))
       exec 8<&- || true
       ADMISSION_HELD=0
     else
@@ -507,11 +518,13 @@ wait_for_idle_admission() {
       if [ "$probe_status" -ne 3 ]; then
         return 2
       fi
+      admission_probe_busy=$((admission_probe_busy + 1))
     fi
     if [ "$(date +%s)" -ge "$idle_deadline" ]; then
+      log "idle admission observation ended after ${admission_probe_attempts} non-blocking probe(s): ${admission_probe_busy} busy, ${admission_probe_released} released after non-idle readback"
       return 1
     fi
-    sleep 0.05
+    sleep 0.01
   done
   return 1
 }
