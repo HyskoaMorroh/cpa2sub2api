@@ -147,7 +147,7 @@ status_file() {
         main = script[script.index('while :; do'):]
         promote = script[script.index('promote_candidate() ('):script.index('while :; do')]
         self.assertLess(main.index('if [ -f "$TXN_FILE" ]'), main.index('if ! ensure_services_running;'))
-        self.assertLess(promote.index('take_release_admission'), promote.index('if ! write_transaction;'))
+        self.assertLess(promote.index('wait_for_idle_admission'), promote.index('if ! write_transaction;'))
         self.assertLess(promote.index('if ! write_transaction;'), promote.index('if ! activate_candidate_refs;'))
         self.assertLess(promote.index('if ! activate_candidate_refs;'), promote.index('compose up -d'))
         self.assertIn('return 1', promote.split('if ! write_transaction;', 1)[1].split('fi\n', 1)[0])
@@ -380,6 +380,34 @@ flock() {
             self.assertIn('deferring promotion without announcing drain', output)
             self.assertEqual(log_path.read_text(encoding='utf-8').splitlines(), ['FLOCK -xn 8'])
 
+    def test_release_admission_probe_is_silent_and_does_not_announce_drain(self):
+        script = _script()
+        functions = script[script.index('take_release_admission() {'):script.index('config_sync_ready() {')]
+        doubles = r"""
+set -u
+SERVICES='official-cpa-runtime cpa2sub2api-config-sync'
+CUTOVER_DRAIN_TIMEOUT=30
+log() { printf 'LOG %s\n' "$*"; }
+container_any_id() { printf 'cid-%s\n' "$1"; }
+docker() { printf 'DOCKER\n' >> "$DOCKER_LOG"; printf 'true\n'; }
+flock() {
+  printf 'FLOCK %s\n' "$*" >> "$FLOCK_LOG"
+  return 1
+}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'release-admission.lock').write_text('', encoding='utf-8')
+            (Path(folder) / 'release-drain.lock').write_text('', encoding='utf-8')
+            flock_log = Path(folder) / 'flock.log'
+            docker_log = Path(folder) / 'docker.log'
+            output = self._run(doubles + functions +
+                '\ntake_release_admission probe; echo "result=$?"\n',
+                ADMISSION_DIR=folder, FLOCK_LOG=str(flock_log), DOCKER_LOG=str(docker_log))
+            self.assertIn('result=3', output)
+            self.assertNotIn('LOG ', output)
+            self.assertEqual(flock_log.read_text(encoding='utf-8').splitlines(), ['FLOCK -xn 8'])
+            self.assertFalse(docker_log.exists())
+
     def test_wait_for_runtime_idle_observes_without_admission_lock(self):
         script = _script()
         functions = script[script.index('wait_for_runtime_idle() {'):
@@ -414,28 +442,89 @@ date() { printf '%s\n' 100; }
                 else:
                     self.assertIn('without announcing drain', output)
 
-    def test_promotion_waits_without_lock_and_never_enters_blocking_drain(self):
+    def test_wait_for_idle_admission_retries_probe_until_lock_and_idle(self):
+        script = _script()
+        functions = script[script.index('wait_for_idle_admission() {'):
+                           script.index('config_sync_ready() {')]
+        doubles = r"""
+set -u
+CUTOVER_IDLE_WAIT="${IDLE_WAIT:-5}"
+log() { printf 'LOG %s\n' "$*"; }
+bump() {
+  bump_file="$1"
+  bump_n=$(cat "$bump_file" 2>/dev/null || echo 0)
+  bump_n=$((bump_n + 1))
+  printf '%s\n' "$bump_n" > "$bump_file"
+  printf '%s\n' "$bump_n"
+}
+take_release_admission() {
+  echo "TAKE:$*" >> "$EVENTS"
+  take_n=$(bump "$TAKE_COUNT")
+  if [ "${FATAL:-0}" = 1 ]; then return 1; fi
+  if [ "$take_n" -lt "${TAKE_OK_AT:-99}" ]; then return 3; fi
+  if [ "${BUSY_IF_HELD:-0}" = 1 ] && [ "$ADMISSION_HELD" = 1 ]; then return 3; fi
+  ADMISSION_HELD=1
+  return 0
+}
+runtime_check() {
+  echo "CHECK:$*" >> "$EVENTS"
+  check_n=$(bump "$CHECK_COUNT")
+  [ "$check_n" -ge "${IDLE_AT:-1}" ]
+}
+sleep() { :; }
+date() { printf '%s\n' 100; }
+ADMISSION_HELD=0
+"""
+        cases = [
+            ('busy-then-win', dict(TAKE_OK_AT='3', IDLE_AT='1'), 0, 1, 3, 1),
+            ('timeout', dict(TAKE_OK_AT='99', IDLE_AT='1', IDLE_WAIT='0'), 1, 0, 1, 0),
+            ('fatal', dict(FATAL='1'), 2, 0, 1, 0),
+            ('acquired-but-active', dict(TAKE_OK_AT='1', IDLE_AT='2', BUSY_IF_HELD='1'),
+             0, 1, 2, 2),
+        ]
+        for name, settings, expected, held, takes, checks in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                events = Path(folder) / 'events.log'
+                take_count = Path(folder) / 'takes'
+                check_count = Path(folder) / 'checks'
+                output = self._run(
+                    doubles + functions +
+                    '\nexec 8</dev/null\nwait_for_idle_admission; rc=$?; echo "result=$rc held=$ADMISSION_HELD"\n',
+                    EVENTS=str(events), TAKE_COUNT=str(take_count), CHECK_COUNT=str(check_count),
+                    **settings)
+                self.assertIn(f'result={expected} held={held}', output)
+                self.assertIn('without announcing drain', output)
+                recorded = events.read_text(encoding='utf-8').splitlines() \
+                    if events.exists() else []
+                self.assertEqual(recorded.count('TAKE:probe'), takes)
+                self.assertEqual(recorded.count('CHECK:idle'), checks)
+
+    def test_promotion_uses_atomic_idle_admission_without_blocking_drain(self):
         script = _script()
         promote = script[script.index('promote_candidate() ('):script.index('while :; do')]
-        admission = promote.index('take_release_admission nowait')
-        self.assertLess(promote.index('wait_for_runtime_idle'), admission)
-        # Do not spend another Docker exec on status probing between observing
-        # idleness and attempting the atomic lease.
-        self.assertLess(admission, promote.index('config_sync_busy'))
-        self.assertLess(admission, promote.index('runtime_check idle'))
+        wait = promote.index('wait_for_idle_admission')
+        self.assertLess(wait, promote.index('current_pair_unchanged'))
+        self.assertLess(wait, promote.index('runtime_check idle'))
+        self.assertLess(wait, promote.index('config_sync_busy'))
+        self.assertNotIn('wait_for_runtime_idle', promote)
+        self.assertNotIn('take_release_admission nowait', promote)
         doubles = r"""
 set -u
 CUTOVER_IDLE_WAIT=5
 log() { printf '%s\n' "$*"; }
-wait_for_runtime_idle() { echo WAIT; return "$WAIT_RESULT"; }
+wait_for_idle_admission() { echo WAIT; return "$WAIT_RESULT"; }
+current_pair_unchanged() { echo PAIR; return 0; }
+runtime_check() { echo "RUNTIME:$*"; return 0; }
 config_sync_busy() { echo SYNC; return "$SYNC_RESULT"; }
 take_release_admission() { echo "TAKE:$*"; return "$TAKE_RESULT"; }
 """
         cases = [
-            ('active', dict(WAIT_RESULT='1', SYNC_RESULT='1', TAKE_RESULT='1'), 1,
-             ['WAIT', 'runtime remained active'], 'TAKE:'),
-            ('immediate-admission', dict(WAIT_RESULT='0', SYNC_RESULT='1', TAKE_RESULT='1'), 1,
-             ['WAIT', 'TAKE:nowait'], 'SYNC'),
+            ('active-timeout', dict(WAIT_RESULT='1'), 1,
+             ['WAIT', 'runtime remained active'], ['SYNC', 'RUNTIME:', 'TAKE:']),
+            ('fatal-wait', dict(WAIT_RESULT='2'), 1,
+             ['WAIT'], ['runtime remained active', 'SYNC', 'RUNTIME:', 'TAKE:']),
+            ('admitted-checks-still-gate', dict(WAIT_RESULT='0', SYNC_RESULT='0'), 1,
+             ['WAIT', 'PAIR', 'RUNTIME:idle', 'SYNC', 'current release'], ['TAKE:']),
         ]
         for name, settings, expected, expected_output, forbidden in cases:
             with self.subTest(name=name):
@@ -443,8 +532,8 @@ take_release_admission() { echo "TAKE:$*"; return "$TAKE_RESULT"; }
                 self.assertIn(f'result={expected}', output)
                 for text in expected_output:
                     self.assertIn(text, output)
-                if forbidden:
-                    self.assertNotIn(forbidden, output)
+                for text in forbidden:
+                    self.assertNotIn(text, output)
 
     def test_protocol_two_markers_in_runtime_and_sync_entrypoint(self):
         root = Path(__file__).resolve().parents[1]

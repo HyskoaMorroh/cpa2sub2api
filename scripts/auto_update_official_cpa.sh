@@ -400,6 +400,12 @@ take_release_admission() {
   admission_identity_expected="$admission_stamp:$drain_stamp"
   exec 8<"$admission_file"
   if ! flock -xn 8; then
+    # A failed normal-promotion probe has taken no lock and announces no
+    # drain. Return before the protocol identity checks, which only guard an
+    # actual drain announcement, so the caller can retry at a useful rate.
+    if [ "$admission_mode" = "probe" ]; then
+      return 3
+    fi
     # Only announce drain when every running participant can observe the
     # intent; protocol-1 peers would ignore it and could starve this wait.
     for admission_service in $SERVICES; do
@@ -453,6 +459,10 @@ take_release_admission() {
   ADMISSION_HELD=1
 }
 
+# Kept as the read-only observer used by earlier revisions and tests. Normal
+# promotion now uses wait_for_idle_admission: the kernel's non-blocking
+# exclusive grant is the atomic idle witness, so a separate health probe does
+# not have to race a new request for the shared lease.
 # Observe a natural idle window without taking the admission lock. The runtime
 # keeps admitting normal traffic while this waits. Only the final nowait lock
 # attempt can make new requests retryable for the short image-switch window.
@@ -467,6 +477,41 @@ wait_for_runtime_idle() {
     if runtime_check idle; then
       return 0
     fi
+  done
+  return 1
+}
+
+# Repeatedly ask for non-blocking admission until the lock itself confirms that
+# no request or config-sync writer is active. Failed probes take no lease and
+# announce no drain, so ordinary traffic continues. Once the exclusive lease is
+# held, keep a final health readback under that same lease; if it is not idle,
+# release immediately and keep trying. On success fd 8 remains the held lease
+# and ADMISSION_HELD=1, matching take_release_admission's contract.
+wait_for_idle_admission() {
+  idle_deadline=$(( $(date +%s) + CUTOVER_IDLE_WAIT ))
+  idle_attempted=0
+  log "waiting up to ${CUTOVER_IDLE_WAIT}s for an idle release admission window without announcing drain"
+  while [ "$idle_attempted" -eq 0 ] || [ "$(date +%s)" -le "$idle_deadline" ]; do
+    idle_attempted=1
+    if take_release_admission probe; then
+      if runtime_check idle; then
+        return 0
+      fi
+      # The kernel admitted us while no shared lease existed, but the health
+      # count disagreed. Give the lease straight back and keep looking; an
+      # active runtime must never be replaced under this lease.
+      exec 8<&- || true
+      ADMISSION_HELD=0
+    else
+      probe_status=$?
+      if [ "$probe_status" -ne 3 ]; then
+        return 2
+      fi
+    fi
+    if [ "$(date +%s)" -ge "$idle_deadline" ]; then
+      return 1
+    fi
+    sleep 0.05
   done
   return 1
 }
@@ -856,15 +901,18 @@ recover_pending_transaction() {
 }
 
 promote_candidate() (
-  if ! wait_for_runtime_idle; then
-    log "runtime remained active for ${CUTOVER_IDLE_WAIT}s; deferring promotion without interrupting new requests"
+  wait_for_idle_admission
+  admission_wait_status=$?
+  if [ "$admission_wait_status" -ne 0 ]; then
+    if [ "$admission_wait_status" -eq 1 ]; then
+      log "runtime remained active for ${CUTOVER_IDLE_WAIT}s; deferring promotion without interrupting new requests"
+    fi
     return 1
   fi
-  # The admission try must immediately follow the idle observation. A separate
-  # config-sync status probe here adds a long Docker-exec round trip to the gap
-  # in which a new request can take a shared lease. The existing post-lock
-  # activity and configuration checks below still gate every promotion.
-  take_release_admission nowait || return 1
+  # Admission is already held here: the exclusive lock was granted only when
+  # no shared request/config-sync lease existed, then checked against runtime
+  # health. The existing post-lock activity and configuration checks below
+  # still gate every promotion.
   # Release the exclusive lease before wait_ready so the new sync service
   # can do its work. Subshell exit closes the descriptor on every path.
   if ! current_pair_unchanged || ! runtime_check idle || config_sync_busy; then
