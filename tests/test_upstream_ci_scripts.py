@@ -78,7 +78,7 @@ class UpstreamCIScriptTests(unittest.TestCase):
         releases = []
         revisions = []
         values = {
-            ("example/cpa", "v9.1.0"): "a" * 40,
+            ("example/cpa", "refs/tags/v9.1.0"): "a" * 40,
             ("example/sub2api", "HEAD"): "b" * 40,
             ("example/cpamp", "HEAD"): "c" * 40,
         }
@@ -101,7 +101,7 @@ class UpstreamCIScriptTests(unittest.TestCase):
         })
         self.assertEqual(releases, ["example/cpa"])
         self.assertEqual(revisions, [
-            {"repo": "example/cpa", "ref": "v9.1.0"},
+            {"repo": "example/cpa", "ref": "refs/tags/v9.1.0"},
             {"repo": "example/sub2api", "ref": "HEAD"},
             {"repo": "example/cpamp", "ref": "HEAD"},
         ])
@@ -116,7 +116,7 @@ class UpstreamCIScriptTests(unittest.TestCase):
         env = {key: "" for key in defaults}
         revisions = []
         commits = {
-            (defaults["CPA_REPO"], "v9.1.0"): "a" * 40,
+            (defaults["CPA_REPO"], "refs/tags/v9.1.0"): "a" * 40,
             (defaults["SUB2API_REPO"], "HEAD"): "b" * 40,
             (defaults["CPAMP_REPO"], "HEAD"): "c" * 40,
         }
@@ -131,7 +131,7 @@ class UpstreamCIScriptTests(unittest.TestCase):
         )
 
         self.assertEqual(revisions, [
-            {"repo": defaults["CPA_REPO"], "ref": "v9.1.0"},
+            {"repo": defaults["CPA_REPO"], "ref": "refs/tags/v9.1.0"},
             {"repo": defaults["SUB2API_REPO"], "ref": "HEAD"},
             {"repo": defaults["CPAMP_REPO"], "ref": "HEAD"},
         ])

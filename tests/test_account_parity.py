@@ -89,6 +89,16 @@ class Parity(unittest.TestCase):
             self.assertEqual(audit['unknown'][0]['sides'], ['A'])
             self.assertFalse(audit['changes'])
 
+    def test_nested_disagreement_is_unknown_in_summary_and_audit(self):
+        a, b = sample(), sample()
+        a['groups'] = []
+        groups = [{'id': 10, 'name': 'operator'}]
+        result = compare(([a], groups), ([b], groups))
+        self.assertEqual(result['compared_fields']['group_names'], {'unknown': 1})
+        self.assertEqual(result['group_audit']['unknown'][0]['sides'], ['A'])
+        self.assertFalse(result['differences'])
+        self.assertFalse(result['group_audit']['changes'])
+
     def test_empty_group_not_assigned(self):
         audit = compare(([], [{'id': 1, 'name': 'empty'}]), ([], []))['group_audit']
         self.assertEqual(audit['missing_group_B'], [1])

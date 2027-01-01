@@ -172,6 +172,8 @@ class Workbench:
             args["enforce_concurrency"] = doc["source"]["enforce_concurrency"]
         preview = release.sync(client, plan, apply=False, **args)
         summary = preview["plan"]
+        if summary.get("group_review_required"):
+            raise transfer.TransferError("分组归属、状态或平台尚未核实，未生成同步确认票据。请核对分组预演。")
         warnings = {k: report[k] for k in ("unsupported_platform_headers", "filtered_header_entries",
                     "unrepresented_model_flags", "response_alias_mappings_unverified", "preserved_host_fields") if report.get(k)}
         info = {"accounts": len(rows), "active_file_accounts": len(active), "sync": summary, "conversion_limits": warnings}

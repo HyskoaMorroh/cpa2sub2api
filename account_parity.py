@@ -13,7 +13,7 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from build_sub2api_release import _marker_identity
+from build_sub2api_release import _account_group_ids, _marker_identity
 
 _RUNTIME_MARKER = "cpa2sub2api_official_runtime"
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
@@ -41,10 +41,8 @@ def _index(accounts):
 
 
 def _named_groups(row, groups):
-    ids = row.get('group_ids')
-    if not isinstance(groups, dict) or not isinstance(ids, list):
-        return None
-    if any(type(i) is not int or i not in groups for i in ids):
+    ids = _account_group_ids(row, groups) if isinstance(groups, dict) else None
+    if ids is None:
         return None
     names = [groups[i] for i in ids]
     return sorted(names) if all(isinstance(name, str) for name in names) else None
@@ -235,7 +233,7 @@ def compare(left, right, planned=(), *, expected_source_sha256=None):
         if any(not isinstance(item, dict) for item in group_list):
             raise ValueError('invalid or ambiguous group names')
         mapping={item['id']:item['name'] for item in group_list
-                 if item.get('name') and type(item.get('id')) is int and isinstance(item.get('name'), str)}
+                 if isinstance(item.get('name'), str) and item['name'].strip() and type(item.get('id')) is int and item['id'] > 0}
         if len(mapping)!=len(group_list) or len(set(mapping.values()))!=len(mapping):
             raise ValueError('invalid or ambiguous group names')
         group_maps.append(mapping)
@@ -251,7 +249,10 @@ def compare(left, right, planned=(), *, expected_source_sha256=None):
         changes=[]
         for field,lval in ar.items():
             rval=br[field]
-            state='unknown' if lval is None and rval is None else 'different' if lval!=rval else 'equal'
+            if field == 'group_names' and (lval is None or rval is None):
+                state='unknown'
+            else:
+                state='unknown' if lval is None and rval is None else 'different' if lval!=rval else 'equal'
             fields[field][state]+=1
             if state=='different':changes.append(field)
         if changes:delta.append({'ordinal':index,'fields':changes})

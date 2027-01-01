@@ -1967,30 +1967,113 @@ class AdminClient:
         data = parsed.get("data") if isinstance(parsed, dict) and "data" in parsed else parsed
         return status, data, parsed
 
-    def accounts(self) -> list:
-        rows, seen, page = [], set(), 1
-        expected_total = None
+    def _paged_rows(self, path: str, label: str, filters: str = "") -> list:
+        rows, seen, page, expected_total = [], set(), 1, None
         while True:
-            status, data, parsed = self.call("GET", "/admin/accounts?page=%d&page_size=200" % page)
+            status, data, _ = self.call("GET", "%s?page=%d&page_size=200%s" % (path, page, filters))
             if status != 200 or not isinstance(data, dict):
-                raise SyncError("读取账号列表失败：HTTP %s %s" % (status, str(parsed)[:200]))
-            items = data.get("items")
-            if not isinstance(items, list) or any(not isinstance(row, dict) or type(row.get("id")) is not int for row in items):
-                raise SyncError("目标账号分页格式不完整，请重新预演。")
+                raise SyncError("读取%s分页失败（HTTP %s），无法核实完整清单。" % (label, status))
+            items, total = data.get("items"), data.get("total")
+            if (type(total) is not int or total < 0 or not isinstance(items, list)
+                    or any(not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] <= 0
+                           for row in items)):
+                raise SyncError("目标%s分页格式不完整，请重新预演。" % label)
+            if ((expected_total is not None and total != expected_total)
+                    or ("page" in data and (type(data["page"]) is not int or data["page"] != page))):
+                raise SyncError("目标%s分页期间页码或总数已变化，请重新预演。" % label)
             ids = {row["id"] for row in items}
             if seen.intersection(ids) or len(ids) != len(items):
-                raise SyncError("目标账号分页出现重复 ID，请重新预演。")
+                raise SyncError("目标%s分页出现重复 ID，请重新预演。" % label)
             seen.update(ids)
             rows.extend(items)
-            total = data.get("total")
-            if expected_total is not None and total != expected_total:
-                raise SyncError("目标账号分页期间总数已变化，请重新预演。")
-            expected_total = total
-            if type(total) is int and (len(rows) > total or (not items and len(rows) != total)):
-                raise SyncError("目标账号分页数量与实际读回不一致，请重新预演。")
-            if not items or (isinstance(total, int) and len(rows) >= total):
+            if len(rows) > total or (not items and len(rows) != total):
+                raise SyncError("目标%s分页数量与实际读回不一致，请重新预演。" % label)
+            if len(rows) == total:
                 return rows
+            expected_total = total
             page += 1
+
+    def accounts(self) -> list:
+        return self._paged_rows("/admin/accounts", "账号")
+
+    def groups(self) -> list:
+        # The default /all view hides inactive groups, even when accounts still reference them.
+        return self._paged_rows("/admin/groups", "分组")
+
+    def ungrouped_ids(self) -> set:
+        rows = self._paged_rows("/admin/accounts", "未分组账号", "&group=ungrouped&lite=1")
+        if any(not _empty_membership(row) for row in rows):
+            raise SyncError("未分组查询返回了存在绑定或归属矛盾的账号，无法确认筛选器有效。")
+        return {row["id"] for row in rows}
+
+
+def _empty_membership(row: dict) -> bool:
+    return all(field not in row or row[field] == [] for field in ("group_ids", "groups", "account_groups"))
+
+
+def _membership_problem(row: dict, known_ids=None) -> str | None:
+    ids = row.get("group_ids")
+    if "group_ids" not in row:
+        return "missing" if _empty_membership(row) else "conflicting_nested"
+    if not isinstance(ids, list) or any(type(gid) is not int or gid <= 0 for gid in ids):
+        return "invalid"
+    if len(set(ids)) != len(ids):
+        return "duplicate"
+    if known_ids is not None and any(gid not in known_ids for gid in ids):
+        return "unknown_group"
+    for field, key in (("groups", "id"), ("account_groups", "group_id")):
+        if field not in row:
+            continue
+        nested = row[field]
+        if not isinstance(nested, list):
+            return "conflicting_nested"
+        related = [entry.get(key) if isinstance(entry, dict) else None for entry in nested]
+        if (any(type(gid) is not int for gid in related) or len(related) != len(set(related))
+                or set(related) != set(ids)):
+            return "conflicting_nested"
+        if field == "account_groups":
+            for entry in nested:
+                if "account_id" in entry and (type(entry["account_id"]) is not int or entry["account_id"] != row.get("id")):
+                    return "conflicting_nested"
+                if "group" in entry and (not isinstance(entry["group"], dict)
+                        or type(entry["group"].get("id")) is not int or entry["group"]["id"] != entry[key]):
+                    return "conflicting_nested"
+    return None
+
+
+def _account_group_ids(row: dict, known_ids=None) -> list | None:
+    return row["group_ids"] if _membership_problem(row, known_ids) is None else None
+
+
+def _resolve_account_groups(rows: list, groups: list, first: set, last: set) -> tuple[list, dict]:
+    """Treat omitted group_ids as empty only with consistent independent readback."""
+    known = {row["id"] for row in groups}
+    stable = first == last and first <= {row["id"] for row in rows}
+    resolved, issues, confirmed = [], {}, 0
+    for row in rows:
+        account, account_id = row.copy(), row["id"]
+        problem = _membership_problem(account, known)
+        if problem == "missing" and stable and account_id in first:
+            account["group_ids"] = []
+            confirmed += 1
+            problem = None
+        if problem is None and ((account["group_ids"] and account_id in first | last)
+                                or (not account["group_ids"] and account_id not in first & last)):
+            problem = "ungrouped_conflict"
+        if problem:
+            issues[problem] = issues.get(problem, 0) + 1
+            account["group_ids"] = None
+        resolved.append(account)
+    return resolved, {"ungrouped_query_stable": stable, "confirmed_omissions": confirmed,
+                      "unknown": sum(issues.values()), "issues": issues}
+
+
+def _group_snapshot(client: AdminClient) -> tuple[list, list, dict]:
+    first = client.ungrouped_ids()
+    accounts = client.accounts()
+    groups = client.groups()
+    accounts, evidence = _resolve_account_groups(accounts, groups, first, client.ungrouped_ids())
+    return accounts, groups, evidence
 
 
 def _marker_identity(account: dict):
@@ -2142,7 +2225,8 @@ def _differences(account: dict, wanted: dict, group_id, enforce_concurrency: boo
     extra = account.get("extra") or {}
     if _canonical(_merged_extra(extra, wanted["extra"])) != _canonical(extra):
         changed.append("extra")
-    if group_id is None or group_id not in (account.get("group_ids") or []):
+    memberships = _account_group_ids(account)
+    if memberships is not None and (group_id is None or group_id not in memberships):
         changed.append("groups")
     desired_status = str((wanted.get("extra") or {}).get("cpa2sub2api_desired_status") or "active")
     # Never force active here: --keep-state must preserve an operator's pause.
@@ -2195,6 +2279,7 @@ def classify(plan: list, accounts: list, group_ids: dict, *, adopt: dict | None 
             blank_by_platform.setdefault(platform, set()).add(endpoint)
     matched, result = {}, {"same": [], "update": [], "create": [], "delete": [], "foreign": [], "recover": [],
                            "protected_empty_credential_ids": [], "protected_managed": 0,
+                           "group_membership_unknown": [],
                            "kept": {"credential_keys": 0, "variable_headers": 0, "name": 0}}
     taken_over = set()         # 本次接管的无标记旧账号的 id
     for account in sorted(accounts, key=lambda row: row.get("id") or 0):
@@ -2269,6 +2354,9 @@ def classify(plan: list, accounts: list, group_ids: dict, *, adopt: dict | None 
                 fields.append("extra")
             entry = {"id": account["id"], "name": item["account"]["name"], "fields": fields, "item": item,
                      "account": account, "adopted": adopted, "kept": kept}
+            if _account_group_ids(account) is None:
+                result["group_membership_unknown"].append(account["id"])
+                continue
             (result["update"] if fields else result["same"]).append(entry)
             if _needs_recovery(account, item["account"]):
                 # 错误原文来自上游，可能带着密钥样式的字符串；它会进终端和同步报告，先抹掉再截断。
@@ -2286,14 +2374,50 @@ def _group_name(short: str) -> str:
 
 
 def _load_groups(client: AdminClient, plan: list) -> tuple[dict, list, list]:
-    status, data, parsed = client.call("GET", "/admin/groups/all")
-    if status != 200 or not isinstance(data, list):
-        raise SyncError("读取分组失败：HTTP %s %s" % (status, str(parsed)[:200]))
-    by_name = {row.get("name"): row.get("id") for row in data if isinstance(row, dict)}
-    needed = {item["group"]: item["account"]["platform"] for item in plan}
-    group_ids = {short: by_name.get(_group_name(short)) for short in needed}
-    missing = [(short, platform) for short, platform in needed.items() if group_ids[short] is None]
+    data = client.groups()
+    group_ids, missing, unavailable = _plan_groups(data, plan)
+    if unavailable:
+        raise SyncError("计划组已停用或平台不匹配，不能使用或重复新建。")
     return group_ids, missing, data
+
+
+def _plan_groups(data: list, plan: list) -> tuple[dict, list, dict]:
+    by_name, needed = {}, {}
+    for row in data:
+        name = row.get("name")
+        if not isinstance(name, str) or not name.strip() or name in by_name:
+            raise SyncError("目标分组名称缺失或重复，请重新预演。")
+        by_name[name] = row
+    for item in plan:
+        short, platform = item["group"], item["account"]["platform"]
+        if not platform or needed.setdefault(short, platform) != platform:
+            raise SyncError("同一计划组的平台缺失或不一致。")
+    group_ids, missing, unavailable = {}, [], {}
+    for short, platform in needed.items():
+        name = _group_name(short)
+        group = by_name.get(name)
+        group_ids[short] = group["id"] if group else None
+        if group is None:
+            missing.append((short, platform))
+        elif group.get("status") != "active":
+            unavailable[name] = "not_active"
+        elif group.get("platform") != platform:
+            unavailable[name] = "platform_mismatch"
+    return group_ids, missing, unavailable
+
+
+def _binding_problems(before: list, after: list, changes: dict, group_ids: dict) -> int:
+    """An acknowledged write must not hide loss of operator-assigned groups."""
+    original = {row["id"]: row.get("group_ids") for row in before}
+    current = {row["id"]: row.get("group_ids") for row in after}
+    problems = 0
+    for entry in changes["same"] + changes["update"]:
+        aid = entry["id"]
+        target = group_ids.get(entry["item"]["group"])
+        expected = set(original[aid]) | {target}
+        if not expected.issubset(current.get(aid) or []):
+            problems += 1
+    return problems
 
 
 def _adopt_foreign(client: AdminClient, plan: list, accounts: list, log, *, verified=None, mirror_upstreams=False) -> dict:
@@ -2353,15 +2477,22 @@ def _adopt_foreign(client: AdminClient, plan: list, accounts: list, log, *, veri
 def _update_body(entry: dict, group_id, enforce_concurrency: bool = False) -> dict:
     wanted, account = entry["item"]["account"], entry["account"]
     kept = entry.get("kept") or _preserved(account, wanted, adopted=bool(entry.get("adopted")))
-    groups = list(account.get("group_ids") or [])
-    if group_id is not None and group_id not in groups:
-        groups.append(group_id)
+    groups = _account_group_ids(account)
+    if groups is None:
+        raise SyncError("账号分组归属无法核实，未生成更新请求。")
+    add_group = group_id is not None and group_id not in groups
+    if set(entry.get("fields", ())) == {"groups"}:
+        if not add_group:
+            raise SyncError("分组变更与当前绑定不符，请重新预演。")
+        return {"group_ids": [*groups, group_id], "confirm_mixed_channel_risk": True}
     desired_status = str((wanted.get("extra") or {}).get("cpa2sub2api_desired_status") or "active")
     body = {"name": wanted["name"], "notes": wanted.get("notes") or "",
             "credentials": _target_credentials(account, wanted, kept),
             "extra": _merged_extra(account.get("extra") or {}, wanted["extra"]),
             "priority": wanted["priority"],
-            "group_ids": groups, "auto_pause_on_expired": False, "confirm_mixed_channel_risk": True}
+            "auto_pause_on_expired": False, "confirm_mixed_channel_risk": True}
+    if add_group:
+        body["group_ids"] = [*groups, group_id]
     if desired_status == "inactive":
         body["status"] = "inactive"
     if kept["name"]:
@@ -2421,6 +2552,7 @@ def _summary(changes: dict, missing_groups: list) -> dict:
     return {"unchanged": len(changes["same"]), "update": len(changes["update"]), "create": len(changes["create"]),
             "delete": len(changes["delete"]), "recover": len(changes["recover"]),
             "untouched_foreign": len(changes["foreign"]), "adopted": sum(1 for e in changes["update"] if e["adopted"]),
+            "unknown_group_membership": len(changes.get("group_membership_unknown", [])),
             "update_fields": fields, "missing_groups": [_group_name(short) for short, _p in missing_groups],
             # 目标账号上不归本工具管、原样留下的内容（各有多少个账号）。
             "kept_on_target": dict(changes.get("kept") or {})}
@@ -2467,8 +2599,8 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
     writes_before = client.writes
     if mirror_upstreams and not adopt:
         raise SyncError("全量上游同步需要核对已有账号的凭据，请去掉 --no-adopt。")
-    accounts = client.accounts()
-    group_ids, missing_groups, previous_groups = _load_groups(client, plan)
+    accounts, previous_groups, group_evidence = _group_snapshot(client)
+    group_ids, missing_groups, unavailable_groups = _plan_groups(previous_groups, plan)
     verified_accounts = set()
     prune_foreign = prune_foreign or mirror_upstreams
     adopted = _adopt_foreign(client, plan, accounts, log, verified=verified_accounts, mirror_upstreams=mirror_upstreams) if adopt else {}
@@ -2501,10 +2633,18 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
         raise SyncError("待删除上游账号已变化，请重新预演。")
     if keep_state:
         changes["recover"] = []
+    unknown_ids = {row["id"] for row in accounts if _account_group_ids(row) is None}
+    unknown_deletes = {row["id"] for row in changes["delete"]} & unknown_ids
     summary = _summary(changes, missing_groups)
+    summary["unknown_delete_membership"] = len(unknown_deletes)
+    summary["unavailable_plan_groups"] = unavailable_groups
+    summary["group_readback_stable"] = group_evidence["ungrouped_query_stable"]
+    summary["group_review_required"] = bool(changes["group_membership_unknown"] or unknown_deletes or
+                                            unavailable_groups or not summary["group_readback_stable"])
     # 地址里若带用户名口令，不进终端输出和同步报告。
     receipt = _report(changes, summary, {"target": _redact_text(client.base), "target_accounts": len(accounts),
                                          "source_accounts": len(plan), "phase": "preview", "upstream_requests": 0})
+    receipt["group_membership_readback"] = group_evidence
     protected = changes["protected_empty_credential_ids"]
     if empty_credential_scopes:
         summary["protected_empty_credentials"] = len(protected)
@@ -2518,6 +2658,8 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
         receipt["mass_delete"] = {"deleting": removed, "managed": managed}
     if not apply:
         return receipt
+    if summary["group_review_required"]:
+        raise SyncError("分组状态、平台或账号归属未核实，未修改目标。请查看同步预演中的分组核对结果。")
     if mass and not allow_mass_delete:
         raise SyncError("本次会删除 %d 个受管账号，目标上一共 %d 个%s。这通常说明 config.yaml 没读全或拿错了文件，"
                         "已停止，未做任何改动。先用 --sync-preview 看完整的删除清单（这种情况下预演会把要删除的账号"
@@ -2564,13 +2706,31 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
         status, data, parsed = client.call("POST", "/admin/groups", {
             "name": _group_name(short), "platform": platform, "rate_multiplier": 1.0,
             "description": "从 CPA %s 段同步的上游" % short, "long_context_pricing_enabled": True})
-        if status == 200 and isinstance(data, dict) and data.get("id"):
+        if (status == 200 and isinstance(data, dict) and type(data.get("id")) is int and data["id"] > 0
+                and data["id"] not in group_ids.values() and data["id"] not in {row["id"] for row in previous_groups}):
             group_ids[short] = data["id"]
             log("  新建分组 %s (id=%s)" % (_group_name(short), data["id"]))
         else:
             errors.append("新建分组 %s 失败：HTTP %s %s" % (_group_name(short), status, str(parsed)[:160]))
+    # Recheck before replacing bindings. The backup call and group creation can take time.
+    if not errors and (missing_groups or any("groups" in row["fields"] for row in changes["update"])):
+        try:
+            current_accounts, current_groups, check = _group_snapshot(client)
+            current_ids, missing, bad = _plan_groups(current_groups, plan)
+            fresh = {row["id"]: row for row in current_accounts}
+            if current_ids != group_ids or missing or bad or not check["ungrouped_query_stable"]:
+                raise SyncError("计划组状态已变化。")
+            for entry in changes["update"]:
+                if "groups" not in entry["fields"]:
+                    continue
+                row = fresh.get(entry["id"], {})
+                if (_account_group_ids(row) != _account_group_ids(entry["account"])
+                        or _marker_identity(row) != _marker_identity(entry["account"])):
+                    raise SyncError("账号绑定已变化。")
+        except SyncError:
+            errors.append("绑定前读回未通过，未执行账号变更，请核对备份后重新预演。")
     if errors:
-        receipt.update(phase="failed", errors=errors)
+        receipt.update(phase="failed", errors=errors, writes=client.writes - writes_before)
         return receipt
 
     done = {"updated": 0, "created": 0, "deleted": 0, "recovered": 0}
@@ -2592,7 +2752,7 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
                         or actual.get("schedulable") is not False):
                     errors.append("未能读回确认账号 #%d 已停用，未修改该账号的凭据。" % entry["id"])
                     continue
-        if fields == {"groups"} and not entry["account"].get("group_ids") and gid is not None:
+        if fields == {"groups"} and entry["account"].get("group_ids") == [] and gid is not None:
             bind.setdefault(gid, []).append(entry)
         elif fields == {"priority"}:
             shift.setdefault(entry["item"]["account"]["priority"], []).append(entry)
@@ -2656,9 +2816,20 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
             errors.append("调整 529 过载冷却失败：HTTP %s %s" % (status, str(parsed)[:160]))
 
     # 密钥轮换分两次写入。先在目标读回接替账号及其设置，再撤下旧账号。
-    if changes["delete"] and not errors and (mirror_upstreams or changes["create"] or changes["update"] or recover_ids):
+    if changes["delete"] and not errors:
         try:
-            latest_accounts = client.accounts()
+            latest_accounts, latest_groups, latest_readback = _group_snapshot(client)
+            latest_ids, missing, bad = _plan_groups(latest_groups, plan)
+            if (latest_ids != group_ids or missing or bad or not latest_readback["ungrouped_query_stable"]
+                    or _binding_problems(accounts, latest_accounts, changes, group_ids)):
+                raise SyncError("删除前分组核对未通过。")
+            original = {row["id"]: row for row in accounts}
+            latest = {row["id"]: row for row in latest_accounts}
+            for doomed in changes["delete"]:
+                aid = doomed["id"]
+                if (aid not in latest or _account_group_ids(latest[aid]) != _account_group_ids(original[aid])
+                        or _marker_identity(latest[aid]) != _marker_identity(original[aid])):
+                    raise SyncError("删除前账号或绑定已变化。")
             latest_adopt = _adopt_foreign(client, plan, latest_accounts, log, mirror_upstreams=True) if mirror_upstreams and adopt else {}
             before_delete = classify(plan, latest_accounts, group_ids, adopt=latest_adopt, enforce_concurrency=enforce_concurrency,
                                      rules=rules, empty_credential_scopes=empty_credential_scopes, mirror_upstreams=mirror_upstreams)
@@ -2670,7 +2841,8 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
         removable_ids = {row["id"] for row in before_delete["delete"]}
         if prune_foreign:
             removable_ids.update(row["id"] for row in before_delete["foreign"])
-        if before_delete["create"] or before_delete["update"] or (not keep_state and before_delete["recover"]):
+        if (before_delete["create"] or before_delete["update"] or before_delete["group_membership_unknown"]
+                or (not keep_state and before_delete["recover"])):
             errors.append("删除前读回仍有应新增、更新或恢复的账号。")
         elif protected != before_delete["protected_empty_credential_ids"]:
             errors.append("删除前读回的空密钥保护清单已变化。")
@@ -2698,14 +2870,25 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
             else:
                 errors.append("删除 #%s 失败：HTTP %s %s" % (row["id"], status, str(parsed)[:160]))
 
-    final_accounts = client.accounts()
+    try:
+        final_accounts, final_groups, final_group_evidence = _group_snapshot(client)
+        final_group_ids, final_missing, final_unavailable = _plan_groups(final_groups, plan)
+        after = classify(plan, final_accounts, final_group_ids, enforce_concurrency=enforce_concurrency,
+                         rules=rules, empty_credential_scopes=empty_credential_scopes, mirror_upstreams=mirror_upstreams)
+    except SyncError:
+        receipt.update(phase="verify_failed", done=done, writes=client.writes - writes_before,
+                       errors=[*errors, "写入后无法核实分组和账号，请先查看备份及现状再重试。"])
+        return receipt
     remaining_ids = {account["id"] for account in final_accounts}
     done["deleted"] = len(acknowledged_deletes - remaining_ids)
     still_present = sorted(acknowledged_deletes & remaining_ids)
     if still_present:
         errors.append("目标已应答删除，但读回仍有 %d 个对应账号；请核对报告中的 still_present_delete_ids。" % len(still_present))
-    after = classify(plan, final_accounts, group_ids, enforce_concurrency=enforce_concurrency,
-                     rules=rules, empty_credential_scopes=empty_credential_scopes, mirror_upstreams=mirror_upstreams)
+    binding_problems = _binding_problems(accounts, final_accounts, changes, group_ids)
+    if (final_group_ids != group_ids or final_missing or final_unavailable or binding_problems
+            or not final_group_evidence["ungrouped_query_stable"] or after["group_membership_unknown"]):
+        errors.append("写入后账号归属、原有绑定或计划组状态未通过读回核验。")
+    receipt["group_membership_verify"] = dict(final_group_evidence, missing_bindings=binding_problems)
     leftover = _summary(after, [])
     ok = not errors and not after["update"] and not after["create"] and not after["delete"] and (keep_state or not after["recover"])
     if prune_foreign and after["foreign"]:
@@ -2713,7 +2896,7 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
     if empty_credential_scopes:
         ok = ok and protected == after["protected_empty_credential_ids"]
     receipt.update(phase="complete" if ok else "verify_failed", done=done, errors=errors, writes=client.writes - writes_before,
-                   verify={k: leftover[k] for k in ("unchanged", "update", "create", "delete", "recover", "untouched_foreign")},
+                   verify={k: leftover[k] for k in ("unchanged", "update", "create", "delete", "recover", "untouched_foreign", "unknown_group_membership")},
                    still_different=[{"id": e["id"], "name": e["name"], "fields": e["fields"]} for e in after["update"]][:20])
     if still_present:
         receipt["verify"]["still_present_delete_ids"] = still_present
@@ -2735,6 +2918,10 @@ def _print_sync(receipt: dict, log=print) -> None:
         log("  空密钥可能对应 %d 个目标账号，已保留；完整账号 ID 见同步报告。" % len(protected))
     if receipt.get("empty_plan_guard") and receipt.get("phase") == "preview":
         log("  未读到有效上游，执行空计划需 --allow-mass-delete 确认。空密钥可能对应的账号仍保留。")
+    if plan.get("group_review_required"):
+        log("  分组核对未通过，无法执行。计划内归属未知 %d，待删除归属未知 %d，停用或平台不匹配 %d，未分组复核稳定 %s。" % (
+            plan.get("unknown_group_membership", 0), plan.get("unknown_delete_membership", 0),
+            len(plan.get("unavailable_plan_groups", {})), plan.get("group_readback_stable")))
     if plan["missing_groups"]:
         log("  将新建分组：" + "、".join(plan["missing_groups"]))
     kept = plan.get("kept_on_target") or {}

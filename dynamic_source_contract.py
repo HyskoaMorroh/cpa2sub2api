@@ -698,7 +698,8 @@ def _smart_git_revision(source, fetch):
 
 def resolve_revision(source, fetch=public_source_http):
     """Resolve the requested branch/tag to one commit before reading any file."""
-    if source.get("ref") == "latest":
+    published_release = source.get("ref") == "latest"
+    if published_release:
         # "latest" means the current published release when one exists.  Keep
         # HEAD as the fallback for repositories that do not publish releases.
         try:
@@ -712,22 +713,40 @@ def resolve_revision(source, fetch=public_source_http):
             message = str(error)
             if message == "public source unavailable (HTTP 404)":
                 source = dict(source, ref="HEAD")
+                published_release = False
             elif message in ("public source unavailable (HTTP 403)",
                              "public source unavailable (HTTP 429)",
                              "public source request failed"):
                 source = dict(source, ref=_release_page_tag(source, fetch))
             else:
                 raise
+    requested = source["ref"]
+    # Resolve published releases in the tag namespace even if a namesake branch exists.
+    lookup_ref = "refs/tags/" + requested if published_release else requested
+    pinned = re.fullmatch(r"[0-9a-fA-F]{40}", lookup_ref)
+    if pinned and lookup_ref == "0" * 40:
+        raise ContractError("official revision cannot be the null object")
     try:
-        text = _get(fetch, "https://api.github.com/repos/" + source["repo"] + "/commits/" + urllib.parse.quote(source["ref"], safe=""))
+        text = _get(fetch, "https://api.github.com/repos/" + source["repo"] + "/commits/" + urllib.parse.quote(lookup_ref, safe=""))
     except ContractError as error:
         head_rejected = source["ref"] == "HEAD" and str(error) == "public source unavailable (HTTP 422)"
         if not head_rejected and str(error) not in ("public source unavailable (HTTP 403)", "public source unavailable (HTTP 429)", "public source request failed"):
             raise
-        return _smart_git_revision(source, fetch)
+        if pinned:
+            # A pinned release can disappear from advertised refs as a branch
+            # advances. Verify its exact public object and tree, never a new HEAD.
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", source["repo"]) or ".." in source["repo"]:
+                raise ContractError("invalid official repository for pinned revision")
+            revision = {"repo": source["repo"], "ref": requested, "commit": lookup_ref.lower(),
+                        "commit_date_utc": None, "revision_transport": "official_git_tree"}
+            _public_git_tree(source, revision)
+            return revision
+        revision = _smart_git_revision(dict(source, ref=lookup_ref), fetch)
+        return dict(revision, ref=requested)
     value = _json(text)
     sha = value.get("sha")
-    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+    if (not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
+            or sha == "0" * 40 or (pinned and sha != lookup_ref.lower())):
         raise ContractError("official revision did not resolve to a commit SHA")
     commit = value.get("commit")
     if not isinstance(commit, dict) or not isinstance(commit.get("committer"), dict):

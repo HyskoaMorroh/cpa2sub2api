@@ -138,6 +138,12 @@ echo "ready $candidate_commit"
         preflight = script[script.index('log "candidate images pulled; running config-sync release preflight"'):script.index('preflight_sha=')]
         self.assertNotIn('runtime_check idle', preflight)
         self.assertNotIn('config_sync_busy', preflight)
+        command_start = script.index('if ! CPA2SUB2API_CONFIG_SYNC_IMAGE=', script.index('preflight_sha='))
+        command = script[command_start:script.index('; then', command_start)]
+        self.assertIn('--keep-forced-alias-plain', command)
+        self.assertNotIn('--sync', command)
+        self.assertIn('--direct', command)
+        self.assertIn('CPA2SUB2API_OFFICIAL_RUNTIME_STATE=/tmp/', command)
 
     def test_runtime_health_gate_requires_idle_then_matching_commits(self):
         import json

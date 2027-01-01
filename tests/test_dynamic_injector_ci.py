@@ -9,12 +9,14 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -529,7 +531,7 @@ class UpstreamResolverInjectorTests(unittest.TestCase):
             "injector_commit": "d" * 40,
         })
         self.assertEqual(revisions, [
-            {"repo": "example/cpa", "ref": "v9.9.9"},
+            {"repo": "example/cpa", "ref": "refs/tags/v9.9.9"},
             {"repo": "example/sub2api", "ref": "HEAD"},
             {"repo": "example/cpamp", "ref": "HEAD"},
             {"repo": "example/injector", "ref": "HEAD"},
@@ -885,6 +887,13 @@ class InjectorArtifactVerifierTests(FixtureMixin, unittest.TestCase):
         cls.verifier = load_script("verify_injector_artifact.py")
 
     def setUp(self):
+        # Only synthetic repositories belong to this fixture. On Windows a
+        # prior environment restore can lose empty inherited Git configuration
+        # values while leaving the count in place for child processes.
+        isolated_git = patch.dict(os.environ, {"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_GLOBAL": os.devnull,
+                                               "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
+        isolated_git.start()
+        self.addCleanup(isolated_git.stop)
         temporary = tempfile.TemporaryDirectory(prefix="cpa2sub2api-injector-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)

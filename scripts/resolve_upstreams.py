@@ -103,7 +103,8 @@ def resolve_upstreams(
     if not isinstance(release_tag, str) or not TAG_RE.fullmatch(release_tag):
         raise ValueError("CLIProxyAPI latest release tag is invalid")
 
-    cpa = revision_resolver({"repo": repos["CPA_REPO"], "ref": release_tag})
+    # The release API names a tag. A branch with the same name is unrelated.
+    cpa = revision_resolver({"repo": repos["CPA_REPO"], "ref": "refs/tags/" + release_tag})
     sub2api = revision_resolver({"repo": repos["SUB2API_REPO"], "ref": "HEAD"})
     cpamp = revision_resolver({"repo": repos["CPAMP_REPO"], "ref": "HEAD"})
     outputs = {

@@ -1096,7 +1096,7 @@ while :; do
       -e CPA_SOURCE_REF="$candidate_commit" -e CPA2SUB2API_ALLOW_SOURCE_PIN=1 \
       -e CPA2SUB2API_OFFICIAL_RUNTIME_STATE=/tmp/cpa2sub2api-preflight-official-state \
       --entrypoint python cpa2sub2api-config-sync \
-      /app/build_sub2api_release.py --direct \
+      /app/build_sub2api_release.py --direct --keep-forced-alias-plain \
       --config /app/config.yaml --output /tmp/preflight-release.json; then
     log "preflight failed; current containers remain untouched"
     discard_candidates

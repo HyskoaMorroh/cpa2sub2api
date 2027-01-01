@@ -23,7 +23,8 @@ import official_cpa_runtime as runtime
 REVIEWED = dynamic.load_reviewed_bundle()["contracts"]
 CONTRACT = {
     "refs": {release.SUB2API_REPO: "v9.9.9", release.CPA_REPO: "v9.9.9"},
-    "platforms": {"PlatformAnthropic": "anthropic", "PlatformOpenAI": "openai"},
+    "platforms": {"PlatformAnthropic": "anthropic", "PlatformOpenAI": "openai",
+                  "PlatformGemini": "gemini"},
     "header_blocked": {"authorization", "x-api-key", "host", "session_id"},
     "header_platforms": {"anthropic", "openai"},
     "header_limits": {"entries": 64, "name": 200, "value": 8192},
@@ -169,6 +170,29 @@ class ReleaseAcceptanceTests(unittest.TestCase):
         self.assertEqual(second["credentials"]["api_key"], "fixture-2")
         self.assertEqual(second["credentials"]["model_mapping"], {})
         self.assertEqual(second["extra"]["cpa2sub2api_desired_status"], "inactive")
+
+    def test_direct_plan_preserves_source_model_matrix_without_refiltering(self):
+        """The direct sync projects the injector's final list; it must not re-run
+        the retired single-generation/flash-exclusion selector.
+        """
+        source_models = {
+            "codex-api-key": [
+                "gpt-9.2-astra", "gpt-9.1-astra", "gpt-8.0-astra",
+                "gpt-9.2-flash", "gpt-9.1-flash"],
+            "claude-api-key": [
+                "claude-opus-9-1", "claude-sonnet-9-1", "claude-haiku-9-1",
+                "claude-opus-8-0"],
+            "gemini-api-key": [
+                "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.5-flash",
+                "gemini-4.1-flash"],
+        }
+        document = {section: [entry("fixture-model-key", section.replace("-api-key", "") + ".invalid",
+                                    8, models=[{"name": name, "alias": ""} for name in names])]
+                    for section, names in source_models.items()}
+        plan, _bundle = plan_for(document, "native")
+        by_section = {row["section"]: row["account"]["credentials"]["model_mapping"] for row in plan}
+        for section, names in source_models.items():
+            self.assertEqual(by_section[section], {name: name for name in names})
 
     def test_official_mode_builds_generation_for_native_compatible_input(self):
         source = {"codex-api-key": [entry("fixture-1", "one.invalid", 2, headers={"X-Fixture": "test"})]}

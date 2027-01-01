@@ -867,10 +867,25 @@ def _validate_request_relay_authority(reference, bundle, settings):
         raise ValueError("relay generation changed")
 
 
+class _CPAManagementRedirect(urllib.request.HTTPRedirectHandler):
+    """Limit credential-bearing reads to the configured management origin."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            before, after = urlparse(req.full_url), urlparse(newurl)
+            default = {'http': 80, 'https': 443}.get(before.scheme)
+            if (not default or after.scheme != before.scheme or after.hostname != before.hostname
+                    or (after.port if after.port is not None else default) != (before.port if before.port is not None else default)
+                    or after.username is not None or after.password is not None):
+                return None
+        except (TypeError, ValueError):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _http(method, url, headers=None, body=None, timeout=None, retries=None,
           proxy=None, _allow_proxy_fallback=True, probe_settings=None, _admin_request=False,
           probe_authority_url=None, _admin_deadline=None, _admin_origin=None,
-          _admin_progress=None):
+          _admin_progress=None, _response_meta=None):
     """发一个 HTTP 请求，对**瞬时**网络故障自动重试。
 
     timeout / retries 传 None 表示"用配置里的值"：读 settings.json 与环境变量
@@ -969,11 +984,12 @@ def _http(method, url, headers=None, body=None, timeout=None, retries=None,
     # 显式装一个空 ProxyHandler，才是真正的"不走代理"。
     from http_context import VerifiedHTTPSHandler
     https_handler = VerifiedHTTPSHandler()
+    redirect_policy = (_CPAManagementRedirect(),) if _response_meta is not None else ()
     if proxy:
         opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({"http": proxy, "https": proxy}), https_handler)
+            urllib.request.ProxyHandler({"http": proxy, "https": proxy}), https_handler, *redirect_policy)
     else:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), https_handler)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), https_handler, *redirect_policy)
 
     attempts = max(1, int(retries or 1))
     last = None
@@ -983,9 +999,24 @@ def _http(method, url, headers=None, body=None, timeout=None, retries=None,
                                      method=method)
         try:
             with opener.open(req, timeout=timeout) as r:
-                return r.status, r.read().decode("utf-8", "replace")
+                payload = r.read()
+                if _response_meta is not None:
+                    # Hash the wire bytes first. Decoding can change a BOM, newlines or invalid bytes.
+                    tags = r.headers.get_all("ETag", [])
+                    strong = re.fullmatch(r'"([0-9a-fA-F]{64})"', tags[0].strip()) if len(tags) == 1 else None
+                    _response_meta.update(body_sha256=hashlib.sha256(payload).hexdigest(),
+                                          file_sha256=strong[1].lower() if strong else None,
+                                          ambiguous_etag=len(tags)>1)
+                    try:
+                        return r.status, payload.decode("utf-16" if payload.startswith((b'\xff\xfe', b'\xfe\xff')) else "utf-8-sig")
+                    except UnicodeDecodeError:
+                        _response_meta["invalid_encoding"] = True
+                return r.status, payload.decode("utf-8", "replace")
         except urllib.error.HTTPError as ex:
-            body_txt = ex.read().decode("utf-8", "replace")
+            try:
+                body_txt = ex.read().decode("utf-8", "replace")
+            finally:
+                ex.close()
             if ex.code == 429 and _admin_request:
                 error = ApiError(ex.code, "管理接口限流", "<redacted>")
                 error.retry_after = ex.headers.get("Retry-After") if ex.headers else None
@@ -1028,7 +1059,8 @@ def _http(method, url, headers=None, body=None, timeout=None, retries=None,
             try:
                 st, txt = _http(method, url, headers=headers, body=body,
                                 timeout=timeout, retries=1, proxy=fb,
-                                _allow_proxy_fallback=False, _admin_request=_admin_request)
+                                _allow_proxy_fallback=False, _admin_request=_admin_request,
+                                _response_meta=_response_meta)
                 print("    [代理兜底] 直连失败，经代理成功：%s" % url)
                 return st, txt
             except Exception as ex:
@@ -1572,7 +1604,28 @@ def fetch_cpa_text(s):
             "既没有本地 config.yaml，也没有配置 CPA 联网密钥。\n"
             "        请把 config.yaml 放到本工具目录，或在 settings.json 里填 cpa_management_key。")
     hdr = {"Authorization": "Bearer " + key, "X-Management-Key": key}
-    _, raw = _http("GET", base + "/v8/management/config.yaml?raw=true", hdr, timeout=30)
+    def read_config(endpoint, **kwargs):
+        meta = {}
+        _, raw = _http("GET", base + endpoint, hdr, timeout=30, _response_meta=meta, **kwargs)
+        if meta.get("ambiguous_etag") or meta.get("invalid_encoding") or _ != 200:
+            raise RuntimeError("CPA 配置响应状态、编码或 ETag 无法核实。")
+        return raw, meta
+
+    expected = None
+    try:
+        raw, meta = read_config("/v8/management/config.yaml?raw=true")
+    except ApiError as error:
+        if error.status not in (404, 405):
+            raise
+    else:
+        expected = meta.get("file_sha256")
+        if not expected or expected == meta.get("body_sha256"):
+            return raw, base
+    # Some earlier v8 releases ignore raw=true but retain the on-disk ETag.
+    # Never import the transformed view or join responses from different files.
+    raw, meta = read_config("/v0/management/config.yaml", retries=1, _allow_proxy_fallback=False)
+    if any(value and value != meta.get("body_sha256") for value in (expected, meta.get("file_sha256"))):
+        raise RuntimeError("CPA 原始配置与文件 ETag 不一致，已停止读取。请确认配置未在读取期间变更。")
     return raw, base
 
 

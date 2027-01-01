@@ -222,6 +222,9 @@ jobs:
       - name: 上游解析与源码绑定回归
         run: python -m unittest discover -s tests -p test_upstream_ci_scripts.py
 
+      - name: 验证动态来源绑定与管理接口原始配置
+        run: python -m unittest tests.test_dynamic_source_contract tests.test_tool_cpa_management_api tests.test_group_readback tests.test_account_parity
+
       - name: 验证发布树内的网关和配置检查
         run: python -m unittest tests.test_gateway_headers tests.test_preview_gateway_headers tests.test_official_updater_policy tests.test_updater_recovery
 

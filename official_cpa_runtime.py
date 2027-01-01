@@ -106,17 +106,17 @@ _COMPETING_REJECTION = re.compile(
 _IMAGE_AMBIGUOUS = re.compile(
     r'(?:\b(?:per|for|each|every)[\s_-]+|/\s*)(?:(?:the|all|each|entire|whole|single|api|file)[\s_-]+){0,3}'
     r'(?:users?|organi[sz]ations?|orgs?|projects?|keys?|tenants?|workspaces?|teams?|devices?|ips?|groups?|'
-    r'messages?|requests?|batches|batch|accounts?|sessions?|conversations?|calls?|uploads?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)(?![a-z])|'
+    r'messages?|requests?|batches|batch|accounts?|sessions?|conversations?|clients?|calls?|uploads?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)(?![a-z])|'
     r'\b(?:old|previous(?:ly)?|former(?:ly)?|revoked|abolished|obsolete|expired|historical|deprecated|suggest(?:ed|ion)?|across|including\s+(?:all|both|the\s+entire)|per\s+(?:[0-9,]+\s+)?tokens?)\b|\b(?:inactive|example|illustrative|together|(?:all|both)\s+(?:the\s+)?(?:images|files|attachments|pictures))\b|(?:/\s*|\bper\s+)(?:ms|s|secs?|mins?|hrs?|min|h)(?![a-z])|(?:/\s*|每)(?:毫秒|秒|分钟?|小时|天|日|周|月)|(?:已)?过期|没有(?:大小|容量)?上限|[示范]例|举例|废弃|已废|旧版|原先|从前|未生效|无上限|仅供参考|按量计费|合并计算|总共|所有图像|全部图像|\b(?:soft[ _-]+(?:limit|cap)|(?:can|may)\s+be\s+exceeded|(?:permitted|allowed)\s+to\s+exceed|lifted|waived|across\s+(?:the\s+|a\s+)?(?:batch|request|message|images|files|all))\b|不生效|不限(?:制|大小)|整批|软限制|允许超出|'
     r'已(?:被)?(?:移除|去除|撤销|废止|失效|取消|关闭|放宽|废除)|不再(?:生效|限制|适用)|历史值|'
     r'每(?:个|位|一)?(?:用户|组织|项目|账号|账户|密钥|团队|租户|工作区|客户端|设备|请求)|'
-    r'\b(?:no|without|not|unlimited|unrestricted|combined|aggregate|total|overall|'
+    r'\b(?:no|without|not|unlimited|unrestricted|unenforced|ineffective|combined|aggregate|total|overall|'
     r'resolution|pixels?|dimensions?|megapixels?|request\s+(?:body|size|payload)|per\s+(?:api\s+)?request|'
     r'across\s+all|all\s+(?:images|attachments)|recommend(?:ed|ation)?|suggest(?:ed|ion)?|optional|'
     r'(?:is|are|but|still)\s+(?:allowed|supported|accepted|permitted)|format\s+only|advisory|disabled|waived|withdrawn|removed|deactivated|'
     r'(?:per|for|each|every)\s+(?:(?:the|all|each|entire|whole|single|api)\s+){0,3}'
     r'(?:messages?|requests?|batches|batch|accounts?|seconds?|minutes?|hours?|days?|sessions?|conversations?|calls?|uploads?))\b|'
-    r'(?:总大小|总计|所有图片|全部图片|所有图像|全部图像|合计|合并计算|累计|总共|每次请求|不限制|没有限制|无限制|'
+    r'(?:总大小|总计|所有图片|全部图片|所有图像|全部图像|合计|合并计算|累计|总共|每次请求|不限制|没有限制|无限制|不限(?:制|大小|字节)?|未(?:强制|执行|生效)|'
     r'不是单张|并非单张|并非限制|不设上限|仅供参考|建议|推荐|分辨率|像素|取消|停用|已解除|未启用|(?:支持|允许)(?:上传)?(?:单张)?(?:图片|图像)(?:大小)?(?:超过|大于)|(?:可以|仍可|允许)上传|'
     r'每(?:条消息|条信息|批|账户|用户|次调用|个会话|秒|分钟|小时|天|日|周|月))', re.I)
 
@@ -1938,7 +1938,7 @@ class OfficialRuntime:
                         if status >= 400:
                             inspect_error = ((status in (400, 413, 422) and can_check_images) or
                                              (status == 400 and route is not None and body and not effort_retried
-                                              and not replay_vetoed))
+                                              and not replay_vetoed and not image_retried))
                             if callable(getattr(getattr(response, 'content', None), 'at_eof', None)):
                                 if inspect_error:
                                     try:
@@ -1960,7 +1960,7 @@ class OfficialRuntime:
                             # rejects effort "disabled" do we retry this one
                             # request with effort max; compatible routes are never
                             # rewritten and keep native Persistent.
-                            if status == 400 and route is not None and body and not effort_retried and not replay_vetoed:
+                            if status == 400 and route is not None and body and not effort_retried and not replay_vetoed and not image_retried:
                                 persistent_body = _persistent_effort_fallback_body(body, reason)
                                 if persistent_body is not None:
                                     print(f"[runtime] persistent_effort_unsupported model={registered}; retrying once",

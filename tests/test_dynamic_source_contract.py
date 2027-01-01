@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from dynamic_source_contract import CPA_GROUP_EXPANSION_RE, ContractError, derive_model_catalog, resolve_revision
 
@@ -15,7 +16,7 @@ class DynamicSourceContractTests(unittest.TestCase):
             urls.append(url)
             if url.endswith("/releases/latest"):
                 return 200, json.dumps({"tag_name": "v1.2.3"})
-            self.assertTrue(url.endswith("/commits/v1.2.3"))
+            self.assertTrue(url.endswith("/commits/refs%2Ftags%2Fv1.2.3"))
             return 200, self._commit_response("a" * 40)
 
         result = resolve_revision({"repo": "owner/project", "ref": "latest"}, fetch=fetch)
@@ -61,7 +62,7 @@ class DynamicSourceContractTests(unittest.TestCase):
                         return api_status, "{}"
                     if url.endswith("/releases/latest"):
                         return 200, '<meta property="og:url" content="/owner/project/releases/tag/v1.2.4">'
-                    if url.endswith("/commits/v1.2.4"):
+                    if url.endswith("/commits/refs%2Ftags%2Fv1.2.4"):
                         return 403, "{}"
                     if url.endswith("info/refs?service=git-upload-pack"):
                         return 200, advertisement.decode("utf-8")
@@ -71,6 +72,46 @@ class DynamicSourceContractTests(unittest.TestCase):
                 self.assertEqual((result["ref"], result["commit"]), ("v1.2.4", sha))
                 self.assertEqual(result["revision_transport"], "official_smart_git_get")
                 self.assertEqual(len(urls), 4)
+
+    def test_release_never_takes_same_named_branch_or_tag_object(self):
+        def packet(payload):
+            return f"{len(payload)+4:04x}"+payload
+        for tag in (True,False):
+            advertised = (packet('# service=git-upload-pack\n')+'0000'
+                          +packet('a'*40+' refs/heads/v1.2.4\0symref=HEAD:refs/heads/main\n')
+                          +(packet('b'*40+' refs/tags/v1.2.4\n')+packet('c'*40+' refs/tags/v1.2.4^{}\n') if tag else '')+'0000')
+            def fetch(_method,url,**kwargs):
+                if url.endswith('/releases/latest'):
+                    return 200,json.dumps({'tag_name':'v1.2.4'})
+                if url.endswith('info/refs?service=git-upload-pack'):
+                    return 200,advertised
+                return 429,'{}'
+            spec={'repo':'owner/project','ref':'latest'}
+            if tag:
+                self.assertEqual(resolve_revision(spec,fetch=fetch)['commit'],'c'*40)
+            else:
+                with self.assertRaises(ContractError):
+                    resolve_revision(spec,fetch=fetch)
+
+    def test_exact_commits_must_match_and_cannot_be_zero(self):
+        for requested,actual in [('a'*40,'b'*40),('0'*40,'0'*40),('HEAD','0'*40)]:
+            with self.subTest(requested=requested),self.assertRaises(ContractError):
+                resolve_revision({'repo':'owner/project','ref':requested},
+                                 fetch=lambda *a,**kw:(200,self._commit_response(actual)))
+
+    def test_limited_api_proves_a_pinned_commit_after_head_advanced(self):
+        pin='a'*40
+        source={'repo':'owner/project','ref':pin}
+        def fetch(_method,url,**kwargs):
+            if 'api.github.com' in url:
+                return 429,'{}'
+            self.fail('must verify the immutable commit, not a moving ref')
+        with patch('dynamic_source_contract._public_git_tree',return_value=({'file':{}},'b'*40)) as tree:
+            self.assertEqual(resolve_revision(source,fetch=fetch)['commit'],pin)
+            self.assertEqual(tree.call_args.args[1]['commit'],pin)
+        with patch('dynamic_source_contract._public_git_tree',side_effect=ContractError('commit unavailable')):
+            with self.assertRaises(ContractError):
+                resolve_revision(source,fetch=fetch)
 
     def test_latest_rate_limit_rejects_unrelated_release_page(self):
         urls = []

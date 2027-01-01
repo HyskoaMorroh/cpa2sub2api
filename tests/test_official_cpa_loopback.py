@@ -375,11 +375,19 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
                 return web.json_response({}, status=401)
             method, path = request.method, request.match_info["path"]
             if method == "GET":
+                page = int(request.query.get("page", 1))
+                page_size = int(request.query.get("page_size", 200))
+                offset = (page - 1) * page_size
+                listed_accounts = accounts if request.query.get("group") != "ungrouped" else [
+                    account for account in accounts if not account.get("group_ids")]
                 data = {"system/version": {"version": "9.9.9"}, "groups/all": groups,
-                        "accounts": {"items": accounts, "total": len(accounts)},
+                        "groups": {"items": groups[offset:offset + page_size],
+                                   "total": len(groups), "page": page},
+                        "accounts": {"items": listed_accounts[offset:offset + page_size],
+                                      "total": len(listed_accounts), "page": page},
                         "accounts/data": {"accounts": accounts, "proxies": []}}.get(path)
             elif method == "POST" and path == "groups":
-                data = dict(await request.json(), id=len(groups) + 1)
+                data = dict(await request.json(), id=len(groups) + 1, status="active")
                 groups.append(data)
                 writes.append((method, path))
             elif method == "POST" and path == "accounts/batch":
@@ -652,6 +660,32 @@ class OfficialRetryStreamingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls, [None]*expected)
                 self.assertEqual(rsp.headers.getall(marker, []), ['1'] if expected == 2 else [])
 
+    async def test_image_replay_does_not_chain_a_reasoning_compatibility_replay(self):
+        from aiohttp import web
+
+        calls = []
+        failure = {"error": {"message": 'level "disabled" not supported', "param": "reasoning.effort"}}
+
+        async def upstream(request):
+            calls.append((await request.json(), request.headers.get(runtime.PIN_HEADER)))
+            if len(calls) == 1:
+                return web.json_response({"error": {"message": "maximum image size of 16384 bytes"}}, status=413)
+            return web.json_response(failure, status=400)
+
+        with patch(__name__ + '.MODEL', 'gpt-6.3-astra'):
+            client, url, payload = await self.image_fixture(upstream)
+        payload['reasoning'] = {'effort': 'disabled', 'experimental': {'persistent': True}}
+        async with client.post(url, json=payload, headers={'Authorization': 'Bearer fixture-route-token'}) as rsp:
+            self.assertEqual(rsp.status, 400)
+            self.assertEqual(await rsp.json(), failure)
+            self.assertEqual(rsp.headers.get('x-cpa-image-retried'), '1')
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][0], payload)
+        self.assertEqual(calls[1][0]['reasoning'], payload['reasoning'])
+        self.assertNotEqual(calls[0][1], calls[1][1])
+        image_url = calls[1][0]['input'][0]['content'][0]['image_url']
+        self.assertLessEqual(len(base64.b64decode(image_url.split(',')[1])), 16384)
+
     async def test_successful_image_retry_streams_before_upstream_finishes(self):
         import aiohttp
         from aiohttp import web
@@ -702,3 +736,20 @@ class OfficialRetryStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(self.upstream_pins), "both routed attempts must carry a signed request PIN")
         self.assertNotEqual(self.upstream_pins[0], self.upstream_pins[1],
                             "each upstream attempt needs a fresh single-use route PIN")
+
+
+class ImageLimitAmbiguityTests(unittest.TestCase):
+    def test_ambiguous_limit_words_veto_a_single_image_retry(self):
+        for wording in (
+                "maximum image size per API client",
+                "the limit is unenforced",
+                "this wording is ineffective",
+                "图片不限大小",
+                "该限制未生效"):
+            with self.subTest(wording=wording):
+                self.assertIsNotNone(runtime._IMAGE_AMBIGUOUS.search(wording))
+        for wording in (
+                "maximum image size of 16384 bytes",
+                "image exceeds maximum size of 16384 bytes"):
+            with self.subTest(wording=wording):
+                self.assertIsNone(runtime._IMAGE_AMBIGUOUS.search(wording))
