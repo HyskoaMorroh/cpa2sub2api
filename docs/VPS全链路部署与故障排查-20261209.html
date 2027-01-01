@@ -434,7 +434,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <div class="warn" style="margin:0 0 14px"><b>固定规矩（2027-01-01 起）：</b>凡是项目有修改，都必须同步更新本项目图文 HTML 教程（含执行命令、关键证据与至少一张新增/更新图示）；未更新教程视为文档同步未完成，不得宣称完成。详见 <code>AGENTS.md</code>。</div>
 
-<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>cpa-injector v62/v63 修复 Sub2API 缓冲容量耗尽被误报为模型不可用，并在容量重试前主动轮换上游会话键；独立 filter 镜像成功发布并由 ARM1/ARM2 自动升级。详见 <a href="#capacity-rotation-v63-20270101">第 70 节 · 根因、451 项回归、镜像回执与边界</a>。</div>
+<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>Codex 的 <code>Giving this request a little extra thought</code> 是官方 transient safety buffering 等待提示，不是错误或自动降智；erchian 线程仍为 <code>gpt-6.3-astra / persistent</code>，无 <code>model/rerouted</code>、无 WARN/ERROR；ARM1 filter v63 对应窗口 43 个请求全部成功、0 重试。只有手动 Retry 并确认才会切换为可能较弱的更快模型。详见 <a href="#safety-buffering-20270101">第 71 节 · 安全缓冲诊断、证据与边界</a>；此前 v63 容量修复见 <a href="#capacity-rotation-v63-20270101">第 70 节</a>。</div>
 
 <div class="note" style="margin:0 0 14px"><b>2026-12-28 历史更新：</b>41a4040 已自动升级成功（14:20:53）；新增 <a href="#troubleshooting-20261228">自助排障手册（以后先照这个做）</a>、独立页 <a href="故障自救手册-20261228.html">《故障自救手册》</a>，以及 <a href="#incident-20261228">连串故障全复盘</a>、<a href="#fault-tolerance-20261228">高容错与镜像更新</a>、<a href="#menu-defaults-20261228">工具箱 28 推荐预设</a>。</div><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive，不作为操作入口。</div>
 
@@ -444,7 +444,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
 
-<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span><span class="badge">2027-01-01 v63 · 容量误报与主动轮换</span></div>
+<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span><span class="badge">2027-01-01 v63 · 容量误报与主动轮换</span><span class="badge">2027-01-01 安全缓冲 · 非错误/非降智</span></div>
 
 </section>
 
@@ -491,6 +491,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 <a href="#continuity-replay-20261231"><span>排障</span><b>原会话中断与图片重试</b><small>先看输出，再核对上限</small></a>
 <a href="#session-commands-20270101"><span>2027</span><b>最终审计 · v61 / v8.2.0 自动晋级</b><small>执行命令 · 4 张图示 · 标签漂移恢复 · 边界</small></a>
 <a href="#capacity-rotation-v63-20270101"><span>2027</span><b>容量误报 · v63 会话轮换</b><small>451 回归 · 镜像回执 · 双臂自动升级 · 边界</small></a>
+<a href="#safety-buffering-20270101"><span>客户端</span><b>安全缓冲等待 ≠ 降智</b><small>model/safetyBuffering · 无 reroute · 超大线程 · 官方依据</small></a>
 </nav>
 
 
@@ -7615,5 +7616,64 @@ systemctl is-enabled filter-auto-update.timer</code></pre>
 <li><b>上游与回滚：</b>Wei-Shaw/sub2api#9265 仍 open；本次未修改 Sub2API 或其账号配置，未删除账号 4303。回滚原则是回退 cpa-injector 提交并由 CI 重新发布新的 latest 摘要，不把生产 tag 写死成旧版本。</li>
 </ul>
 <p>完整材料：<a href="Sub2API缓冲容量耗尽误报模型不可用与v63会话轮换-20270101.md">Sub2API 缓冲容量耗尽误报模型不可用与 v63 会话轮换</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a>。</p>
+</section>
+<section id="safety-buffering-20270101" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
+<style>#safety-buffering-20270101 pre, #safety-buffering-20270101 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+<h3>71. 2027-01-01 · Codex 安全缓冲等待提示与“降智”误判</h3>
+<div class="note"><b>固定规矩（2027-01-01 起）：</b>本次排障结论和操作边界必须同步到图文 HTML 教程；没有代码、配置或镜像修改，也不得跳过教程更新。涉及的官方文案、本地证据、命令和边界如下。</div>
+<p>本页从 cpa2sub2api 远端发布与验收视角记录 Codex Desktop 在 <code>6.3 Astra Persistent</code> 下显示 <code>Giving this request a little extra thought</code> 的排查结论。它是 Codex 官方 transient safety buffering 的等待提示，不是错误或自动降智；ARM1 的过滤器 v63 在对应窗口没有错误和重试。</p>
+<div class="ok"><b>结论：</b>Codex 客户端通过 <code>model/safetyBuffering/updated</code> 事件显示 <code>safetyBuffering.*</code> 等待卡片。erchian 线程在 10:32:32–33Z 捕获到 3 次该事件，日志全程为 <code>gpt-6.3-astra</code> + <code>reasoning_effort=persistent</code>，无 <code>model/rerouted</code>，该线程 10:28:20–10:35:00Z WARN/ERROR 为 0；ARM1 filter v63 在 10:30:00–10:34:30Z 完成 <b>43 个请求全部成功</b>，HTTP/流错误 0、重试 0、会话轮换 0。线程约 432.5MB、累计约 11.35 亿 tokens，10:33:58Z 自动压缩 scope 971,989 超过 900,000，触发 MidTurn auto-compact。只有手动点击 Retry 并确认才可能切到较弱的更快模型。本次未修改 cpa2sub2api / cpa-injector 代码、Sub2API、Nginx、runtime 或镜像，也未发起新的计费请求。</div>
+
+<h4>一、图示：安全缓冲提示与可选重试</h4>
+<figure style="margin:16px 0"><img src="images/codex-safety-buffering-vs-downgrade-20270101.svg" style="width:100%;height:auto" alt="Codex 安全缓冲等待提示诊断图：上游 Responses API 的 transient safety buffering 经 Codex app-server 的 model/safetyBuffering/updated 事件到前端 safetyBuffering UI；Dismiss/继续等待保持当前 6.3 Astra Persistent，Retry 确认后才会换更快但可能较弱的模型。本次日志 10:32:32Z 有事件、无 model/rerouted、无 WARN/ERROR、过滤器 43 成功 0 错误/重试；线程约 432MB、累计 11.35 亿 tokens 并触发 MidTurn auto-compact。"><figcaption class="muted small">图 1 · Codex 官方安全缓冲等待提示的链路与证据。当前模型未自动切换；只有点击 Retry 并确认，才会把当前尝试替换为更快且可能较弱的模型。</figcaption></figure>
+
+<h4>二、现场证据与远端验收</h4>
+<table>
+<tr><th style="width:22%">证据</th><th>本次观察</th></tr>
+<tr><td>截图</td><td>2027-01-01T18:32:55+08:00 左右显示 <code>Giving this request a little extra thought</code>、<code>Retry</code>、<code>Dismiss</code>；底部模型仍为 <code>6.3 Astra Persistent</code>，输入区仍有停止按钮，回合仍在运行。</td></tr>
+<tr><td>Codex 客户端</td><td><code>OpenAI.Codex 26.1218.14179.0</code>，CLI <code>codex-cli 0.180.0</code>。<code>codex.exe</code>/<code>webview.asar</code> 均含 <code>safetyBuffering.*</code> 与 <code>model/safetyBuffering/updated</code>；Retry 确认框标题为“Stop this attempt and retry?”，并提示 faster model 可能复杂任务能力较弱。</td></tr>
+<tr><td>Codex 日志</td><td>10:32:32Z（两次）与 10:32:33Z（一次）记录 <code>model/safetyBuffering/updated</code>；该线程无 <code>model/rerouted</code>、无 WARN/ERROR；请求日志均为 <code>gpt-6.3-astra</code> / <code>persistent</code>。</td></tr>
+<tr><td>ARM1 filter v63</td><td>injector <code>1b0f04a…</code>；10:30:00–10:34:30Z：<code>request-finished success=43</code>、<code>failed=0</code>、<code>http-error + stream-error=0</code>、<code>retry-scheduled=0</code>、<code>availability-session-rotated=0</code>。该窗口没有过滤器重试/错误。</td></tr>
+<tr><td>线程规模</td><td>rollout 约 432,547,247 bytes；累计总用量约 11.35 亿 tokens；最近单次输入约 15 万 tokens；10:33:58Z 记录 <code>run_auto_compact{reason=ContextLimit phase=MidTurn}</code>，auto-compact scope 971,989，limit 900,000。</td></tr>
+<tr><td>远端状态</td><td>双臂 filter 保持 v63、injector <code>1b0f04a…</code>、healthy；Nginx 哈希保持；本次无新镜像、无 CI 构建、无 config-sync/runtime 变更。</td></tr>
+</table>
+
+<h4>三、官方依据与判断</h4>
+<ul>
+<li><a href="https://help.openai.com/en/articles/20001326-additional-safety-checks-for-biological-and-cybersecurity-requests-in-chatgpt-codex-and-the-api">OpenAI Help 20001326</a>：某些请求会进行额外自动安全检查，可能让响应更慢；等待时无需操作；提示本身不代表违规；如果内容不能安全展示，产品可能不返回内容。</li>
+<li><a href="https://github.com/openai/codex/blob/main/codex-rs/tui/src/chatwidget/safety_buffering.rs">openai/codex safety_buffering.rs</a> 定义活动回合的 safety-buffering 提示/重试确认 UI；<a href="https://github.com/openai/codex/pull/30490">PR #30490</a> 已合并，用于在回合终态清除提示。</li>
+<li>当前请求仍是 <code>gpt-6.3-astra</code> + <code>persistent</code>，没有 <code>model/rerouted</code>；只有手动 Retry 并确认“Stop and retry”才会切到更快、可能较弱的模型，因此这不是自动降智。</li>
+<li>如果回合结束（停止按钮消失）后提示仍不消失，才可能是客户端 UI 状态问题；可参考 <a href="https://github.com/openai/codex/issues/50924">openai/codex#50924</a> 并重启/更新 Codex。本轮截图尚未观察到该条件。</li>
+<li>本地日志不保存 <code>useCases</code>/<code>reasons</code>/<code>fasterModel</code> 具体值，无法判断本次具体安全分类或点名更快模型；官方帮助关于生物/网络安全类请求的描述不等同于违规认定。</li>
+</ul>
+
+<h4>四、只读验收命令</h4>
+<pre><code># ARM1 对应窗口：应无错误/重试，完成项均为 success
+docker logs --since 2027-01-01T10:30:00Z --until 2027-01-01T10:34:30Z deploy-cpa2sub2api-filter-1 2>&1 | grep -E '"event":"(http-error|stream-error|retry-scheduled|request-finished)"' | tail -20
+
+# 双臂仍应为 v63/healthy（只读）
+docker inspect deploy-cpa2sub2api-filter-1 --format '{{.State.Status}} {{.State.Health.Status}} {{.Image}}'
+docker inspect cpa2sub2api-filter --format '{{.State.Status}} {{.State.Health.Status}} {{.Image}}'
+
+# 本机模型与安全缓冲/模型重排日志（不输出密钥）
+Select-String C:\Users\devin\.codex\config.toml -Pattern '^\s*(model|model_provider|base_url)\s*='
+@'
+import sqlite3, datetime
+p = r"C:\Users\devin\.codex\logs_2.sqlite"
+c = sqlite3.connect("file:" + p.replace("\\", "/") + "?mode=ro", uri=True)
+for ts, level, body in c.execute("select ts, level, feedback_log_body from logs where feedback_log_body like '%safetyBuffering%' or feedback_log_body like '%model/rerouted%' order by ts desc limit 20"):
+    print(datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).isoformat(), level, body[:180])
+'@ | python -</code></pre>
+<p>本次结果：ARM1 filter 窗口 43 成功、0 失败、0 错误、0 重试；Codex 日志 3 条安全缓冲事件、0 条 model/rerouted、线程 WARN/ERROR 0。日志表为环形缓存，事件可能很快被挤出，复现需尽快查询。</p>
+
+<h4>五、处理建议、边界与发布影响</h4>
+<ul>
+<li><b>正确操作：</b>继续等待或点 Dismiss，当前模型保持 <code>6.3 Astra Persistent</code>；不要随意点 Retry。Retry 会确认替换当前尝试并改用可能较弱的更快模型，只有速度优先时才选。</li>
+<li><b>超长线程：</b>该线程约 432.5MB、累计约 11.35 亿 tokens，自动压缩 scope 971,989 已超过 900,000 阈值；可在回合结束后新开会话交接摘要，或等待 MidTurn auto-compact 完成。它能减少等待，但不会取消上游安全检查，也不是修复“降智”的模型切换。</li>
+<li><b>不要隐藏安全提示：</b>本轮未在 relay/过滤器层剥离 <code>x-codex-safety-buffering-*</code> 头部或 SSE <code>safety_buffering</code> 字段；剥离不会缩短检查或提高速度，只会隐藏官方通知。</li>
+<li><b>没有代码/镜像变更：</b>cpa2sub2api 未修改 filter、runtime、config-sync、Nginx、CPAMP，也未触发 CI/构建或重新部署；双臂仍为 v63，状态 healthy。此次为诊断与文档更新，无重部署回滚。</li>
+<li><b>证据边界：</b>没有发起新计费请求；没有证据表明提示在回合结束后永久驻留；若实际观察到结束时仍不消失，另行按 Codex 客户端 UI 问题排查。当前直接证据只能说明安全缓冲事件、模型未变、过滤器无错误/重试、线程正处超长上下文自动压缩窗口。</li>
+</ul>
+<p>完整材料：<a href="Codex安全缓冲等待提示与降智误判-20270101.md">Codex 安全缓冲等待提示与“降智”误判</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a>。官方参考：<a href="https://help.openai.com/en/articles/20001326-additional-safety-checks-for-biological-and-cybersecurity-requests-in-chatgpt-codex-and-the-api">OpenAI Help 20001326</a> · <a href="https://github.com/openai/codex/blob/main/codex-rs/tui/src/chatwidget/safety_buffering.rs">safety_buffering.rs</a>。</p>
 </section>
 </body></html>
