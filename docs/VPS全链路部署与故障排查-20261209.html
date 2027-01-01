@@ -432,7 +432,11 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <div class="wrap" id="top">
 
-<div class="note" style="margin:0 0 14px"><b>2026-12-28 最新更新：</b>41a4040 已自动升级成功（14:20:53）；新增 <a href="#troubleshooting-20261228">自助排障手册（以后先照这个做）</a>、独立页 <a href="故障自救手册-20261228.html">《故障自救手册》</a>，以及 <a href="#incident-20261228">连串故障全复盘</a>、<a href="#fault-tolerance-20261228">高容错与镜像更新</a>、<a href="#menu-defaults-20261228">工具箱 28 推荐预设</a>。</div><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive，不作为操作入口。</div>
+<div class="warn" style="margin:0 0 14px"><b>固定规矩（2027-01-01 起）：</b>凡是项目有修改，都必须同步更新本项目图文 HTML 教程（含执行命令、关键证据与至少一张新增/更新图示）；未更新教程视为文档同步未完成，不得宣称完成。详见 <code>AGENTS.md</code>。</div>
+
+<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>cpa2sub2api 97f89e5 完成 v8.2.0 上游兼容、GitHub API 限流回退与发布就绪屏障；ARM1 runtime/config-sync/updater 晋级到 97f89e5，CLIProxyAPI v8.2.0、193 路由，config-sync targets_synced=true，CPAMP 控制面 v2.0.3 active slot。详见 <a href="#final-audit-20270101">最终审计</a> 与 <a href="#session-commands-20270101">执行命令、4 张图示与图文验收</a>。</div>
+
+<div class="note" style="margin:0 0 14px"><b>2026-12-28 历史更新：</b>41a4040 已自动升级成功（14:20:53）；新增 <a href="#troubleshooting-20261228">自助排障手册（以后先照这个做）</a>、独立页 <a href="故障自救手册-20261228.html">《故障自救手册》</a>，以及 <a href="#incident-20261228">连串故障全复盘</a>、<a href="#fault-tolerance-20261228">高容错与镜像更新</a>、<a href="#menu-defaults-20261228">工具箱 28 推荐预设</a>。</div><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive，不作为操作入口。</div>
 
 <section class="hero">
 
@@ -440,7 +444,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
 
-<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span></div>
+<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span></div>
 
 </section>
 
@@ -485,6 +489,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
   </div>
 
 <a href="#continuity-replay-20261231"><span>排障</span><b>原会话中断与图片重试</b><small>先看输出，再核对上限</small></a>
+<a href="#session-commands-20270101"><span>2027</span><b>最终审计 · v61 / v8.2.0 自动晋级</b><small>执行命令 · 4 张图示 · 标签漂移恢复 · 边界</small></a>
 </nav>
 
 
@@ -7414,5 +7419,136 @@ document.querySelectorAll('pre').forEach(function(pre){var b=document.createElem
 <li><strong>边界：</strong>不能宣称整仓库等价。独立客户端、终端/桌面接管、完整管理前端未移植；当前非缓冲请求在已交付输出后无法无损续写（下一轮自动学习缓冲）；配额/账单、无效凭证为终态；未做同流量 A/B 压测，不声明具体性能数值不变。</li>
 </ul>
 <p>完整矩阵、测试与时间线见 <a href="最终功能差异审计与验收-20270101.md">最终功能差异审计与验收</a> 与 <a href="dynamic-source-contracts.md#2027-01-01-发布自动晋级与远端验收">动态源码兼容复核</a>。</p>
+</section>
+<section id="session-commands-20270101" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
+<style>#session-commands-20270101 pre, #session-commands-20270101 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+<h3>69. 2027-01-01 · 会话全文、执行命令、上游契约与图文验收</h3>
+<div class="note"><b>固定规矩（2027-01-01 起）：</b>本项目任何修改（代码、测试、配置、脚本、规则、文档、版本、镜像、部署/回滚等）都必须同步更新本图文 HTML 教程，并包含本次执行命令、关键输出/时间线和至少一张新增或更新图示；未更新教程视为文档同步未完成，不得宣称完成。规则已写入 <code>AGENTS.md</code>，两个项目同时涉及修改时两个 HTML 教程都要更新。</div>
+<p>本节记录 2027-01-01 这次会话的完整材料：最新上游解析、v8.2.0 管理 API 迁移、GitHub API 限流时官方 release 页回退、发布就绪屏障与准入锁修复、CI、镜像构建、ARM1 official runtime 自动晋级、标签漂移恢复、双臂 filter v61 升级以及最终验收。提交号和镜像摘要均为本次实测回执，后续构建仍在线解析最新上游。</p>
+<div class="ok"><b>结果摘要：</b>代码提交 <code>97f89e5</code>，文档提交 <code>c4aff39</code>、<code>7ddb96a</code>；GitHub Actions run <code>53106302199</code> 的 Python 3.9/3.12/3.13 测试矩阵、build、filter、config-sync 全部成功；相关 64 项测试通过（2 项按环境跳过），在线契约核对 <b>25</b> 条源码记录。ARM1 runtime/config-sync/updater 均晋级到 revision <code>97f89e5</code>；runtime <code>/health</code> ready，CLIProxyAPI 三处 commit 均为 <code>96d7d7bb…</code>（v8.2.0），193 路由；config-sync ready、<code>targets_synced=true</code>；CPAMP 控制面显示 <code>running_version=v2.0.3</code>、<code>active_slot=v2.0.3</code>（base image v2.0.2）。</div>
+
+<h4>一、图示：v8.2.0 上游解析、契约校验与四镜像绑定</h4>
+<figure style="margin:16px 0"><img src="images/v82-upstream-contract-chain-20270101.svg" style="width:100%;height:auto" alt="v8.2.0 上游解析、契约校验与四镜像绑定示意图：CLIProxyAPI v8.2.0 96d7d7bb、CPAMP v2.0.3 bf2cc8ac、Sub2API v0.2.34 73c6954c 与 cpa-injector e3c50f2；在线解析后核对 25 条源码记录，构建 runtime、config-sync、updater、filter 镜像。"><figcaption class="muted small">图 1 · 上游解析、契约校验与四镜像绑定。GitHub API 403/429/网络失败时读取官方 <code>/releases/latest</code> 页面并校验 canonical 仓库与 tag；失败关闭，不使用离线桌面副本代替。</figcaption></figure>
+
+<h4>二、上游变化与本次修复</h4>
+<ul>
+<li><b>CLIProxyAPI v8.2.0：</b>退役 core 内置 <code>/v0/management</code>；<code>tool.py</code> 的远程配置读取改为 <code>GET /v8/management/config.yaml?raw=true</code>，保留本地 <code>config.yaml</code> 优先、认证头和 30 秒超时。</li>
+<li><b>GitHub API 限流回退：</b><code>dynamic_source_contract.py</code> 在 release API 返回 403/429 或网络失败时读取 <code>https://github.com/{owner}/{repo}/releases/latest</code>，要求唯一 <code>og:url</code> 指向精确仓库和有效 tag，再解析官方 commit；页面缺失、歧义、跨仓库或未覆盖错误仍失败关闭。commit API 受限时使用 Git smart refs；无 release 的仓库仍保留原 HEAD 路径。</li>
+<li><b>发布就绪屏障：</b>晋级在 <code>promote_candidate</code> 完成后记录 readiness cutoff；回滚在旧实例重建后记录；恢复按当前容器对单独记录。cutoff 取秒级时间加 1 秒，只接受新容器启动后写入的 <code>ready</code> 状态，防止排空期间旧 config-sync 的写入被误认为新版本就绪。</li>
+<li><b>准入锁竞态：</b>runtime 获取共享 admission lease 时保持 drain 探测锁直到 admission 已持有，避免两者之间被 updater 插入排空意图；未成功时关闭句柄并失败关闭。</li>
+<li><b>config-sync 实例身份：</b>新增 <code>sync_instance</code>（container ID + StartedAt + Running）并在晋级、回滚、恢复与就绪验收时复核，防止旧实例状态被误认为新实例。</li>
+<li><b>Sub2API v0.2.34：</b>渠道级 <code>model_not_found</code> 404 只说明当前 Key/渠道/模型路由未通过，本项目仍按单模型短暂冷却并继续选择，不启用一次错误永久停用账号。</li>
+<li><b>Pirten v61 filter：</b>cpa-injector <code>ca3f618</code>/<code>e3c50f2</code> 兼容 <code>sessionLimit</code> 动态正则、80/95/100/250K，本地与隔离构建 447/447；双臂 filter 自动升级到 v61。详见下文图 3、图 4 与 <a href="最终功能差异审计与验收-20270101.md">最终功能差异审计与验收</a>。</li>
+</ul>
+
+<h4>三、执行命令与复现步骤</h4>
+<h5>1. 本地在线解析与契约校验（发布克隆）</h5>
+<pre><code>Set-Location D:\Documents\deepseek-harness\default-workspace\release-cpa2sub2api-admission
+$env:PYTHONUTF8 = '1'
+python -B scripts/resolve_upstreams.py
+
+$env:SUB2API_COMMIT = '73c6954c498473e98a166d2143d5653dae8458d3'
+$env:CPA_COMMIT = '96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6'
+$env:CPAMP_COMMIT = 'bf2cc8ac2b4f37e705227e6bdf4dd3c106b75e44'
+python scripts/check_upstream_contract.py</code></pre>
+<p>解析输出：</p>
+<pre><code>cpa_commit=96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6
+cpa_version=v8.2.0
+cpamp_commit=bf2cc8ac2b4f37e705227e6bdf4dd3c106b75e44
+sub2api_commit=73c6954c498473e98a166d2143d5653dae8458d3
+injector_commit=e3c50f28584cc8005e798784933ea12336f61d43</code></pre>
+<pre><code>Sub2API GATEWAY_IMAGE_NONSTREAM_KEEPALIVE_INTERVAL (source only): default 0, 0 or 5-60 seconds
+Sub2API GATEWAY_IMAGE_STREAM_KEEPALIVE_INTERVAL (source only): default 10, 0 or 5-60 seconds
+Sub2API GATEWAY_STREAM_KEEPALIVE_INTERVAL (source only): default 10, 0 or 5-30 seconds
+Sub2API x-cpa-route-id default allowed (source only): False
+Sub2API x-cpa-image-retried default allowed (source only): False
+Upstream source contract verified for 96d7d7bb7bbf, 73c6954c4984, and bf2cc8ac2b4f (25 source records).</code></pre>
+<h5>2. 发布相关测试</h5>
+<pre><code>python -m unittest tests.test_dynamic_source_contract tests.test_tool_cpa_management_api tests.test_updater_recovery tests.test_runtime_health_recovery tests.test_updater_compose_contract tests.test_official_updater_policy</code></pre>
+<p>实际结果：<code>Ran 64 tests in 105.272s</code>、<code>OK (skipped=2)</code>。测试覆盖：官方 release 页回退、Git smart refs、跨仓库/歧义页面拒绝、<code>/v8/management/config.yaml?raw=true</code>、就绪时间戳屏障、事务恢复、准入锁和 config-sync 身份复核。</p>
+<h5>3. 提交、CI 与文档发布</h5>
+<pre><code>git add -- dynamic_source_contract.py official_cpa_runtime.py `
+  scripts/auto_update_official_cpa.sh tool.py `
+  tests/test_dynamic_source_contract.py tests/test_runtime_health_recovery.py `
+  tests/test_updater_recovery.py tests/test_tool_cpa_management_api.py
+git commit -m 'fix(runtime): align v8.2 management API and promotion readiness'
+git push origin master
+gh run view 53106302199 -R HyskoaMorroh/cpa2sub2api --json status,conclusion,jobs</code></pre>
+<p>run <code>53106302199</code> 的 <code>resolve</code>、<code>test (3.9/3.12/3.13)</code>、<code>injector</code>、<code>build</code>、<code>filter</code>、<code>config-sync</code> 全部成功。后续文档提交 <code>c4aff39</code>、<code>7ddb96a</code>（<code>README.md</code>、<code>AGENTS.md</code>、<code>docs/**</code>）按路径过滤，不触发镜像重建；运行镜像仍绑定代码提交 <code>97f89e5</code>。</p>
+<h5>4. ARM1 运行时晋级核验命令</h5>
+<pre><code># 以下只读命令通过工作区的 vps_run.py 在 ARM1 上执行；本地调用示例：
+python -B D:\Documents\deepseek-harness\default-workspace\vps_run.py arm1 "date -u +%Y-%m-%dT%H:%M:%SZ" --timeout 30
+
+# 远端实际命令
+docker logs --since 8m deploy-cpa2sub2api-image-updater-1 2>&1 | grep -E '\[cpa-updater\]' | tail -20
+docker inspect deploy-official-cpa-runtime-1 --format 'rev={{index .Config.Labels "org.opencontainers.image.revision"}} image={{.Image}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}} started={{.State.StartedAt}}'
+docker inspect deploy-cpa2sub2api-config-sync-1 --format 'rev={{index .Config.Labels "org.opencontainers.image.revision"}} image={{.Image}} status={{.State.Status}} health={{.State.Health.Status}}'
+docker inspect deploy-cpa2sub2api-image-updater-1 --format 'rev={{index .Config.Labels "org.opencontainers.image.revision"}} image={{.Image}} status={{.State.Status}}'
+docker exec deploy-official-cpa-runtime-1 python -c 'import json,urllib.request as u; h=json.load(u.urlopen("http://127.0.0.1:8381/health",timeout=10)); c=h.get("consumer") or {}; print(json.dumps({"status":h.get("status"),"active":h.get("active_requests"),"binary":h.get("binary_commit"),"expected":h.get("expected_commit"),"consumer":c.get("commit"),"version":c.get("version"),"routes":c.get("bound_routes")}))'
+docker exec deploy-cpa2sub2api-config-sync-1 sh -c 'cat "${CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR:-/app/state}/config-sync-status.json"'
+curl -sS --max-time 5 http://127.0.0.1:18317/health
+curl -sS --max-time 5 http://127.0.0.1:8071/__remote_filter__/health</code></pre>
+<p>updater 实际输出（关键行）：</p>
+<pre><code>2027-01-01T07:47:49Z [cpa-updater] checking remote latest for: official-cpa-runtime cpa2sub2api-config-sync (release admission protocol 2)
+2027-01-01T07:47:56Z [cpa-updater] candidate revisions: runtime=57972c239d41555196b9cd1d89b294fe1999b197->97f89e50e2b1623b1ef4870d5c6e85548e2171ff, config-sync=57972c239d41555196b9cd1d89b294fe1999b197->97f89e50e2b1623b1ef4870d5c6e85548e2171ff
+2027-01-01T07:47:56Z [cpa-updater] candidate images pulled; running config-sync release preflight
+2027-01-01T07:48:14Z [cpa-updater] draining active work for up to 300s before release admission
+2027-01-01T07:49:23Z [cpa-updater] preflight passed; promoting candidate images
+2027-01-01T07:49:58Z [cpa-updater] candidate config-sync status after promotion: waiting
+2027-01-01T07:50:57Z [cpa-updater] candidate config-sync status after promotion: syncing
+2027-01-01T07:52:42Z [cpa-updater] promoted latest successfully; release ready for 55689ed8e1afa49834585e9b32931ce78dd9ee411278b357ddc10c4cc4d43490</code></pre>
+<p>最终 runtime health：<code>{"status":"ready","active":3,"binary":"96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6","expected":"96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6","consumer":"96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6","version":"v8.2.0","routes":193}</code>；config-sync：<code>{"status":"ready","targets_synced":true,"auto_sync":true,"sha":"55689ed8e1afa49834585e9b32931ce78dd9ee411278b357ddc10c4cc4d43490"}</code>，audit 为 total 296 / active 193 / inactive 103；CPAMP：<code>{"ok":true,"service":"cpamp","running_version":"v2.0.3","base_image_version":"v2.0.2","active_slot":"v2.0.3"}</code>。</p>
+<h5>5. 标签漂移诊断与恢复（本次实际执行）</h5>
+<pre><code># 对比官方标签和运行中容器
+docker image inspect swhesong/cpa2sub2api:latest --format '{{.Id}}'
+docker inspect deploy-official-cpa-runtime-1 --format '{{.Image}}'
+docker image inspect swhesong/cpa2sub2api-config-sync:latest --format '{{.Id}}'
+sha256sum /opt/deploy/config.yaml
+docker exec deploy-cpa2sub2api-image-updater-1 sh -c 'echo "state=$CPA_UPDATER_STATE_DIR"; ls -la --full-time "$CPA_UPDATER_STATE_DIR"; cat "$CPA_UPDATER_STATE_DIR/last-known-good"'</code></pre>
+<p>观察到：<code>swhesong/cpa2sub2api:latest</code> 指向 <code>sha256:ab76acc2…</code>，运行容器仍是 <code>sha256:0b8c012f…</code>；config-sync 标签仍指向旧镜像；<code>/opt/deploy/config.yaml</code> 哈希稳定为 <code>55689ed8e1afa49834585e9b32931ce78dd9ee411278b357ddc10c4cc4d43490</code>；updater 状态目录只有 <code>last-known-good</code>，没有 <code>pending-promotion</code>。updater 连续三次在晋级前置检查中止，旧版本保持健康；旧 updater 容器日志已随 Watchtower 替换删除，标签移动者无法由残留日志直接证明。</p>
+<pre><code># 仅恢复官方标签到运行中的旧镜像；不改容器、不改配置。
+# 注意：下列旧镜像 ID 是本次现场值，未来遇到同类问题必须先读取实际运行镜像 ID。
+docker tag sha256:0b8c012f3c46668a99ce13103178a82be529b8444e9673cc808efb9f75b68550 swhesong/cpa2sub2api:latest
+docker image inspect swhesong/cpa2sub2api:latest --format '{{.Id}}'</code></pre>
+<p>恢复后下一轮 updater 自动检测；07:48:14 排空活动请求，07:49:23 预检通过，07:49:35 新 runtime/config-sync 容器启动，07:52:42 晋级完成。建议后续增加“官方标签偏离运行镜像时自动恢复到运行镜像”的保护，避免无事务标签漂移再次阻塞自动晋级。</p>
+<h5>6. 最终验收与只读复核</h5>
+<pre><code>docker ps --format '{{.Names}} | {{.Status}} | {{.Image}}' | grep -E '^(deploy-official-cpa-runtime-1|deploy-cpa2sub2api-config-sync-1|deploy-cpa2sub2api-image-updater-1|deploy-cpa2sub2api-filter-1|watchtower|cpamp-v2-[a-z0-9]+) '
+docker inspect deploy-official-cpa-runtime-1 deploy-cpa2sub2api-config-sync-1 deploy-cpa2sub2api-image-updater-1 --format '{{.Name}} rev={{index .Config.Labels "org.opencontainers.image.revision"}} image={{.Image}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}} restarts={{.RestartCount}}'
+docker exec deploy-official-cpa-runtime-1 python -c 'import json,urllib.request as u; h=json.load(u.urlopen("http://127.0.0.1:8381/health",timeout=10)); c=h.get("consumer") or {}; print(json.dumps({"status":h.get("status"),"active":h.get("active_requests"),"binary":h.get("binary_commit"),"expected":h.get("expected_commit"),"consumer":c.get("commit"),"version":c.get("version"),"routes":c.get("bound_routes")}))'
+docker exec deploy-cpa2sub2api-config-sync-1 sh -c 'cat "${CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR:-/app/state}/config-sync-status.json"'
+sha256sum /etc/nginx/nginx.conf
+systemctl is-active filter-auto-update.timer
+systemctl is-enabled filter-auto-update.timer
+docker logs --since 30m watchtower 2>&1 | grep -E 'Session done|Scheduled next run' | tail -2</code></pre>
+<p>最终三容器 revision 均 <code>97f89e5</code>，runtime/config-sync healthy、restarts 0；updater running；runtime active 3、CLIProxyAPI v8.2.0、193 路由；config-sync ready、targets_synced=true；ARM1 filter v61、injector e3c50f2、requests 62、active 3；ARM2 filter v61；Nginx 哈希保持，filter timer active/enabled，无候选容器残留。</p>
+
+<h4>四、图示二：ARM1 runtime 自动晋级与标签漂移恢复</h4>
+<figure style="margin:16px 0"><img src="images/runtime-promotion-tagdrift-20270101.svg" style="width:100%;height:auto" alt="ARM1 runtime 自动晋级与标签漂移恢复时间线：07:35:18 自然检测候选，07:35:56 Watchtower 替换 updater，07:36:43/07:39:57/07:45:48 前置检查安全中止，07:47:52 仅恢复 latest 到运行中的旧镜像，07:48:14 排空，07:49:23 预检通过，07:49:35 新容器启动，07:52:42 晋级成功。"><figcaption class="muted small">图 2 · ARM1 runtime 自动晋级与标签漂移恢复。旧版本在多次安全中止期间保持健康；07:47:52 的标签恢复是本次唯一的人工恢复动作，之后由 updater 自动完成预检、排空、切换与验收。</figcaption></figure>
+
+<h4>五、图示三/四：Pirten 1.15 兼容与 v61 双臂自动部署</h4>
+<figure style="margin:16px 0"><img src="images/pirten-115-signal-compat-20270101.svg" style="width:100%;height:auto" alt="Pirten 1.15 动态限额兼容示意图：1.14+ 动态 sessionLimit，v61 只读提取 80/95/100 与 250K，不执行下载正则，失败关闭，再进入 v57/v58 同会话恢复。"><figcaption class="muted small">图 3 · cpa-injector v61 兼容 Pirten 1.15 动态限额并接入同会话恢复。</figcaption></figure>
+<figure style="margin:16px 0"><img src="images/v61-auto-deploy-20270101.svg" style="width:100%;height:auto" alt="v61 自动构建与双臂蓝绿部署时间线：ca3f618、e3c50f2、core CI 53106082781、dispatch 53106279669、镜像 07:26:17，ARM1 07:32:26 完成、ARM2 07:30:35 完成。"><figcaption class="muted small">图 4 · cpa-injector v61 自动构建与双臂 filter 自动升级；cpa2sub2api 的 injector-updated 只用该构建产物重建独立 filter 镜像。</figcaption></figure>
+
+<h4>六、最终验收结果</h4>
+<table>
+<tr><th style="width:24%">对象</th><th>最终结果（2027-01-01 07:55–07:58 UTC）</th></tr>
+<tr><td>官方 runtime</td><td>revision <code>97f89e5</code>；镜像 ID <code>sha256:ab76acc2…</code>；healthy、restarts 0；<code>/health</code> ready、active 3、binary=expected=consumer <code>96d7d7bb…</code>、version v8.2.0、193 路由；started 07:49:35 UTC。</td></tr>
+<tr><td>config-sync</td><td>revision <code>97f89e5</code>；镜像 ID <code>sha256:8bb2194a…</code>；healthy、restarts 0；status ready、targets_synced=true、auto_sync=true、sha <code>55689ed8…</code>、audit 296/193/103。</td></tr>
+<tr><td>updater</td><td>revision <code>97f89e5</code>；镜像 ID <code>sha256:41bc90c0…</code>；running；last-known-good 已更新为 runtime <code>ab76acc2…</code> / sync <code>8bb2194a…</code> / candidate commit <code>96d7d7bb…</code> / config sha <code>55689ed8…</code>；无 pending-promotion。</td></tr>
+<tr><td>filter</td><td>ARM1/ARM2 均 <code>filterVersion=61</code>、injector <code>e3c50f2…</code>、managed image <code>sha256:c021094e…</code>；ARM1 07:32:26、ARM2 07:30:35 UTC 完成；Nginx 原哈希保持；无候选残留；ARM1 07:58 UTC requests=62、active=3。</td></tr>
+<tr><td>CPAMP 控制面</td><td><code>/health</code>：<code>running_version=v2.0.3</code>、<code>active_slot=v2.0.3</code>、<code>base_image_version=v2.0.2</code>；属于 CPAMP 自身签名槽位更新，不由 cpa2sub2api updater 执行。</td></tr>
+<tr><td>文档与规则</td><td><code>AGENTS.md</code> 已固定“任何项目修改都必须更新图文 HTML 教程”；README 与 <code>docs/最终功能差异审计与验收-20270101.md</code>、<code>docs/dynamic-source-contracts.md</code>、CPAMP 更新流程对照文档已同步。纯文档提交不触发镜像重建。</td></tr>
+</table>
+
+<h4>七、固定规矩、未覆盖边界与后续</h4>
+<div class="note"><b>以后固定这样做：</b>凡是 cpa-injector 或 cpa2sub2api 有修改，就更新两个项目各自的图文 HTML 教程；至少包含日期、改动、执行/复现命令、关键输出/时间线、一张新增或更新图示、验收结果、边界/回滚。没有更新 HTML 教程视为文档同步未完成，不能宣称修改完成。规则已写入两个项目的 <code>AGENTS.md</code>（适用范围包括纯代码、纯测试、纯规则、纯文档、部署/回滚）。</div>
+<ul>
+<li><b>不能宣称整仓库等价：</b>独立客户端、终端/桌面自动接管、完整管理前端未移植；当前实现覆盖请求路径的压缩、限额信号、同会话恢复、流式重试、图片回退、观测与动态更新。</li>
+<li><b>终态与已交付输出：</b>配额/账单、无效凭证是终态；当前非缓冲请求已交付输出无法无损续写，下一轮自动学习缓冲该模型。</li>
+<li><b>唯一固定版本例外：</b><code>magpie-turn-window 0.7.0</code>（用户提供包，无公开仓库字段，按文件哈希校验）。</li>
+<li><b>性能结论：</b>已验证本机 filter stopped 时远端持续健康并有真实请求流量；未做同流量 A/B 压测，不声明具体延迟/吞吐数值未变化。</li>
+<li><b>待加固：</b>本次标签漂移需要一次人工恢复；建议后续增加无事务标签漂移自动恢复到运行镜像的保护。</li>
+</ul>
+<p>关联文档：<a href="最终功能差异审计与验收-20270101.md">最终功能差异审计与验收</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="CPAMP官方更新流程对照与就绪验收修复-20261231.md">CPAMP 官方更新流程对照与就绪验收修复</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS.md</a>。</p>
 </section>
 </body></html>
