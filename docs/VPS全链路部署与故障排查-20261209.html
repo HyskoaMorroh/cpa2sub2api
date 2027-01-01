@@ -434,7 +434,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <div class="warn" style="margin:0 0 14px"><b>固定规矩（2027-01-01 起）：</b>凡是项目有修改，都必须同步更新本项目图文 HTML 教程（含执行命令、关键证据与至少一张新增/更新图示）；未更新教程视为文档同步未完成，不得宣称完成。详见 <code>AGENTS.md</code>。</div>
 
-<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>Codex 的 <code>Giving this request a little extra thought</code> 是官方 transient safety buffering 等待提示，不是错误或自动降智；erchian 线程仍为 <code>gpt-6.3-astra / persistent</code>，无 <code>model/rerouted</code>、无 WARN/ERROR；ARM1 filter v63 对应窗口 43 个请求全部成功、0 重试。只有手动 Retry 并确认才会切换为可能较弱的更快模型。详见 <a href="#safety-buffering-20270101">第 71 节 · 安全缓冲诊断、证据与边界</a>；此前 v63 容量修复见 <a href="#capacity-rotation-v63-20270101">第 70 节</a>。</div>
+<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>自动更新故障已复盘：12:57 的 priority 准入失败是中间配置触发 2026-12-07 既有 fail-closed，当前 496c 已无冲突；真正阻断新 filter 构建的是 Pirten 1.17.0 动态 <code>contextLimitError</code>，v64（<code>41ac9f36…</code>）已修复并通过 452/452、core CI <code>53147321727</code>、dispatch <code>53147550107</code>，镜像 <code>461d9859…</code> 已发布，ARM1/ARM2 自动切换。runtime 长流导致 300 秒排空反复超时并产生真实 503，updater 于 14:13:31 停止止损；runtime/config-sync 保持 <code>97f89e5</code>，候选 <code>32d6d78</code> 仅文档差异。详见 <a href="#auto-update-pirten-v64-20270101">第 72 节 · 自动更新复盘</a>；上一节 <a href="#safety-buffering-20270101">第 71 节 · 安全缓冲诊断</a>。</div>
 
 <div class="note" style="margin:0 0 14px"><b>2026-12-28 历史更新：</b>41a4040 已自动升级成功（14:20:53）；新增 <a href="#troubleshooting-20261228">自助排障手册（以后先照这个做）</a>、独立页 <a href="故障自救手册-20261228.html">《故障自救手册》</a>，以及 <a href="#incident-20261228">连串故障全复盘</a>、<a href="#fault-tolerance-20261228">高容错与镜像更新</a>、<a href="#menu-defaults-20261228">工具箱 28 推荐预设</a>。</div><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive，不作为操作入口。</div>
 
@@ -444,7 +444,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
 
-<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span><span class="badge">2027-01-01 v63 · 容量误报与主动轮换</span><span class="badge">2027-01-01 安全缓冲 · 非错误/非降智</span></div>
+<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span><span class="badge">2027-01-01 v63 · 容量误报与主动轮换</span><span class="badge">2027-01-01 安全缓冲 · 非错误/非降智</span><span class="badge">2027-01-01 v64 · Pirten 1.17 / 更新止损</span></div>
 
 </section>
 
@@ -492,6 +492,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 <a href="#session-commands-20270101"><span>2027</span><b>最终审计 · v61 / v8.2.0 自动晋级</b><small>执行命令 · 4 张图示 · 标签漂移恢复 · 边界</small></a>
 <a href="#capacity-rotation-v63-20270101"><span>2027</span><b>容量误报 · v63 会话轮换</b><small>451 回归 · 镜像回执 · 双臂自动升级 · 边界</small></a>
 <a href="#safety-buffering-20270101"><span>客户端</span><b>安全缓冲等待 ≠ 降智</b><small>model/safetyBuffering · 无 reroute · 超大线程 · 官方依据</small></a>
+<a href="#auto-update-pirten-v64-20270101"><span>2027</span><b>自动更新 · v64 / 排空止损</b><small>priority 准入 · Pirten 1.17 · runtime 503 · updater 暂停</small></a>
 </nav>
 
 
@@ -7675,5 +7676,78 @@ for ts, level, body in c.execute("select ts, level, feedback_log_body from logs 
 <li><b>证据边界：</b>没有发起新计费请求；没有证据表明提示在回合结束后永久驻留；若实际观察到结束时仍不消失，另行按 Codex 客户端 UI 问题排查。当前直接证据只能说明安全缓冲事件、模型未变、过滤器无错误/重试、线程正处超长上下文自动压缩窗口。</li>
 </ul>
 <p>完整材料：<a href="Codex安全缓冲等待提示与降智误判-20270101.md">Codex 安全缓冲等待提示与“降智”误判</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a>。官方参考：<a href="https://help.openai.com/en/articles/20001326-additional-safety-checks-for-biological-and-cybersecurity-requests-in-chatgpt-codex-and-the-api">OpenAI Help 20001326</a> · <a href="https://github.com/openai/codex/blob/main/codex-rs/tui/src/chatwidget/safety_buffering.rs">safety_buffering.rs</a>。</p>
+</section>
+<section id="auto-update-pirten-v64-20270101" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
+<style>#auto-update-pirten-v64-20270101 pre, #auto-update-pirten-v64-20270101 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+<h3>72. 2027-01-01 · 自动更新故障复盘：priority 准入、Pirten 1.17 与 v64</h3>
+<div class="note"><b>固定规矩（2027-01-01 起）：</b>本次同时修改了 cpa-injector（v64）和 cpa2sub2api（文档/验收）的运行行为或事实记录，两个项目的唯一图文教程都必须更新；本节记录命令、关键输出、时间线、验收和未完成边界。</div>
+<p>本轮把用户看到的“自动更新失败”拆成两条互相独立的链：<b>A. configuration priority 准入门闩</b>和 <b>B. 上游 Pirten 1.17.0 的源码契约变化</b>。两者叠加造成 updater preflight 被拒、定时 filter 构建失败；同时检查发现 runtime/config-sync 的 32d6d78 晋级会因真实长流反复进入 300 秒排空，在排空窗口内拒绝新请求。为阻止线上 503 循环，14:13:31 手动停止 image-updater；这不是把“已完成晋级”写成成功。</p>
+<div class="ok"><b>本节结论：</b>当前 config 496c 无同类型同主机 priority 冲突，config-sync 已 <code>ready</code>、<code>targets_synced=true</code>；v64（<code>41ac9f36…</code>，包 12.24.0，<code>FILTER_VERSION=64</code>）通过 452/452 回归、真实 Pirten 1.17.0 验证、core CI <code>53147321727</code> 和本仓库 dispatch <code>53147550107</code>，filter 摘要 <code>sha256:461d9859…</code> 已发布；ARM2 已完成 v64 切换清理，ARM1 新流量已由 v64 候选服务。runtime/config-sync 仍在 <code>97f89e5</code>，候选 <code>32d6d78</code> 只有文档差异；updater 已为阻止排空导致的真实 503 而有意停止，需后续单独评审蓝绿/空闲预检后恢复。</div>
+
+<h4>一、图示：两条故障链、v64 发布与此轮止损</h4>
+<figure style="margin:16px 0"><img src="images/auto-update-pirten-v64-20270101.svg" style="width:100%;height:auto" alt="自动更新故障复盘图：故障链 A 为中间配置的同类型同主机 priority 不一致触发既有 fail-closed，当前 496c 已恢复 config-version 8 并 ready；故障链 B 为 Pirten 1.17.0 把 contextLimitError 改为动态 RegExp 并扩展 250K/1M 阈值，v64 静态解析、452 项回归、core CI 与 dispatch 成功并发布 filter 镜像；时间线显示 filter 双臂切到 v64，但 runtime 两次排空因长流超时而 14:13:31 停止 updater 止损，Nginx 在排空窗口出现每分钟 35 至 38 个 503。"><figcaption class="muted small">图 1 · 本轮复盘：配置准入与上游契约是两条独立链；v64 修复构建并自动上线 filter。runtime 晋级因排空窗口拒绝新请求而暂停，未强停活动请求。</figcaption></figure>
+
+<h4>二、两条故障链与当前配置证据</h4>
+<table>
+<tr><th style="width:20%">链路</th><th>本次证据与判断</th></tr>
+<tr><td>12:57 updater preflight</td><td><code>build_sub2api_release.LocalFileError: 同类型同主机的 CPA priority 不一致，已停止：codex-api-key / apixu.online</code>；12:57:15 记录 <code>preflight failed; current containers remain untouched</code>。13:20 左右 config-sync 还出现过 <code>codex-api-key / sub.omniai.cc</code> 的同类错误。</td></tr>
+<tr><td>规则来源</td><td><code>build_sub2api_release.py::_plan_entries</code> 约 1598–1619 行按 <code>(section, hostname)</code> 记住 source priority，不一致即 fail-closed；该约束由 <code>22e335c01839d6583ebc6b888b7d85d1302ce83d</code>（2026-12-07）引入，v63 未改。CLIProxyAPI priority 越大越优先；Sub2API 越小越优先；生成器按站点排名投影，因此同类型同主机必须共享同一 source priority。</td></tr>
+<tr><td>当前 config 496c</td><td>653,877 字节、SHA256 <code>496c02dc10f822ba3fd9ac8239ec105d4e6cb2785ffd672eb096f1ef7a31c24f</code>、<code>config-version 8</code> 的 <code>api-keys</code> 分组布局；<code>api-keys.codex</code> 中 <code>sub.omniai.cc</code> 三条均 960、<code>apixu.online</code> 五条均 595，同段同主机 conflicts=0（<code>openai-compatibility</code> 是另一个段）。</td></tr>
+<tr><td>当前运行链</td><td>13:34:04 检测稳定 496c；13:47:15 <code>release ready 496c…</code>；config-sync <code>status=ready</code>、<code>targets_synced=true</code>、audit total 319 / active 216 / inactive 103（api-keys.claude 53、codex 25、gemini 25）。runtime <code>/health</code>：<code>ready</code>、<code>source_sha256=8ee8fba9…</code>、<code>generation=036b3153…</code>、<code>binary_commit=expected_commit=96d7d7bb…</code>、consumer <code>v8.2.0</code>、<code>pin_protocol=1</code>、<code>bound_routes=216</code>。</td></tr>
+<tr><td>Pirten 1.17.0</td><td>上游 main <code>b5c3c67eef2533c437f95f45f35f70cfc64bb118</code> 将 <code>contextLimitError</code> 从字面量改为 <code>new RegExp(contextLimit.source + … + handoffAdvice.source, 'i')</code>；上下文阈值扩为 250K/1M，交接建议新增“整理/生成交接摘要后在新会话继续”等措辞。10:44 定时 run <code>53127356806</code> 的 injector job 四次构建均报 <code>missing Pirten signal contextLimitError</code>，filter job 被跳过，v63 继续在线。</td></tr>
+</table>
+
+<h4>三、上游最新代码基准（2027-01-01）</h4>
+<table>
+<tr><th style="width:20%">上游</th><th>核对结果与本项目含义</th></tr>
+<tr><td>CLIProxyAPI</td><td><code>v8.2.0</code> / main <code>96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6</code>。<code>config-version: 8</code> 的 <code>api-keys.&lt;provider&gt;[].keys[]</code> 是现行布局，旧字段仍兼容；凭证 priority 越大越优先；管理接口走 <code>/v8/management</code>。当前 runtime binary/expected/consumer 三者均为该提交。</td></tr>
+<tr><td>CPAMP</td><td>main <code>0af1e8f45c37ca6df780cf48c66f984f4052799f</code>，release <code>v2.0.4</code>。非破坏性、无需迁移，最低 CPA <code>v8.1.29</code>，修复 CPA 8.2.0 下仪表盘刷新/请求监控/凭证下载 404。ARM1 CPAMP health 于 13:53 显示 <code>running_version=v2.0.4</code>、<code>active_slot=v2.0.4</code>、<code>base_image_version=v2.0.2</code>、<code>ok=true</code>；这是 CPAMP 自身签名槽位更新，不是本仓库 updater 替换。</td></tr>
+<tr><td>Sub2API</td><td>main / <code>v0.2.34</code>，<code>73c6954c498473e98a166d2143d5653dae8458d3</code>。ARM1 <code>sub2api</code> 容器 revision 为该提交、healthy；数值越小越优先，渠道限制的 404 <code>model_not_found</code> 仍不能推断全局模型不存在。</td></tr>
+<tr><td>Pirten</td><td>main <code>b5c3c67eef2533c437f95f45f35f70cfc64bb118</code>、<code>1.17.0</code>。v64 filter health 的 sources 显示 <code>b5c3c67… ok=true</code>，references 中 CLIProxyAPI <code>96d7d7bb…</code>、CPAMP <code>0af1e8f4…</code>、Sub2API <code>73c6954c…</code> 均 <code>ok=true</code>。</td></tr>
+</table>
+
+<h4>四、v64 代码修复、测试与重建</h4>
+<ul>
+<li><b>cpa-injector 提交</b>：<code>41ac9f36f2ad3ccddfcda9b7d2db3119b39d2405</code>（<code>fix(filter): support Pirten 1.17 dynamic context limits</code>），<code>FILTER_VERSION=64</code>，包 <code>12.24.0</code>。</li>
+<li><b>适配器</b>：仅从下载源码中静态提取数值/结构，不执行下载的正则；识别动态 <code>contextLimitError</code> 及 <code>handoffAdvice.source</code>，将 250K/1M 映射为 <code>nearK=250/1024</code>、<code>nearThresholds</code>，保留 1.15 形状；2M 等不支持阈值明确拒绝。</li>
+<li><b>回归</b>：<code>npm run check</code> 退出 0；Pirten 定向 5/5；<code>npm test</code> <b>452/452</b>；真实 1.17.0 clone 的 <code>validatePirten</code> 通过（calls=100、limits=[80,95,100]、nearK=250、nearKs=[250,1024]）；在线构建 manifest <code>updatedAt=2027-01-01T13:47:05.816Z</code>，Pirten commit <code>b5c3c67…</code>、<code>ok=true</code>。</li>
+<li><b>CI</b>：cpa-injector core CI <code>53147321727</code>：core 成功、dispatch 成功，整条 run 成功（13:50:25 完成）；cpa2sub2api dispatch <code>53147550107</code>：Python 3.9/3.12/3.13、injector、filter 全成功（13:55:16 完成）。</li>
+</ul>
+<pre><code>cd C:\Users\devin\Desktop\cpa-injector\tools\agentrouter-codex-filter
+npm run check
+node --test --test-name-pattern=Pirten contracts-extra.test.cjs
+npm test
+gh run view 53147321727 -R HyskoaMorroh/cpa-injector --json status,conclusion,jobs
+gh run view 53147550107 -R HyskoaMorroh/cpa2sub2api --json status,conclusion,jobs</code></pre>
+
+<h4>五、filter v64 自动升级与 updater 止损时间线</h4>
+<table>
+<tr><th style="width:24%">时间（UTC）</th><th>回执</th></tr>
+<tr><td>13:55:06 / 13:55:16</td><td>Docker Hub <code>swhesong/cpa2sub2api-filter:latest</code> 更新为摘要 <code>sha256:461d9859687bdf4e39efa4cd8b3d1d4945d2e8d95a711eccd7751708bd45e8df</code>；dispatch run 13:55:16 完成。</td></tr>
+<tr><td>14:00 ARM2</td><td>14:00:01 timer 检查、14:00:06 发现新镜像；14:00:08 候选 ready；14:00:10 Nginx 18084→18085；14:00:21 旧容器排空停止；14:00:26 恢复 18084；14:00:36 移除旧镜像并完成。镜像 ID <code>sha256:2e1bb131e7a83b4df1b5e8acadaa20cbd07e9632da2dfde2bc9dd7350d51939f</code>、<code>filterVersion=64</code>、injector <code>41ac9f36…</code>、healthy；Nginx 哈希恢复 <code>828fb6fd…</code>。</td></tr>
+<tr><td>14:00 ARM1</td><td>14:00:06 timer 检查、14:00:13 发现 <code>079244bc…→2e1bb131…</code>；14:00:16 候选 ready；14:00:19 Nginx 8071→8072。旧 v63 容器在 14:04/14:09/14:14 仍有长流，脚本每次 240 秒后记录 <code>candidate keeps serving, resume next run</code> 并保留候选服务；新流量已由 v64 服务，未强停旧长流，因此旧容器清理仍在等待。</td></tr>
+<tr><td>13:57:15–14:02:41</td><td>updater 13:57:23 拉取候选 <code>97f89e5→32d6d78</code>；13:57:39 预检 accounts 216/source 319 通过；13:57:41 开始 300 秒排空；14:02:41 超时 <code>active requests or config-sync did not drain within 300s; releasing drain intent</code>，runtime/config-sync 仍为 97f89e5。</td></tr>
+<tr><td>14:04:41–14:10:04</td><td>按 120 秒间隔再次检查、预检；14:05:04 再次排空；14:10:04 再次 300 秒超时释放。14:12:04 第三次检查，14:12:33 再次进入排空。</td></tr>
+<tr><td>14:13:31</td><td><b>止损：</b>手动停止 <code>deploy-cpa2sub2api-image-updater-1</code>（exit 137），drain 锁释放；runtime/config-sync 容器保持运行且恢复 Docker health <code>healthy</code>，runtime <code>/health</code> 返回 <code>ready</code>。容器重启策略 <code>unless-stopped</code>，手动停止后不会自动重启；自动更新处于有意暂停状态。</td></tr>
+</table>
+<p><b>为什么暂停 updater：</b>ARM1 Nginx <code>/var/log/nginx/access.log</code> 按分钟统计的 503 与两次排空窗口吻合：21:57–22:02 CST 为 5/33/36/35/38/28 个每分钟，22:05–22:10 CST 为 12/37/37/36/37/5 个每分钟；释放间隙（22:04、22:11–22:14 等）为 0。代码路径上 <code>official_cpa_runtime.py::forward()</code> 在 <code>cutover_busy</code> 时返回 503（约 1821–1823 行），<code>health()</code> 在无法取得 shared admission 时返回 503 <code>starting</code>（约 1692–1700 行）。这不是上游模型故障，而是晋级排空窗口对真实流量的影响；继续自动重试只会重复 503 冲击。候选 <code>32d6d78</code> 相对 <code>97f89e5</code> 经 <code>git diff --name-status</code> 核对仅包含 AGENTS/README/docs，无需为纯文档差异冒中断业务的风险。</p>
+
+<h4>六、本机文件与 fsdownload 工程核对</h4>
+<table>
+<tr><th style="width:24%">对象</th><th>本轮核对</th></tr>
+<tr><td>四个上传文件</td><td>13:54:30 对照：<code>.env</code>（22,811 字节、<code>1374ee69…</code>）、<code>config.yaml</code>（653,877 字节、<code>496c02dc…</code>）、<code>docker-compose.yml</code>（138,406 字节、<code>31519f09…</code>）、<code>nginx.conf</code>（74,501 字节、<code>68f152ea…</code>）全部与 ARM1 VPS 对应文件一致；仅输出哈希/大小，没有打印密钥或密码。</td></tr>
+<tr><td>cpa-injector\config.yaml</td><td>同一 <code>496c02dc…</code>、653,877 字节；本机 21:38:50 更新。旧 19:03 的 <code>55689ed8…</code> 不能再覆盖 VPS，否则会回退。</td></tr>
+<tr><td>fsdownload\cpa2sub2api</td><td>当前分支 <code>feat/drain-intent</code>、HEAD <code>c7aeb5e</code>（2027-01-01 01:48 +0800），有大量未提交修改与未跟踪文件。与发布 clone <code>master 32d6d78</code> 逐文件比对，<code>build_sub2api_release.py</code>、<code>tool.py</code>、<code>dynamic_source_contract.py</code>、<code>filter/Dockerfile</code> 哈希不同；虽然 <code>scripts/auto_update_official_cpa.sh</code> 与 <code>official_cpa_runtime.py</code> 碰巧一致，但它不是发布基线。本轮不切分支、不重置、不覆盖其脏状态；只在发布 clone 提交推送后把本轮变更文件同步进去。</td></tr>
+</table>
+
+<h4>七、边界、回滚与下一步</h4>
+<ul>
+<li><b>priority 门闩未放宽：</b>当前配置已满足同类型同主机同 priority；若业务需要同站不同 Key 不同 priority，必须单独设计账号级投影并加回归，不能为了自动通过而删校验。</li>
+<li><b>runtime 晋级未完成：</b>运行容器仍是 <code>97f89e5</code>；updater 有意暂停。重新 <code>docker start</code> 前应先确认低峰且无长流，或先实现“空闲预检 + 蓝绿切换/不阻塞新请求”的方案；不建议通过拉长排空窗口（只会延长 503）或杀活动请求来强升。候选 32d6d78 仅文档差异，暂缓不影响当前功能。</li>
+<li><b>filter 回滚边界：</b>v64 新镜像 ID <code>sha256:2e1bb131…</code>、标签摘要 <code>sha256:461d9859…</code>；旧 v63 managed image ID <code>sha256:079244bc…</code>、旧标签摘要 <code>sha256:31344e2b…</code>。ARM1 候选已是 v64；不要用旧分支代码覆盖 v64 镜像或用旧 config 覆盖线上。</li>
+<li><b>未做：</b>没有重写 runtime 锁协议、没有恢复 updater、没有中断任何活动请求、没有发起新的计费探针、没有修改 Sub2API/CPAMP/Nginx 路由绕过问题；CPAMP v2.0.4 是自身槽位已运行的结果。</li>
+<li><b>收尾：</b>ARM1 旧 v63 容器在持续长流期间保留由定时器续做清理，新流量已由候选 v64 服务；其最终移除时间以 filter-auto-update 日志为准，不能把“旧容器仍在”误判成“线上仍为 v63”。</li>
+</ul>
+<p>完整材料：<a href="自动更新故障复盘与Pirten1.17-v64-20270101.md">自动更新故障复盘、priority 准入、Pirten 1.17 与 filter v64</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a>。上游参考：<a href="https://github.com/router-for-me/CLIProxyAPI/releases/tag/v8.2.0">CLIProxyAPI v8.2.0</a>、<a href="https://github.com/cpamp-hq/cpamp/releases/tag/v2.0.4">CPAMP v2.0.4</a>、<a href="https://github.com/Wei-Shaw/sub2api/releases/tag/v0.2.34">Sub2API v0.2.34</a>、<a href="https://github.com/jliushi/magpie-pirten-turn-guard/tree/b5c3c67eef2533c437f95f45f35f70cfc64bb118">Pirten 1.17.0</a>。</p>
 </section>
 </body></html>
