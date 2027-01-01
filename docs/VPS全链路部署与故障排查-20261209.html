@@ -434,7 +434,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <div class="warn" style="margin:0 0 14px"><b>固定规矩（2027-01-01 起）：</b>凡是项目有修改，都必须同步更新本项目图文 HTML 教程（含执行命令、关键证据与至少一张新增/更新图示）；未更新教程视为文档同步未完成，不得宣称完成。详见 <code>AGENTS.md</code>。</div>
 
-<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>自动更新已恢复并完成最终加固：updater 常驻，最终修复版 <code>ff5cbd7…</code> 于 16:31:44Z 运行，按 latest digest 自动跟随；正常晋级改为循环非阻塞排他锁探测，失败不占锁、不写 drain、不阻塞请求，取得空闲排他准入后在锁内复核并执行原有事务/回滚，旧函数/注释/有界排空回滚保留。定向 <b>44</b> 项、全量 <b>285</b> 项（9 项环境跳过）通过，CI <code>53165443950</code> 全绿。截至 16:49:57Z 两轮 300 秒窗口因活跃请求超时延期、第三轮进行中；runtime/config-sync 仍为 <code>97f89e5</code> healthy，候选 <code>ff5cbd7</code> 预检 216/319，<b>updater 已恢复运行但不是 runtime 已晋级</b>。ARM1 filter 已自动切到 <code>ff5cbd7…</code>（16:32:20Z，healthy）；上游由 CI 在线解析最新代码，未固定版本。详见 <a href="#idle-promotion-updater-20270101">第 73 节 · 自动更新恢复</a>；上一节 <a href="#auto-update-pirten-v64-20270101">第 72 节 · 历史止损记录</a>。</div>
+<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>自动更新已恢复并常驻；最终修复版 <code>168f9c5…</code> 于 17:40:40Z 运行（revision 168f9c5、image ID <code>sha256:9aa33233…</code>）；默认 1800 秒无锁观察、10ms 非阻塞 <code>probe</code> 原子准入、探测计数诊断，并新增官方 tag 漂移修复：仅在已持空闲排他锁且容器/运行镜像/配置 SHA 均未变时，把已漂移的官方 tag 修回运行镜像，不重建容器、不跳过检查、不硬编码。旧函数/注释/nowait/有界排空回滚与事务保留。定向 <b>46</b> 项、全量 <b>287</b> 项（9 项环境跳过）通过；CI <code>53173940487</code> 全绿（17:40:11Z）。旧版在 17:11:12Z、17:19:59Z 已实际取得空闲锁，却因本地 runtime tag 指向候选镜像而被晋级门拒绝；根因已修。截至 17:53:31Z 最终版自 17:41:02Z 在 1800 秒窗口等待，runtime/config-sync 仍为 <code>97f89e5</code> healthy，<b>updater 已恢复运行、tag 门禁根因已修，但 runtime 实际晋级仍待下一次真实空闲窗口</b>；未停用、未固定版本。上游 CI 本次在线解析回执 <code>96d7…/3fee…/0af1…/8c0c…</code>，无固定依赖。详见 <a href="#idle-promotion-updater-20270101">第 73 节 · 自动更新恢复</a>；上一节 <a href="#auto-update-pirten-v64-20270101">第 72 节 · 历史止损记录</a>。</div>
 
 <div class="note" style="margin:0 0 14px"><b>2026-12-28 历史更新：</b>41a4040 已自动升级成功（14:20:53）；新增 <a href="#troubleshooting-20261228">自助排障手册（以后先照这个做）</a>、独立页 <a href="故障自救手册-20261228.html">《故障自救手册》</a>，以及 <a href="#incident-20261228">连串故障全复盘</a>、<a href="#fault-tolerance-20261228">高容错与镜像更新</a>、<a href="#menu-defaults-20261228">工具箱 28 推荐预设</a>。</div><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive，不作为操作入口。</div>
 
@@ -444,7 +444,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
 
-<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span><span class="badge">2027-01-01 v63 · 容量误报与主动轮换</span><span class="badge">2027-01-01 安全缓冲 · 非错误/非降智</span><span class="badge">2027-01-01 v64 · Pirten 1.17 / 更新止损</span><span class="badge">2027-01-01 自动更新恢复 · 原子空闲准入</span></div>
+<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span><span class="badge">2027-01-01 v63 · 容量误报与主动轮换</span><span class="badge">2027-01-01 安全缓冲 · 非错误/非降智</span><span class="badge">2027-01-01 v64 · Pirten 1.17 / 更新止损</span><span class="badge">2027-01-01 自动更新恢复 · 原子准入/tag 修复</span></div>
 
 </section>
 
@@ -493,7 +493,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 <a href="#capacity-rotation-v63-20270101"><span>2027</span><b>容量误报 · v63 会话轮换</b><small>451 回归 · 镜像回执 · 双臂自动升级 · 边界</small></a>
 <a href="#safety-buffering-20270101"><span>客户端</span><b>安全缓冲等待 ≠ 降智</b><small>model/safetyBuffering · 无 reroute · 超大线程 · 官方依据</small></a>
 <a href="#auto-update-pirten-v64-20270101"><span>历史</span><b>自动更新 · v64 / 排空止损</b><small>priority 准入 · Pirten 1.17 · 14:13 临时止损</small></a>
-<a href="#idle-promotion-updater-20270101"><span>2027</span><b>自动更新恢复 · 原子空闲准入</b><small>非阻塞探针 · 回滚保留 · 动态跟随 latest</small></a>
+<a href="#idle-promotion-updater-20270101"><span>2027</span><b>自动更新恢复 · 原子准入/168f9c5</b><small>tag 漂移修复 · 非阻塞探针 · 回滚保留</small></a>
 </nav>
 
 
@@ -7680,7 +7680,7 @@ for ts, level, body in c.execute("select ts, level, feedback_log_body from logs 
 </section>
 <section id="auto-update-pirten-v64-20270101" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
 <style>#auto-update-pirten-v64-20270101 pre, #auto-update-pirten-v64-20270101 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
-<div class="note" style="margin:14px 0"><b>后续状态（2027-01-01）：</b>上一节记录的手动停止是当时临时止损，已解除；最终 <code>ff5cbd7</code> updater 常驻运行，正常晋级使用循环非阻塞排他准入探测，失败不占锁/不写 drain，取得空闲排他准入后在锁内复核并执行原有事务与回滚。回滚保留有界排空。当前 runtime/config-sync 仍为 <code>97f89e5</code> healthy，实际晋级仍待真实空闲窗口，详见 <a href="#idle-promotion-updater-20270101">自动更新恢复章节</a>。</div>
+<div class="note" style="margin:14px 0"><b>后续状态（2027-01-01）：</b>上一节记录的手动停止是当时临时止损，已解除；最终 <code>168f9c5</code> updater 常驻运行，以默认 1800 秒/10ms 非阻塞原子准入探测空闲，取得空闲排他锁后在锁内复核并修复已证实的官方 tag 漂移，再执行原有事务与回滚；回滚保留有界排空。旧版 17:11/17:19 取得空闲锁却因 tag 漂移被门禁拒绝的根因已修。当前 runtime/config-sync 仍为 <code>97f89e5</code> healthy，实际晋级仍待下一次真实空闲窗口，详见 <a href="#idle-promotion-updater-20270101">自动更新恢复章节</a>。</div>
 <h3>72. 2027-01-01 · 自动更新故障复盘：priority 准入、Pirten 1.17 与 v64</h3>
 <div class="note"><b>固定规矩（2027-01-01 起）：</b>本次同时修改了 cpa-injector（v64）和 cpa2sub2api（文档/验收）的运行行为或事实记录，两个项目的唯一图文教程都必须更新；本节记录命令、关键输出、时间线、验收和未完成边界。</div>
 <p>本轮把用户看到的“自动更新失败”拆成两条互相独立的链：<b>A. configuration priority 准入门闩</b>和 <b>B. 上游 Pirten 1.17.0 的源码契约变化</b>。两者叠加造成 updater preflight 被拒、定时 filter 构建失败；同时检查发现 runtime/config-sync 的 32d6d78 晋级会因真实长流反复进入 300 秒排空，在排空窗口内拒绝新请求。为阻止线上 503 循环，14:13:31 手动停止 image-updater；这不是把“已完成晋级”写成成功。</p>
@@ -7754,66 +7754,63 @@ gh run view 53147550107 -R HyskoaMorroh/cpa2sub2api --json status,conclusion,job
 </section>
 <section id="idle-promotion-updater-20270101" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
 <style>#idle-promotion-updater-20270101 pre, #idle-promotion-updater-20270101 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
-<h3>73. 2027-01-01 · 恢复自动更新：非阻塞原子准入（ff5cbd7）与动态跟随</h3>
-<div class="note"><b>状态纠正（2027-01-01）：</b>上一节记录的手动停止 image-updater 是阻断 503 风暴的临时止损，但它确实让 runtime/config-sync 的自动晋级停摆，属于降级。自动更新已经恢复并持续常驻；随后又把“先观察空闲再抢锁”的竞态改为循环非阻塞排他准入。本节记录最终实现、验证、现场回执和尚未完成的实际晋级边界。两个项目的教程、README/使用说明、AGENTS、CORE_README、主题文档、动态源码记录和图示已同步。</div>
-<p>本次恢复的目标不是把旧 updater 原样启动后继续制造 503，而是在不删除发布准入、回滚、动态上游解析能力的前提下，把等待长流的锁语义改对：<b>等待空闲时只做非阻塞尝试，失败不占锁、不宣布 drain、不阻塞新请求；只有内核真正授予排他准入，才说明没有活跃请求或配置写入者，随后仍在锁内复核并执行原有发布事务。</b></p>
-<div class="ok"><b>当前结论：</b>image-updater 已恢复并常驻，最终 revision <code>ff5cbd7c48afb99c52e407624f9e10a3157e3558</code> 于 16:31:44Z 重建运行（image ID <code>sha256:c248834c…</code>）。它于 16:32:01Z 自动发现候选 <code>97f89e5→ff5cbd7</code>，16:32:20Z 预检 <code>accounts=216 / source_accounts=319 / full_accounts=319</code> 通过。前两轮 300 秒原子空闲准入轮询（16:32:21–16:37:21Z、16:39:49–16:44:49Z）均因持续有活跃请求而未取得排他锁并记录 deferral；第三轮从 16:47:16Z 开始。截至 16:49:57Z runtime/config-sync 仍为 <code>97f89e5</code> 且 healthy，候选 <code>ff5cbd7</code> 尚未实际晋级——updater 已恢复运行与已晋级是两件事；没有再次停用 updater，也没有固定旧版本。</div>
+<h3>73. 2027-01-01 · 恢复自动更新：原子空闲准入、tag 漂移修复（168f9c5）与动态跟随</h3>
+<div class="note"><b>状态纠正（2027-01-01）：</b>上一节记录的手动停止 image-updater 是阻止 503 循环的临时止损，但它确实让 runtime/config-sync 自动晋级停摆，属于降级。自动更新已恢复并常驻；随后又完成了非阻塞原子准入、观察窗口扩展和官方 tag 漂移修复。本节记录最终实现、验证、真实取得空闲锁却被 tag 门禁拒绝的现场、当前 rollout 边界。两个项目的教程、README/使用说明、AGENTS、CORE_README、主题文档、动态源码记录和图示已同步。</div>
+<p>最终目标不是把旧 updater 原样启动后继续制造 503，而是在不删除发布准入、回滚、动态上游解析能力的前提下，把等待长流和晋级门的语义改对：<b>等待空闲时只做非阻塞尝试，失败不占锁、不宣布 drain、不阻塞新请求；只有内核真正授予排他准入，才说明没有活跃请求或配置写入者，随后仍在锁内复核、修复已证实的官方 tag 漂移并执行原有发布事务。</b></p>
+<div class="ok"><b>当前结论：</b>image-updater 已恢复并常驻，最终 revision <code>168f9c5ff5c23d7efe6f07506ed8be72c1f9d068</code> 于 17:40:40Z 重建运行（image ID <code>sha256:9aa33233…</code>）。它于 17:40:46Z 自动发现候选 <code>97f89e5→168f9c5</code>，17:41:02Z 完成预检后进入默认 1800 秒、10ms 间隔的非阻塞原子准入轮询。截至 17:53:31Z 尚未取得排他锁（无 acquire/timeout 日志）；runtime/config-sync 仍为 <code>97f89e5</code> running/healthy。<b>旧版在 17:11:12Z、17:19:59Z 已实际取得空闲锁，却被官方 tag 漂移的晋级门拒绝；新版本已修复该根因，仍需下一次真实空闲窗口完成实际晋级。</b>updater 已恢复运行与 runtime 已晋级是两件事；没有再次停用 updater，没有固定旧版本，也没有声称蓝绿 runtime 已完成。</div>
 
-<h4>一、图示：旧路径、最终原子准入与当前现场</h4>
-<figure style="margin:16px 0"><img src="images/updater-idle-admission-20270101.svg" style="width:100%;height:auto" alt="恢复自动更新图：旧路径占锁等待长流导致 300 秒级 503，手动停止是临时降级；最终 ff5cbd7 循环做非阻塞原子排他准入探测，忙时返回 3、不占锁、不写 drain、不阻塞请求，取得排他锁后在锁内复核 idle，再执行原有事务、切换、readiness 与回滚。updater 已恢复运行并动态跟随 latest，但截至 16:49:57Z runtime/config-sync 仍为 97f89e5 healthy，实际晋级仍待真实空闲窗口。动态构建解析 CLIProxyAPI、CPAMP、Sub2API 最新代码，filter ARM1 已自动跟随 ff5cbd7。"><figcaption class="muted small">图 1 · 更新后的自动更新恢复图：旧“占锁等待”与最终“原子空闲准入轮询”的对照、动态来源、测试回执和实际晋级边界。</figcaption></figure>
+<h4>一、图示：旧路径、最终原子准入与 tag 修复、当前现场</h4>
+<figure style="margin:16px 0"><img src="images/updater-idle-admission-20270101.svg" style="width:100%;height:auto" alt="恢复自动更新图：旧路径占锁等待长流导致 300 秒级 503，手动停止是临时降级；最终 168f9c5 以默认 1800 秒、10ms 间隔循环非阻塞原子排他准入探测，忙时返回 3、不占锁、不写 drain、不阻塞请求，取得排他锁后锁内复核并修复已证实的官方 tag 漂移，再执行原有事务、切换、readiness 与回滚。旧版在 17:11/17:19 取得空闲锁却被 tag 漂移门拒绝；截至 17:53:31Z runtime/config-sync 仍为 97f89e5 healthy，最终版自 17:41:02Z 等待中。"><figcaption class="muted small">图 1 · 更新后的自动更新恢复图：旧“占锁等待”、最终“原子空闲准入 + tag 漂移修复”、46/287 项测试、最新动态来源及实际晋级边界。</figcaption></figure>
 
-<h4>二、最终实现与保留的原有能力</h4>
+<h4>二、最终实现与保留能力</h4>
 <table>
 <tr><th style="width:23%">项目</th><th>改动 / 保留</th></tr>
-<tr><td>自动更新常驻</td><td>手动停止已解除；updater 按 <code>latest</code> digest 自动发现、预检、探测、重试。最终版 revision <code>ff5cbd7…</code> 运行中；没有写死镜像 digest/上游 commit，也没有长期停用标志。</td></tr>
-<tr><td>原子空闲准入</td><td><code>take_release_admission()</code> 增加内部 <code>probe</code> 模式：<code>flock -xn 8</code> 失败时立即返回专用状态 <b>3</b>，不持锁、不写 <code>release-drain.lock</code>、不宣布 drain、不输出 busy 日志，也不调用只在宣布 drain 前才需要的 Docker/exec 身份检查；只有取得排他锁才继续完整的 protocol-2 身份校验并设置 <code>ADMISSION_HELD=1</code>。</td></tr>
-<tr><td>轮询与锁内复核</td><td><code>wait_for_idle_admission()</code> 以 50ms 间隔调用 <code>take_release_admission probe</code>；忙（3）继续、致命错误返回 2。取得排他锁后在<b>同一把锁</b>下执行 <code>runtime_check idle</code>；若健康仍显示活跃，关闭 fd 8、清 <code>ADMISSION_HELD</code> 并继续轮询；成功时持锁返回 0，超时返回 1。等待上限 <code>CUTOVER_IDLE_WAIT</code> 可由 <code>CPA_CUTOVER_IDLE_WAIT</code> 设置，缺省沿用 300 秒。至少尝试一次，避免时钟跳秒误判。</td></tr>
-<tr><td>晋级与原有检查</td><td><code>promote_candidate()</code> 先调用 <code>wait_for_idle_admission</code>；返回 1 时保留 <code>runtime remained active for …s; deferring promotion without interrupting new requests</code> 日志，返回 2 直接安全退出。成功返回时锁已持有；原有 <code>current_pair_unchanged</code>、<code>runtime_check idle</code>、<code>config_sync_busy</code>、配置 SHA、事务、镜像 tag、<code>compose up</code>、readiness 与回滚检查全部保留。</td></tr>
-<tr><td>回滚与兼容</td><td>缺省 <code>take_release_admission</code> 的有界排空仍供回滚/恢复使用；旧 <code>wait_for_runtime_idle()</code>、<code>nowait</code> 模式、原有函数与注释均保留。没有修改 <code>official_cpa_runtime.py</code>、<code>config-sync/entrypoint.sh</code> 或共享锁协议。</td></tr>
-<tr><td>为什么三轮加固</td><td><code>c1a76b4</code> 恢复运行并引入“不占锁观察 + nowait”；<code>4dada21</code> 移除了抢锁前多余的 Docker exec 配置探测，但健康读到空闲后仍可能在另一次调用抢锁时被并发请求抢先；<code>ff5cbd7</code> 最终把非阻塞排他锁授予本身作为原子空闲证据。</td></tr>
-<tr><td>不硬编码</td><td>CI 每次构建在线解析 CLIProxyAPI 最新 release、CPAMP/Sub2API 最新主分支并校验契约；updater 只跟随 <code>latest</code> 的不可变 digest。文档中的 hash 只是核验回执，不是固定依赖。</td></tr>
+<tr><td>自动更新常驻</td><td>手动停止已解除；updater 按 <code>latest</code> digest 自动发现、预检、探测、重试。最终版 revision <code>168f9c5…</code> 于 17:40:40Z 运行；没有写死镜像 digest 或上游 commit，没有长期停用标志。</td></tr>
+<tr><td>原子空闲准入</td><td><code>take_release_admission()</code> 的内部 <code>probe</code> 模式在 <code>flock -xn 8</code> 失败时立即返回专用状态 <b>3</b>，不持锁、不写 <code>release-drain.lock</code>、不宣布 drain、不输出 busy 日志、不执行只在宣布 drain 前才需要的身份检查；取得排他锁才继续完整 protocol-2 复核并置 <code>ADMISSION_HELD=1</code>。</td></tr>
+<tr><td>轮询与默认窗口</td><td><code>wait_for_idle_admission()</code> 以 <code>sleep 0.01</code> 循环探测。默认 <code>CUTOVER_IDLE_DEFAULT=1800</code> 秒（<code>CPA_CUTOVER_IDLE_WAIT</code> 可覆盖），与回滚的 <code>CUTOVER_DRAIN_TIMEOUT=300</code> 秒互相独立。成功日志 <code>idle release admission acquired after N non-blocking probe(s)</code>；超时日志 <code>idle admission observation ended after N non-blocking probe(s): B busy, R released after non-idle readback</code>。取得锁后仍在锁内执行 <code>runtime_check idle</code>；仍活跃则关闭 fd 8、清 <code>ADMISSION_HELD</code> 并重试，绝不替换活跃 runtime。</td></tr>
+<tr><td><b>tag 漂移修复（新根因）</b></td><td>新增 <code>restore_running_tag_drift()</code>，位置在准入后、原有 <code>current_pair_unchanged</code> 门之前。它先确认容器 ID、运行时镜像 ID 和配置 SHA 全部仍等于准入前快照；若两个官方 tag 已指向运行镜像则无操作，否则把 <code>old_runtime_id</code>/<code>old_sync_id</code> 重新打到 <code>runtime_ref</code>/<code>sync_ref</code> 并 inspect 验证，再进入所有原有锁内检查。它只修 updater 自己管理的官方 tag，不重建容器、不更改运行镜像、不跳过/替代任何检查；容器、镜像或配置有任何变化立即失败关闭返回 1。</td></tr>
+<tr><td>晋级与原有检查</td><td><code>promote_candidate()</code> 顺序：<code>wait_for_idle_admission</code> →（成功即持锁）<code>restore_running_tag_drift</code> → 原有 <code>current_pair_unchanged</code>、<code>runtime_check idle</code>、<code>config_sync_busy</code>、配置 SHA、<code>write_transaction</code>、<code>activate_candidate_refs</code>、<code>candidate_still_current</code>、<code>compose up</code>、readiness 与回滚检查。<code>restore_running_tag_drift</code> 失败记录 <code>current release, activity or official tag ownership changed before promotion</code>；等待超时保留 <code>runtime remained active for …s; deferring promotion without interrupting new requests</code>。</td></tr>
+<tr><td>回滚与兼容</td><td>缺省 <code>take_release_admission</code> 的有界排空仍供回滚/恢复；旧 <code>wait_for_runtime_idle()</code>、<code>nowait</code> 模式、原有函数与注释保留；<code>restore_refs()</code> 在事务失败路径中的原逻辑保留。未修改 <code>official_cpa_runtime.py</code>、<code>config-sync/entrypoint.sh</code> 或共享锁协议。</td></tr>
+<tr><td>不硬编码</td><td>CI 每次构建在线解析 CLIProxyAPI 最新 release、CPAMP/Sub2API 最新主分支并校验契约；updater 只跟随 <code>latest</code> 的不可变 digest。文档中的 hash 只是核验回执，不是固定依赖；本修复的漂移判断不依赖某个 commit 或候选版本。</td></tr>
 </table>
 
 <h4>三、动态来源、验证与发布回执</h4>
-<p>CI run <code>53165443950</code>（head <code>ff5cbd7</code>）在 2027-01-01T16:23:45Z 在线解析到的回执：</p>
+<p>CI run <code>53173940487</code>（head <code>168f9c5</code>）的 resolve job 在 2027-01-01T17:33:34Z 在线解析到的回执：</p>
 <pre><code>cpa_commit=96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6  (CLIProxyAPI v8.2.0)
 sub2api_commit=3fee6b9a2a942cf9af58c57712649ec4821e2df6
 cpamp_commit=0af1e8f45c37ca6df780cf48c66f984f4052799f
-injector_commit=f4dd78467d8a0a2ddab9c743663026ca6cb49e68
+injector_commit=8c0c886ee7a51cb12e685a77816fcc0d24839651
 Upstream source contract verified for 96d7d7bb7bbf, 3fee6b9a2a94, and 0af1e8f45c37</code></pre>
-<p>下一次构建会重新解析最新 release/HEAD；没有把上述值写进生产固定依赖。<b>filter 自动跟随仍在工作：</b>本轮 filter 新镜像摘要 <code>sha256:5d124620…</code> 于 16:28:11Z 发布后，ARM1 <code>deploy-cpa2sub2api-filter-1</code> 已自动切到 revision <code>ff5cbd7…</code>、image ID <code>sha256:e80e3c06…</code>，16:32:20Z 启动且 healthy。</p>
+<p>下一次构建会重新解析最新 release/HEAD；没有把上述值写进生产固定依赖。filter 自动跟随仍在工作：上一轮 ARM1 filter 于 16:32:20Z 自动切到 revision <code>ff5cbd7…</code>、image ID <code>sha256:e80e3c06…</code> 且 healthy；本轮新 filter 摘要 <code>sha256:c049a70b…</code>（17:38:12Z）继续通过既有 host 级自动蓝绿升级。</p>
 <ul>
-<li><b>代码提交</b>：<code>c1a76b4</code>（恢复自动更新）→ <code>4dada21</code>（缩短抢锁前竞态）→ <code>ff5cbd7c48afb99c52e407624f9e10a3157e3558</code>（最终原子空闲准入轮询）；只改 <code>scripts/auto_update_official_cpa.sh</code> 与 <code>tests/test_updater_recovery.py</code>。</li>
-<li><b>本地验证</b>：<code>bash -n</code> 通过；<code>git diff --check</code> 通过；定向 <code>tests.test_updater_recovery</code> <b>44</b> 项通过；全量 <code>unittest discover</code> <b>285</b> 项通过、<b>9</b> 项按环境跳过、0 失败。</li>
-<li><b>CI</b>：run <code>53165443950</code> 的 resolve、Python 3.9/3.12/3.13、injector、filter、build、config-sync 全部成功，16:30:17Z 完成；此前 <code>4dada21</code> 的 run <code>53161573825</code> 也成功。</li>
-<li><b>镜像 latest 摘要回执</b>：runtime <code>sha256:3764ce95…</code>（16:28:28Z）、config-sync <code>sha256:64d01185…</code>（16:29:42Z）、updater <code>sha256:19d6cda2…</code>（16:30:06Z）、filter <code>sha256:5d124620…</code>（16:28:11Z）。updater 仍由 Compose 拉取 <code>latest</code>，摘要没有写进部署 tag。</li>
+<li><b>代码提交</b>：<code>03b1237</code>（1800 秒窗口 + 10ms 轮询 + 探测诊断）→ <code>427b095</code>（首次 tag 漂移修复）→ <code>168f9c5ff5c23d7efe6f07506ed8be72c1f9d068</code>（允许在运行对未变证明下修复任何非运行 tag）；此前 <code>c1a76b4→4dada21→ff5cbd7</code> 为原子准入恢复链。只改 <code>scripts/auto_update_official_cpa.sh</code> 与 <code>tests/test_updater_recovery.py</code>。</li>
+<li><b>本地验证</b>：<code>bash -n</code> 通过；<code>git diff --check</code> 通过；定向 <code>tests.test_updater_recovery</code> <b>46</b> 项通过；全量 <code>unittest discover</code> <b>287</b> 项通过、<b>9</b> 项按环境跳过、0 失败。</li>
+<li><b>CI</b>：run <code>53173940487</code> 的 resolve、Python 3.9/3.12/3.13、injector、filter、build、config-sync 全部成功，17:40:11Z 完成；<code>03b1237</code> 的 run <code>53171629115</code>、<code>427b095</code> 的 run <code>53173006802</code> 也成功。</li>
+<li><b>镜像 latest 摘要回执</b>：runtime <code>sha256:e9a3a884…</code>、config-sync <code>sha256:3be93ee0…</code>（17:39:35Z）、updater <code>sha256:fbd8d7f8…</code>（17:39:58Z）、filter <code>sha256:c049a70b…</code>（17:38:12Z）。updater 仍由 Compose 拉取 <code>latest</code>，摘要没有写进部署 tag。</li>
 </ul>
 <pre><code>bash -n scripts/auto_update_official_cpa.sh
 python -B -m unittest tests.test_updater_recovery -q
 python -B -m unittest discover -s tests -t . -q
-gh run view 53165443950 -R HyskoaMorroh/cpa2sub2api --json status,conclusion,jobs</code></pre>
+gh run view 53173940487 -R HyskoaMorroh/cpa2sub2api --json status,conclusion,jobs</code></pre>
 
-<h4>四、恢复与最终版现场时间线（2027-01-01 UTC）</h4>
+<h4>四、恢复、tag 漂移发现与最终版现场时间线（2027-01-01 UTC）</h4>
 <table>
 <tr><th style="width:24%">时间</th><th>回执</th></tr>
-<tr><td>15:02:16</td><td>手动停止解除：只重建 updater，revision <code>c1a76b4</code>、image ID <code>sha256:c173b220…</code> 运行；runtime/config-sync 未重建，仍为 <code>97f89e5</code> healthy。自动发现候选、预检 216/319 并进入不占锁观察；15:33:51Z 健康读到 idle 但 nowait 抢锁失败，立即延期，未宣布 drain。</td></tr>
-<tr><td>15:02–15:41</td><td>多轮 300 秒无锁观察因活跃请求 defer，updater 按 120 秒重试；没有上一轮的 <code>draining active work</code>、没有长时间排空 503 风暴，但 runtime 也未晋级。</td></tr>
-<tr><td>16:03:23</td><td>部署 <code>4dada21</code> updater（image ID <code>sha256:b259ad50…</code>）。它在 16:07:32Z、16:11:04Z、16:15:48Z 等时点仍多次“健康读到空闲但 nowait 抢锁失败”，16:23:35Z/16:37:21Z 又因 300 秒超时延期；证明需要消除观察与抢锁之间的竞态。</td></tr>
-<tr><td>16:31:44</td><td>仅重建 updater 到最终 <code>ff5cbd7…</code>（image ID <code>sha256:c248834c…</code>，running）；runtime/config-sync 未重建。</td></tr>
-<tr><td>16:31:49–16:32:21</td><td>自动拉取 latest；16:32:01Z 发现候选 <code>97f89e5→ff5cbd7</code>；16:32:20Z 预检 216/319 通过；16:32:21Z 记录 <code>waiting up to 300s for an idle release admission window without announcing drain</code>。</td></tr>
-<tr><td>16:32:21–16:37:21</td><td>最终版第一轮原子空闲准入轮询 300 秒未取得排他锁，记录 <code>runtime remained active for 300s; deferring promotion without interrupting new requests</code>；无 drain、无 promote，两容器仍 <code>97f89e5</code>。</td></tr>
-<tr><td>16:39:21–16:44:49</td><td>第二轮自动检查/预检/轮询；16:39:49Z 再次等待，16:44:49Z 再次超时延期。16:46:49Z 再检查，16:47:16Z 开始第三轮。截至 16:49:57Z 仍未有 runtime 晋级回执；运行容器保持 <code>97f89e5</code> healthy，updater 继续运行。</td></tr>
-<tr><td>16:32:20</td><td>filter 自动跟随回执：ARM1 过滤容器已自动切到 revision <code>ff5cbd7…</code>、image ID <code>sha256:e80e3c06…</code>，健康运行；证明 GitHub→CI→latest→自动升级链路工作正常。</td></tr>
+<tr><td>15:02:16–17:07:06</td><td>手动停止解除并分三轮加固：<code>c1a76b4</code>（不占锁观察 + nowait）、<code>4dada21</code>（移除抢锁前冗余探测）、<code>ff5cbd7</code>（原子排他 probe 循环）。旧版多轮 300 秒窗口记录活跃请求超时延期；无 drain/promote，updater 常驻。runtime/config-sync 保持 <code>97f89e5</code> healthy。</td></tr>
+<tr><td><b>17:11:12Z / 17:19:59Z</b></td><td><b>旧版 ff5cbd7 实际取得了空闲排他锁并通过准入前锁内 idle 检查</b>，但随后均输出 <code>current release, activity or configuration changed before promotion</code> 并退出；没有切换容器。Nginx 分钟统计在本地 01:11（17:11 UTC）和 01:19（17:19 UTC）各有 <b>4</b> 个 503，对应这两次短暂持锁窗口，不是 35–38 次/分钟的长时排空风暴；日志无 <code>draining active work</code>。</td></tr>
+<tr><td>17:17–17:26Z 诊断</td><td>运行 runtime 容器 <code>Config.Image=swhesong/cpa2sub2api:latest</code>，运行镜像 ID <code>sha256:ab76acc2…</code>（digest <code>sha256:9b0f19ee…</code>）；本地 <code>swhesong/cpa2sub2api:latest</code> 却指向 <code>sha256:8feaf31e…</code>（digest <code>sha256:3764ce95…</code>，先前候选镜像）。<code>current_pair_unchanged</code> 要求官方 tag 镜像 ID 等于运行镜像，故晋级门必然失败。config-sync 的本地 tag 与运行镜像仍相等。</td></tr>
+<tr><td>17:40:40Z</td><td>部署最终 <code>168f9c5</code> updater（image ID <code>sha256:9aa33233…</code>，running）；runtime/config-sync 未重建。最终实现包含默认 1800 秒观察、10ms 非阻塞 probe 计数和官方 tag 漂移修复。17:40:46Z 自动发现候选 <code>97f89e5→168f9c5</code>；17:41:02Z 记录 <code>waiting up to 1800s for an idle release admission window without announcing drain</code>。</td></tr>
+<tr><td>17:41:02–17:53:31Z</td><td>最终版持续轮询（updater CPU 约 14–17%），尚无 acquire/timeout 日志；runtime 活跃 2–3、host <code>/health</code> 约 4.8–9.4 秒、runtime CPU 在 63–97% 波动，config-sync 周期短暂持共享许可。本地 runtime tag 此时指向候选 <code>168f9c5</code> 镜像 ID <code>sha256:ef6f740a…</code>，将由新的 <code>restore_running_tag_drift</code> 在下一次空闲窗口修复。runtime/config-sync 仍为 <code>97f89e5</code> running/healthy，未晋级。</td></tr>
 </table>
 
 <h4>五、边界、回滚与未完成项</h4>
 <ul>
-<li><b>为什么不能直接恢复旧行为：</b>旧 updater 在 <code>active_requests&gt;0</code> 时调用带 300 秒等待的排空锁，期间新请求按协议收到 503；长流持续时反复失败并重试。最终实现等待期间只做不持锁的非阻塞探测，失败不写 drain、不阻塞新请求。</li>
-<li><b>真实晋级尚未完成：</b>截至 16:49:57Z candidate <code>ff5cbd7</code> 只通过了预检并正在第三轮轮询，runtime/config-sync 仍是 <code>97f89e5</code>。不能把 updater running、候选预检通过或 filter 晋级写成 runtime 已晋级。</li>
-<li><b>当前现场负载：</b>16:48Z 只读核对时 runtime 容器 CPU 曾达 96–97%，host 侧一次 <code>/health</code> 响应约 9.5 秒（随后容器健康检查继续 exit=0），说明事件循环有高负载突发；updater CPU 约 5–6%。本轮日志没有 drain/promote，最近 Nginx 分钟统计也未出现上一轮 35–38 次/分钟的 503 连发，不能把孤立 503 归因于新的发布锁等待。</li>
-<li><b>最短持锁窗口：</b>取得排他锁并进入切换后到 <code>compose up</code>/readiness 返回之间，新请求仍可能得到原有设计中的短暂可重试 503。本次修复消除的是“长流未结束时长期持锁/宣布排空”的 300 秒级等待，并未实现多实例蓝绿 runtime；若未来要求持续满载也零等待，需要独立路由、状态卷与双 runtime 的蓝绿网关，本次没有声称完成。</li>
-<li><b>回滚与不硬编码：</b>回滚保留原 <code>take_release_admission</code> 默认有界排空、晋级事务、旧镜像 ID、readiness 校验与自动回滚；旧观察/nowait 函数与注释保留。不得用停用 updater、固定上游 commit/版本或长期阻塞新请求规避自动更新故障；文档中的提交号和摘要都只是回执。</li>
+<li><b>已修复的不是流量本身：</b>旧版在 17:11/17:19 取得锁说明空闲窗口确实存在；当时失败是因为本地官方 tag 漂移导致晋级门拒绝。新代码只在持空闲排他锁且容器、运行镜像、配置 SHA 均未变时修复 tag，随后仍执行所有原检查；它不重建容器、不跳过检查，也不能让永不归零的活跃流立即切换。</li>
+<li><b>当前 rollout 状态：</b>截至 17:53:31Z 最终版尚未取得空闲锁，runtime/config-sync 仍 <code>97f89e5</code>；updater 常驻，1800 秒窗口尚未结束。不能把 updater running、tag 根因已修、候选预检通过或 filter 自动更新写成 runtime 已晋级。</li>
+<li><b>负载与真实影响：</b>runtime 健康读取在 17:48 约 9.4 秒，容器 CPU 曾达 96–97%，确认真实高负载；旧版短暂持锁的 17:11/17:19 每分钟各 4 个 503 是已观察到的短时影响，无长时间排空 503 风暴，updater 日志无 drain。</li>
+<li><b>边界：</b>只有取得排他锁并进入原切换流程后，新请求才可能在短持锁窗口得到原有可重试 503；等待期间不阻塞新流量。持续满载下零等待切换需要双 runtime、独立路由与状态卷的蓝绿网关，本次没有声称完成。</li>
+<li><b>回滚与不硬编码：</b>回滚保留原 <code>take_release_admission</code> 默认有界排空、晋级事务、旧镜像 ID、readiness 校验与自动回滚；旧观察/nowait 函数与注释、<code>restore_refs</code> 保留。不得用停用 updater、固定上游 commit/版本或长期阻塞新请求规避自动更新故障；文档中的提交号和摘要都只是回执。</li>
 </ul>
-<p>完整材料：<a href="自动更新恢复与空闲窗口晋级-20270101.md">恢复自动更新：非阻塞原子准入与动态跟随</a> · <a href="自动更新故障复盘与Pirten1.17-v64-20270101.md">上一轮自动更新故障复盘（历史）</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a>。</p>
+<p>完整材料：<a href="自动更新恢复与空闲窗口晋级-20270101.md">恢复自动更新：非阻塞原子准入、tag 漂移修复与动态跟随</a> · <a href="自动更新故障复盘与Pirten1.17-v64-20270101.md">上一轮自动更新故障复盘（历史）</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a>。</p>
 </section>
 </body></html>
