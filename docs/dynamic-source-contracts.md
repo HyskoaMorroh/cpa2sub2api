@@ -99,3 +99,23 @@ Sub2API v0.2.34 把渠道模型限制的错误响应从 503 改为 404 model_not
 ### CPAMP 控制面
 
 ARM1 的 CPAMP v2 容器在 07:55 UTC 的 `/health` 显示 `running_version=v2.0.3`、`active_slot=v2.0.3`、`base_image_version=v2.0.2`。这是 CPAMP 自身签名槽位更新后的状态，不是 cpa2sub2api updater 或镜像替换；cpa2sub2api 只负责自身 runtime/config-sync，构建时对 CPAMP 源码执行契约校验。CPAMP 的升级边界见[专题记录](CPAMP官方更新流程对照与就绪验收修复-20261231.md)。
+
+## 2027-01-01 过滤器 v62/v63 容量错误重试与会话轮换
+
+Codex 桌面端在 `6.3 Astra Persistent` 下报 `This model isn't available`，根因不是模型缺失：Sub2API 上游账号 4303 在 HTTP 200 SSE 内返回 `Request body buffering capacity is exhausted; retry later`，但错误码是 `model_not_found`；Sub2API 已写出错误，无法在该请求内换号，cpa-injector v61 又把 `model_not_found` 判为 `modelUnavailable` 终态。上游 PR Wei-Shaw/sub2api#9265 仍为 open，目标语义是 503 + `Retry-After: 1` + `service_unavailable_error` / `server_is_overloaded`。
+
+本仓库的独立 filter 镜像继续动态解析 cpa-injector 最新 `main`，不固定 injector 提交。本次构建实际绑定：
+
+| 对象 | 2027-01-01 最终回执 |
+|---|---|
+| cpa-injector 提交 | v62 `7326e57`（容量错误分类与 503 规范化，包 12.22.0）；v63 `1b0f04a`（容量重试前主动轮换会话键，包 12.23.0） |
+| 测试 | 本地 `npm run check` 退出 0；定向 5/5；完整 451/451；在线隔离构建 manifest `updatedAt=2027-01-01T08:54:36.303Z` |
+| core CI | v62 run `53114531387` 成功；v63 run `53115857149` 成功 |
+| 本仓库 dispatch | `53116033843`：首次 attempt 仅 Python 3.9 的 `test_updater_recovery` 时间窗断言失败（3.12/3.13 通过），失败 job 官方重跑后通过，filter job 成功推送镜像，整体 run 在 attempt 2 成功 |
+| filter 镜像 | `swhesong/cpa2sub2api-filter:latest` digest `sha256:31344e2b51d31c4ac281cd1fe35f166bde92ef407f6f042b48cb991eb821bd46`（Docker Hub `2027-01-01T09:04:08Z`） |
+| 双臂自动升级 | ARM2 `2027-01-01T09:05:35Z`；ARM1 于 `09:05:14Z` 切换候选并在旧 v62 的长期请求 6840 完成后于 `09:12:21Z` 完成；两端 managed image ID `sha256:079244bc563c941c5227999e267bbd6736061aa62251032c460cb4ec7eed2520`、`filterVersion=63`、injector `1b0f04a9a8c55496cc321df41f459c7ed3af530b`、healthy |
+| 双侧边界 | Nginx 哈希保持 ARM1 `68f152ead1fd9a092be6c4b3f5aaf40339ce67e3451e938bdb5628c8e599dd4c`、ARM2 `828fb6fd07802c7d9be6ca454b3a49b44b06a4da2f6f90146111163bd2896b1b`；filter timer active/enabled；无候选容器残留 |
+
+v63 的变化属于响应层可用性恢复：仅在未交付、无输出、非绑定请求上，把旧/新容量错误形状归为可重试 `availability` 并清理隐藏且不可移植的加密历史后轮换上游会话键，让重试重新进入 Sub2API 多账号池；不修改 Sub2API 二进制、账号或调度，不修改 runtime/config-sync/CPAMP，不重建或重发布这些镜像。真正模型不存在、配额/账单、无效凭证仍为终态；过滤层不直接选号，若整个池不可用，预算耗尽后返回规范化 503。部署后未发起新的计费模型请求。
+
+本次没有改变构建对 CLIProxyAPI、CPAMP、Sub2API 的在线解析和 25 条源码契约校验：v62/v63 两次构建均成功解析并校验当前来源；两个固定运行链路镜像仍为 2027-01-01 已部署的 revision `97f89e5`、CLIProxyAPI `v8.2.0` `96d7d7bb…`、CPAMP `v2.0.3` `bf2cc8ac…`、Sub2API `v0.2.34` `73c6954c…`，本次只重新发布 filter 镜像。完整主题记录见[Sub2API 缓冲容量耗尽误报模型不可用与 v63 会话轮换](Sub2API缓冲容量耗尽误报模型不可用与v63会话轮换-20270101.md)。

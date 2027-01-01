@@ -434,7 +434,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <div class="warn" style="margin:0 0 14px"><b>固定规矩（2027-01-01 起）：</b>凡是项目有修改，都必须同步更新本项目图文 HTML 教程（含执行命令、关键证据与至少一张新增/更新图示）；未更新教程视为文档同步未完成，不得宣称完成。详见 <code>AGENTS.md</code>。</div>
 
-<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>cpa2sub2api 97f89e5 完成 v8.2.0 上游兼容、GitHub API 限流回退与发布就绪屏障；ARM1 runtime/config-sync/updater 晋级到 97f89e5，CLIProxyAPI v8.2.0、193 路由，config-sync targets_synced=true，CPAMP 控制面 v2.0.3 active slot。详见 <a href="#final-audit-20270101">最终审计</a> 与 <a href="#session-commands-20270101">执行命令、4 张图示与图文验收</a>。</div>
+<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>cpa-injector v62/v63 修复 Sub2API 缓冲容量耗尽被误报为模型不可用，并在容量重试前主动轮换上游会话键；独立 filter 镜像成功发布并由 ARM1/ARM2 自动升级。详见 <a href="#capacity-rotation-v63-20270101">第 70 节 · 根因、451 项回归、镜像回执与边界</a>。</div>
 
 <div class="note" style="margin:0 0 14px"><b>2026-12-28 历史更新：</b>41a4040 已自动升级成功（14:20:53）；新增 <a href="#troubleshooting-20261228">自助排障手册（以后先照这个做）</a>、独立页 <a href="故障自救手册-20261228.html">《故障自救手册》</a>，以及 <a href="#incident-20261228">连串故障全复盘</a>、<a href="#fault-tolerance-20261228">高容错与镜像更新</a>、<a href="#menu-defaults-20261228">工具箱 28 推荐预设</a>。</div><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive，不作为操作入口。</div>
 
@@ -444,7 +444,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <p>覆盖 <b>cpa-injector</b> 生成的 <code>config.yaml</code>、<b>CLIProxyAPI</b>、<b>CPA-Manager-Plus</b>、<b>Sub2API</b> 与 <b>cpa2sub2api</b> 的官方 runtime / config-sync。重点说明：文件改哪里、命令做什么、报错对应哪个文件哪一段、配置更新后是否要重建镜像。</p>
 
-<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span></div>
+<div class="badges"><span class="badge">2026-12-09 实测</span><span class="badge">2026-12-13 Gemini 同步复盘</span><span class="badge">2026-12-14 非美国出口</span><span class="badge">全部远程镜像使用 latest</span><span class="badge">不再手工 activate</span><span class="badge">先看错误再改</span><span class="badge">2026-12-28 断流复盘 · 41a4040</span><span class="badge">2027-01-01 最终审计 · v61 / v8.2.0</span><span class="badge">2027-01-01 v63 · 容量误报与主动轮换</span></div>
 
 </section>
 
@@ -490,6 +490,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <a href="#continuity-replay-20261231"><span>排障</span><b>原会话中断与图片重试</b><small>先看输出，再核对上限</small></a>
 <a href="#session-commands-20270101"><span>2027</span><b>最终审计 · v61 / v8.2.0 自动晋级</b><small>执行命令 · 4 张图示 · 标签漂移恢复 · 边界</small></a>
+<a href="#capacity-rotation-v63-20270101"><span>2027</span><b>容量误报 · v63 会话轮换</b><small>451 回归 · 镜像回执 · 双臂自动升级 · 边界</small></a>
 </nav>
 
 
@@ -7550,5 +7551,69 @@ docker logs --since 30m watchtower 2>&1 | grep -E 'Session done|Scheduled next r
 <li><b>待加固：</b>本次标签漂移需要一次人工恢复；建议后续增加无事务标签漂移自动恢复到运行镜像的保护。</li>
 </ul>
 <p>关联文档：<a href="最终功能差异审计与验收-20270101.md">最终功能差异审计与验收</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="CPAMP官方更新流程对照与就绪验收修复-20261231.md">CPAMP 官方更新流程对照与就绪验收修复</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS.md</a>。</p>
+</section>
+<section id="capacity-rotation-v63-20270101" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
+<style>#capacity-rotation-v63-20270101 pre, #capacity-rotation-v63-20270101 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+<h3>70. 2027-01-01 · Sub2API 缓冲容量耗尽误报模型不可用与 v63 会话轮换</h3>
+<div class="note"><b>固定规矩（2027-01-01 起）：</b>本项目任何修改都必须同步更新本图文 HTML 教程，并包含执行命令、关键输出/时间线、至少一张新增图示、验收与边界。本次 cpa-injector 核心修复同时更新 cpa-injector 与 cpa2sub2api 两个教程。</div>
+<p>本节从 cpa2sub2api 发布与远端验收角度记录：Codex 在 <code>6.3 Astra Persistent</code> 下出现 <code>This model isn't available</code> 的真实根因、cpa-injector v62/v63 的过滤器修复、独立 filter 镜像重建、双臂自动升级和最终只读验收。提交号、镜像摘要、CI 与部署时间均为本次回执，不是后续构建的固定 pin。</p>
+<div class="ok"><b>结果摘要：</b>不是模型目录缺失。上游账号 4303（<code>CODEX-apifuli.com-2e18ae67</code>）经 Sub2API 返回 HTTP 200 SSE 错误 <code>Request body buffering capacity is exhausted; retry later</code>，但错误码是 <code>model_not_found</code>；Sub2API 已写出该错误，本身不能在同一请求内换号。过滤器 v61 把 <code>model_not_found</code> 判为 <code>modelUnavailable</code> 终态，Codex 因此显示模型不可用。cpa-injector v62 <code>7326e57</code> 将其改判可重试 <code>availability</code>；v63 <code>1b0f04a</code>（FILTER_VERSION=63、包 12.23.0）进一步在容量重试前主动轮换上游会话键，避免 Sub2API 粘性会话反复送回坏账号。本地 451/451 通过；core CI <code>53115857149</code> 成功；dispatch <code>53116033843</code> 重建 filter 镜像 sha256:31344e2b51d31c4ac281cd1fe35f166bde92ef407f6f042b48cb991eb821bd46（2027-01-01T09:04:08Z）；ARM1/ARM2 于 2027-01-01T09:12:21Z / 2027-01-01T09:05:35Z 自动升级到 v63；Nginx 哈希保持、无候选残留。</div>
+
+<h4>一、现场证据与根因</h4>
+<table>
+<tr><th style="width:22%">来源</th><th>观察</th></tr>
+<tr><td>Codex 配置与 rollout</td><td>本机配置 <code>model="gpt-6.3-astra"</code>、<code>base_url="https://api.chiangma.com/v1"</code>，模型目录含该模型并支持 <code>persistent</code>。rollout 中 <code>task_complete.error.message="Request body buffering capacity is exhausted; retry later"</code>，但 <code>codex_error_info="model_not_found"</code>；失败于 07:55:30.990Z、07:57:52.680Z。</td></tr>
+<tr><td>过滤器 v61</td><td>请求 6603（约 17.9 MB、81 轮）在 07:55:30.962Z 收到 <code>response.failed</code>：<code>kind=modelUnavailable</code>、<code>errorCode=model_not_found</code>、<code>bufferedBytes=285</code>、<code>forwarded=false</code>；请求 6608 同样 <code>modelUnavailable</code>、<code>forwarded=false</code>、<code>bufferedBytes=299</code>。未交付内容本应可以换路重试。</td></tr>
+<tr><td>ARM1 Sub2API</td><td>容器 revision <code>73c6954c…</code>（v0.2.34）。request <code>67e1e4ea…</code> 在 15:57:52.648+0800 记录账号 4303、<code>openai.forward_failed</code>、<code>upstream_error_response_already_written=true</code>、HTTP 200、latency 54687 ms。request <code>d39fd242…</code> 先 failover 4189→4170→4295→4271（503）再到 4303。并发请求由 4105 成功。</td></tr>
+<tr><td>多渠道池</td><td>group 70 含大量 active/openai 账号；账号 4303 为外部渠道 <code>CODEX-apifuli.com-2e18ae67</code>，active/可调度。错误来自单个渠道的临时容量压力，不是模型全局缺失。</td></tr>
+<tr><td>上游语义</td><td>旧 Sub2API 请求体缓冲耗尽把临时过载写成 <code>model_not_found</code>；上游 PR Wei-Shaw/sub2api#9265 拟改为 HTTP 503 + <code>Retry-After: 1</code> + <code>service_unavailable_error</code>/<code>server_is_overloaded</code>，目前仍 open。</td></tr>
+</table>
+<p>因为错误发生在已经写出的 HTTP 200 SSE 中，Sub2API 无法内部再选账号；必须在过滤器层丢弃未交付 attempt 并重新请求。但 v62 若在同一会话键下重试，Sub2API 的 sticky session 可能把请求继续粘在 4303：运行时错误率是 EWMA（α=0.2），一次失败后只有 0.2，未达到默认 0.5 逃逸阈值，TTFT 逃逸还需已有 TTFT 记录。v63 因此按容量/过载失败重试主动生成新的 <code>cpa-rotated-*</code> 会话键，让选择重新进入多账号池，同时清理旧账号绑定的隐藏加密历史、保留客户端线程和可见消息。</p>
+
+<h4>二、图示：容量误分类与主动轮换</h4>
+<figure style="margin:16px 0"><img src="images/sub2api-capacity-rotation-v63-20270101.svg" style="width:100%;height:auto" alt="Sub2API 缓冲容量耗尽被误报为模型不可用与 filter v63 修复流程图：Codex、Nginx、filter 8071、Sub2API 8070、上游账号 4303；旧 shape 是 HTTP 200 SSE model_not_found，v62 改为 availability 重试并在耗尽时返回 503，v63 在每次容量重试前轮换 cpa-rotated 会话键并清理旧账号隐藏加密历史；底部列出 451/451 回归、CI、双臂部署与边界。"><figcaption class="muted small">图 1 · 容量错误被旧 Sub2API 写成 <code>model_not_found</code>；v62 纠正分类与耗尽响应，v63 主动轮换会话键进入多渠道池。底部为本次测试、CI 与双臂部署回执。</figcaption></figure>
+
+<h4>三、代码与发布链路</h4>
+<ul>
+<li><b>cpa-injector v62 <code>7326e57</code>：</b><code>context-guard.cjs</code> 在 <code>model_not_found</code> 分支前识别容量文本并判为 <code>availability</code>，同时识别 <code>server_is_overloaded</code>；真正 <code>model_not_found</code> 仍为 <code>modelUnavailable</code>。<code>proxy.cjs</code> 重试耗尽时返回 HTTP 503 + <code>Retry-After: 1</code> + <code>service_unavailable_error</code>/<code>server_is_overloaded</code>。包 12.22.0。</li>
+<li><b>cpa-injector v63 <code>1b0f04a</code>：</b>容量/过载重试前调用 <code>rotateCapacitySession()</code> 生成新会话键，支持重复轮换、持久化新的上游会话；按既有 strip 策略清理隐藏加密历史；新增 <code>availabilitySessionRotations</code> 统计与 <code>availability-session-rotated</code> 事件。FILTER_VERSION=63、包 12.23.0。</li>
+<li><b>cpa2sub2api 发布链路：</b><code>injector-updated</code> dispatch 解析 cpa-injector 最新 <code>main</code>，运行测试后构建独立 filter 镜像；本次未重建 runtime/config-sync，未改 Nginx、Sub2API、账号或 CPAMP。</li>
+</ul>
+
+<h4>四、测试、CI 与发布回执</h4>
+<table>
+<tr><th style="width:24%">对象</th><th>本次结果</th></tr>
+<tr><td>本地检查/测试</td><td><code>npm run check</code> 退出 0；定向 5/5；完整回归 <b>451/451</b>（0 失败/取消/跳过）。覆盖旧/新错误形状重试、重试耗尽 503 规范化、真实模型不存在终态、容量重试轮换新会话键。</td></tr>
+<tr><td>在线构建</td><td>v62 manifest <code>updatedAt=2027-01-01T08:41:00.531Z</code>；v63 manifest <code>updatedAt=2027-01-01T08:54:36.303Z</code>。</td></tr>
+<tr><td>CI</td><td>cpa-injector core v62 <code>53114531387</code>、v63 <code>53115857149</code> 均成功；cpa2sub2api dispatch <code>53116033843</code>：首次 attempt 的 Python 3.9 时间窗测试失败；对失败 job 官方重跑后通过，run 成功（attempt 2）。</td></tr>
+<tr><td>filter 镜像</td><td><code>swhesong/cpa2sub2api-filter:latest</code> sha256:31344e2b51d31c4ac281cd1fe35f166bde92ef407f6f042b48cb991eb821bd46，2027-01-01T09:04:08Z；filter job 成功并推送多架构镜像（attempt 2）</td></tr>
+<tr><td>ARM1</td><td>2027-01-01T09:12:21Z 升级；镜像 ID sha256:079244bc563c941c5227999e267bbd6736061aa62251032c460cb4ec7eed2520；<code>filterVersion=63</code>、injector <code>1b0f04a…</code>、healthy；Nginx 哈希 <code>68f152ea…</code> 保持。</td></tr>
+<tr><td>ARM2</td><td>2027-01-01T09:05:35Z 升级；镜像 ID sha256:079244bc563c941c5227999e267bbd6736061aa62251032c460cb4ec7eed2520；<code>filterVersion=63</code>、injector <code>1b0f04a…</code>、healthy；Nginx 哈希 <code>828fb6fd…</code> 保持。</td></tr>
+</table>
+<p>发布过程中，dispatch <code>53116033843</code> 首次运行时 Python 3.9 的 <code>test_updater_recovery</code> 在 <code>test_sync_admission_requires_readable_fresh_idle_status</code> 出现 3 个时间窗断言失败（3.12/3.13 通过）；对失败 job 重跑后通过，filter job 继续并成功。该过程未改动 cpa2sub2api 脚本/测试；本地单项测试也通过。上述失败与重跑仅作为发布时间线留痕，不改变代码结论。</p>
+
+<h4>五、远端验收命令</h4>
+<pre><code># ARM1 过滤器健康、版本与 Nginx 哈希（只读）
+docker inspect deploy-cpa2sub2api-filter-1 --format '{{.State.Status}} {{.State.Health.Status}} {{.Image}} {{.State.StartedAt}}'
+docker logs --tail 300 deploy-cpa2sub2api-filter-1 2>&1 | grep 'remote-filter-started' | tail -1
+sha256sum /etc/nginx/nginx.conf
+systemctl is-active filter-auto-update.timer
+systemctl is-enabled filter-auto-update.timer
+
+# ARM2 过滤器健康、版本与 Nginx 哈希（只读）
+docker inspect cpa2sub2api-filter --format '{{.State.Status}} {{.State.Health.Status}} {{.Image}} {{.State.StartedAt}}'
+docker logs --tail 300 cpa2sub2api-filter 2>&1 | grep 'remote-filter-started' | tail -1
+sha256sum /etc/nginx/conf/nginx.conf
+systemctl is-active filter-auto-update.timer
+systemctl is-enabled filter-auto-update.timer</code></pre>
+
+<h4>六、验收与边界</h4>
+<ul>
+<li><b>已核对：</b>根因证据链、v62 分类重试与 503 规范化、v63 会话轮换、451 项回归、两轮 CI、filter 镜像构建与双臂自动升级、版本/健康、Nginx 哈希不变、无候选残留。</li>
+<li><b>未执行：</b>部署后未发起新的计费模型请求；不声称已在真实生产流量再次触发容量错误并一次成功。协议行为由回归覆盖，远端加载版本与健康已核对。</li>
+<li><b>边界：</b>仅在未交付、无输出、非绑定请求上重试/轮换；已交付输出不重放；状态型请求（<code>previous_response_id</code>/<code>conversation</code>/<code>store:true</code>/<code>background:true</code>）不强制轮换。过滤器不直接选账号，Sub2API 仍负责账号选择、并发槽和内部 failover；若池整体不可用，预算耗尽后返回规范化 503，不伪称模型不存在。</li>
+<li><b>上游与回滚：</b>Wei-Shaw/sub2api#9265 仍 open；本次未修改 Sub2API 或其账号配置，未删除账号 4303。回滚原则是回退 cpa-injector 提交并由 CI 重新发布新的 latest 摘要，不把生产 tag 写死成旧版本。</li>
+</ul>
+<p>完整材料：<a href="Sub2API缓冲容量耗尽误报模型不可用与v63会话轮换-20270101.md">Sub2API 缓冲容量耗尽误报模型不可用与 v63 会话轮换</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a>。</p>
 </section>
 </body></html>
