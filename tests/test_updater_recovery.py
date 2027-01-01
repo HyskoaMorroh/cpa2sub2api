@@ -519,7 +519,9 @@ ADMISSION_HELD=0
         script = _script()
         promote = script[script.index('promote_candidate() ('):script.index('while :; do')]
         wait = promote.index('wait_for_idle_admission')
-        self.assertLess(wait, promote.index('current_pair_unchanged'))
+        repaired = promote.index('restore_running_tag_drift')
+        self.assertLess(wait, repaired)
+        self.assertLess(repaired, promote.index('current_pair_unchanged'))
         self.assertLess(wait, promote.index('runtime_check idle'))
         self.assertLess(wait, promote.index('config_sync_busy'))
         self.assertNotIn('wait_for_runtime_idle', promote)
@@ -529,6 +531,7 @@ set -u
 CUTOVER_IDLE_WAIT=5
 log() { printf '%s\n' "$*"; }
 wait_for_idle_admission() { echo WAIT; return "$WAIT_RESULT"; }
+restore_running_tag_drift() { echo REPAIR; return 0; }
 current_pair_unchanged() { echo PAIR; return 0; }
 runtime_check() { echo "RUNTIME:$*"; return 0; }
 config_sync_busy() { echo SYNC; return "$SYNC_RESULT"; }
@@ -540,7 +543,7 @@ take_release_admission() { echo "TAKE:$*"; return "$TAKE_RESULT"; }
             ('fatal-wait', dict(WAIT_RESULT='2'), 1,
              ['WAIT'], ['runtime remained active', 'SYNC', 'RUNTIME:', 'TAKE:']),
             ('admitted-checks-still-gate', dict(WAIT_RESULT='0', SYNC_RESULT='0'), 1,
-             ['WAIT', 'PAIR', 'RUNTIME:idle', 'SYNC', 'current release'], ['TAKE:']),
+             ['WAIT', 'REPAIR', 'PAIR', 'RUNTIME:idle', 'SYNC', 'current release'], ['TAKE:']),
         ]
         for name, settings, expected, expected_output, forbidden in cases:
             with self.subTest(name=name):
@@ -550,6 +553,72 @@ take_release_admission() { echo "TAKE:$*"; return "$TAKE_RESULT"; }
                     self.assertIn(text, output)
                 for text in forbidden:
                     self.assertNotIn(text, output)
+
+    def test_running_tag_drift_is_repaired_only_for_known_candidate_images(self):
+        script = _script()
+        functions = script[script.index('restore_running_tag_drift() {'):
+                           script.index('pull_candidate() {')]
+        doubles = r"""
+set -u
+runtime_cid=cid-r; sync_cid=cid-s
+old_runtime_id=old-r; old_sync_id=old-s
+new_runtime_id=new-r; new_sync_id=new-s
+runtime_ref=ref-r; sync_ref=ref-s
+config_sha=sha
+log() { printf 'LOG %s\n' "$*"; }
+container_id() {
+  case "$1" in official-cpa-runtime) printf '%s\n' "${CID_R:-cid-r}" ;; *) printf '%s\n' "${CID_S:-cid-s}" ;; esac
+}
+image_id() {
+  case "$1" in official-cpa-runtime) printf '%s\n' "${RUN_R:-old-r}" ;; *) printf '%s\n' "${RUN_S:-old-s}" ;; esac
+}
+read_config_sha() { printf '%s\n' "${LIVE_SHA:-sha}"; }
+tag_r="${TAG_R_INIT:-old-r}"; tag_s="${TAG_S_INIT:-old-s}"
+docker() {
+  if [ "$1" = image ] && [ "$2" = inspect ]; then
+    case "$5" in ref-r) printf '%s\n' "$tag_r" ;; ref-s) printf '%s\n' "$tag_s" ;; *) return 1 ;; esac
+    return 0
+  fi
+  printf 'DOCKER %s\n' "$*" >> "$EVENTS"
+  return 0
+}
+restore_refs() {
+  printf 'RESTORE\n' >> "$EVENTS"
+  [ "${RESTORE_OK:-1}" = 1 ] || return 1
+  tag_r=old-r; tag_s=old-s
+  return 0
+}
+"""
+        cases = [
+            ('already-old', {}, 0, False, False),
+            ('candidate-runtime', dict(TAG_R_INIT='new-r'), 0, True, True),
+            ('candidate-both', dict(TAG_R_INIT='new-r', TAG_S_INIT='new-s'), 0, True, True),
+            ('foreign-tag', dict(TAG_R_INIT='foreign', RESTORE_OK='0'), 1, True, False),
+            ('restore-failed', dict(TAG_R_INIT='new-r', RESTORE_OK='0'), 1, True, False),
+            ('running-runtime-changed', dict(RUN_R='changed'), 1, False, False),
+            ('running-sync-changed', dict(RUN_S='changed'), 1, False, False),
+            ('container-changed', dict(CID_R='other'), 1, False, False),
+            ('config-changed', dict(LIVE_SHA='other'), 1, False, False),
+        ]
+        for name, settings, expected, restore_called, expect_log in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                events = Path(folder) / 'events'
+                output = self._run(
+                    doubles + functions +
+                    '\nrestore_running_tag_drift; echo "result=$? tag_r=$tag_r tag_s=$tag_s"\n',
+                    EVENTS=str(events), **settings)
+                self.assertIn(f'result={expected}', output)
+                recorded = events.read_text(encoding='utf-8').splitlines() if events.exists() else []
+                self.assertEqual('RESTORE' in recorded, restore_called)
+                self.assertNotIn('compose', ' '.join(recorded))
+                if expect_log:
+                    self.assertIn('restored running IDs before promotion gate', output)
+                else:
+                    self.assertNotIn('restored running IDs before promotion gate', output)
+                if name == 'candidate-runtime':
+                    self.assertIn('tag_r=old-r tag_s=old-s', output)
+                if name == 'candidate-both':
+                    self.assertIn('tag_r=old-r tag_s=old-s', output)
 
     def test_protocol_two_markers_in_runtime_and_sync_entrypoint(self):
         root = Path(__file__).resolve().parents[1]

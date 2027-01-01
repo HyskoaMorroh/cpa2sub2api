@@ -226,6 +226,33 @@ current_pair_unchanged() {
     [ -n "$config_sha" ] && [ "$(read_config_sha)" = "$config_sha" ]
 }
 
+# Operators, registry tooling or a prior pull can move the official tags to the
+# already-resolved candidate images without recreating the running containers.
+# The candidate tag is not authority to replace a live pair; prove the pair and
+# config are still the exact preflight inputs, then put the running image IDs
+# back on their official tags. This is tag repair only, never a recreate, and
+# remains fail-closed when either tag belongs to an unrelated image.
+restore_running_tag_drift() {
+  [ -n "$runtime_cid" ] && [ "$(container_id official-cpa-runtime)" = "$runtime_cid" ] || return 1
+  [ -n "$sync_cid" ] && [ "$(container_id cpa2sub2api-config-sync)" = "$sync_cid" ] || return 1
+  [ "$(image_id official-cpa-runtime)" = "$old_runtime_id" ] || return 1
+  [ "$(image_id cpa2sub2api-config-sync)" = "$old_sync_id" ] || return 1
+  [ -n "$config_sha" ] && [ "$(read_config_sha)" = "$config_sha" ] || return 1
+  tag_repair_runtime="$(docker image inspect -f '{{.Id}}' "$runtime_ref" 2>/dev/null)" || return 1
+  tag_repair_sync="$(docker image inspect -f '{{.Id}}' "$sync_ref" 2>/dev/null)" || return 1
+  if [ "$tag_repair_runtime" = "$old_runtime_id" ] && [ "$tag_repair_sync" = "$old_sync_id" ]; then
+    return 0
+  fi
+  if ! restore_refs; then
+    return 1
+  fi
+  tag_repair_runtime="$(docker image inspect -f '{{.Id}}' "$runtime_ref" 2>/dev/null)" || return 1
+  tag_repair_sync="$(docker image inspect -f '{{.Id}}' "$sync_ref" 2>/dev/null)" || return 1
+  [ "$tag_repair_runtime" = "$old_runtime_id" ] &&
+    [ "$tag_repair_sync" = "$old_sync_id" ] || return 1
+  log "official tags pointed at candidate images while the running pair was unchanged; restored running IDs before promotion gate"
+}
+
 pull_candidate() {
   # Pull by digest so an interrupted pull or an operator's compose up during
   # preflight cannot use a candidate through the live service tag.
@@ -926,6 +953,10 @@ promote_candidate() (
   # no shared request/config-sync lease existed, then checked against runtime
   # health. The existing post-lock activity and configuration checks below
   # still gate every promotion.
+  if ! restore_running_tag_drift; then
+    log "current release, activity or official tag ownership changed before promotion"
+    return 1
+  fi
   # Release the exclusive lease before wait_ready so the new sync service
   # can do its work. Subshell exit closes the descriptor on every path.
   if ! current_pair_unchanged || ! runtime_check idle || config_sync_busy; then
