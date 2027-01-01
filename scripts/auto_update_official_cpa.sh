@@ -860,10 +860,10 @@ promote_candidate() (
     log "runtime remained active for ${CUTOVER_IDLE_WAIT}s; deferring promotion without interrupting new requests"
     return 1
   fi
-  if config_sync_busy; then
-    log "config-sync is busy; deferring promotion without interrupting new requests"
-    return 1
-  fi
+  # The admission try must immediately follow the idle observation. A separate
+  # config-sync status probe here adds a long Docker-exec round trip to the gap
+  # in which a new request can take a shared lease. The existing post-lock
+  # activity and configuration checks below still gate every promotion.
   take_release_admission nowait || return 1
   # Release the exclusive lease before wait_ready so the new sync service
   # can do its work. Subshell exit closes the descriptor on every path.

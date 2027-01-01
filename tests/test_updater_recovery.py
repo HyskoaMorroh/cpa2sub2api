@@ -417,8 +417,12 @@ date() { printf '%s\n' 100; }
     def test_promotion_waits_without_lock_and_never_enters_blocking_drain(self):
         script = _script()
         promote = script[script.index('promote_candidate() ('):script.index('while :; do')]
-        self.assertLess(promote.index('wait_for_runtime_idle'), promote.index('take_release_admission nowait'))
-        self.assertLess(promote.index('config_sync_busy'), promote.index('take_release_admission nowait'))
+        admission = promote.index('take_release_admission nowait')
+        self.assertLess(promote.index('wait_for_runtime_idle'), admission)
+        # Do not spend another Docker exec on status probing between observing
+        # idleness and attempting the atomic lease.
+        self.assertLess(admission, promote.index('config_sync_busy'))
+        self.assertLess(admission, promote.index('runtime_check idle'))
         doubles = r"""
 set -u
 CUTOVER_IDLE_WAIT=5
@@ -430,10 +434,8 @@ take_release_admission() { echo "TAKE:$*"; return "$TAKE_RESULT"; }
         cases = [
             ('active', dict(WAIT_RESULT='1', SYNC_RESULT='1', TAKE_RESULT='1'), 1,
              ['WAIT', 'runtime remained active'], 'TAKE:'),
-            ('sync-busy', dict(WAIT_RESULT='0', SYNC_RESULT='0', TAKE_RESULT='1'), 1,
-             ['WAIT', 'SYNC', 'config-sync is busy'], 'TAKE:'),
-            ('lock-race', dict(WAIT_RESULT='0', SYNC_RESULT='1', TAKE_RESULT='1'), 1,
-             ['WAIT', 'SYNC', 'TAKE:nowait'], None),
+            ('immediate-admission', dict(WAIT_RESULT='0', SYNC_RESULT='1', TAKE_RESULT='1'), 1,
+             ['WAIT', 'TAKE:nowait'], 'SYNC'),
         ]
         for name, settings, expected, expected_output, forbidden in cases:
             with self.subTest(name=name):
