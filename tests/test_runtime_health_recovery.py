@@ -81,6 +81,61 @@ class RuntimeHealthRecoveryTests(unittest.TestCase):
             if lease is not None:
                 os.close(lease)
 
+    @unittest.skipIf(os.name == 'nt', 'requires POSIX advisory file locks')
+    def test_drain_probe_stays_held_until_admission_lease_is_acquired(self):
+        import fcntl
+        import tempfile
+        import threading
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            admission = Path(folder) / 'release-admission.lock'
+            drain = Path(folder) / 'release-drain.lock'
+            admission.write_text('', encoding='utf-8')
+            drain.write_text('', encoding='utf-8')
+            state = self._state(0)
+            state.cutover_path = admission
+            state.drain_path = drain
+            admission_opened = threading.Event()
+            continue_runtime = threading.Event()
+            original_open = os.open
+            leases = []
+            errors = []
+
+            def pause_before_admission(path, *args, **kwargs):
+                if os.fspath(path) == str(admission):
+                    admission_opened.set()
+                    if not continue_runtime.wait(2):
+                        raise TimeoutError('runtime admission handoff was not released')
+                return original_open(path, *args, **kwargs)
+
+            def take_lease():
+                try:
+                    leases.append(state._take_cutover_lease())
+                except BaseException as exc:
+                    errors.append(exc)
+
+            updater_drain = original_open(drain, os.O_RDONLY)
+            try:
+                with patch.object(runtime.os, 'open', side_effect=pause_before_admission):
+                    worker = threading.Thread(target=take_lease)
+                    worker.start()
+                    self.assertTrue(admission_opened.wait(2))
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(updater_drain, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    continue_runtime.set()
+                    worker.join(2)
+                    self.assertFalse(worker.is_alive())
+                self.assertEqual(errors, [])
+                self.assertEqual(len(leases), 1)
+                fcntl.flock(updater_drain, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                continue_runtime.set()
+                if leases and leases[0] is not None:
+                    os.close(leases[0])
+                os.close(updater_drain)
+
     def test_degraded_health_exposes_active_request_count(self):
         state = self._state(0)
 

@@ -498,6 +498,20 @@ wait_ready() {
   return 1
 }
 
+# A restart can reuse the container ID and image. Recheck StartedAt at commit.
+sync_instance() {
+  proof_cid="$(container_id cpa2sub2api-config-sync)" || return 1
+  [ -n "$proof_cid" ] || return 1
+  proof_start="$(docker inspect -f '{{.State.Running}}|{{.State.StartedAt}}' "$proof_cid" 2>/dev/null)" || return 1
+  case "$proof_start" in true\|?*) printf '%s|%s\n' "$proof_cid" "${proof_start#true|}" ;; *) return 1 ;; esac
+}
+
+readiness_epoch() {
+  now="$(date +%s)" || return 1
+  case "$now" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s\n' "$((now + 1))"
+}
+
 # Only touch a recorded image (including a partially recreated service). An
 # empty successful ps is distinct from a Docker error or a stopped container.
 transaction_owner() {
@@ -546,8 +560,11 @@ rollback_window() {
 # and use the same parser and canonical digest as the running release.
 release_matches() {
   [ -n "$2" ] && [ -n "$3" ] && [ "$(read_config_sha)" = "$3" ] || return 1
+  [ -n "$ready_instance" ] || return 1
+  case "$ready_instance" in *'|'?*) ready_started_at="${ready_instance#*|}" ;; *) return 1 ;; esac
   release_source="$(compose exec -T cpa2sub2api-config-sync python -c '
 import hashlib, json, math, os, pathlib, sys, time
+from datetime import datetime
 import build_sub2api_release as release
 import official_cpa_runtime as runtime
 state = pathlib.Path(os.environ.get("CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR", "/app/state"))
@@ -560,6 +577,12 @@ if (status.get("status") != "ready" or status.get("sha") != sys.argv[2]
         or type(updated) not in (float, int) or not math.isfinite(updated)
         or not float(sys.argv[1]) < updated <= time.time() + 1):
     raise SystemExit(1)
+try:
+    started_at = datetime.fromisoformat(sys.argv[3].replace("Z", "+00:00")).timestamp()
+except (ValueError, OverflowError):
+    raise SystemExit(1)
+if updated + 0.001 < started_at:
+    raise SystemExit(1)
 auto = os.environ.get("CPA2SUB2API_AUTO_SYNC") == "1"
 if status.get("auto_sync", auto) is not auto or status.get("targets_synced", auto) is not auto:
     raise SystemExit(1)
@@ -569,10 +592,11 @@ canonical = runtime.digest(release._read_direct_cpa_document(str(config)))
 if status.get("source_sha256", canonical) != canonical or config.read_bytes() != raw:
     raise SystemExit(1)
 print(canonical)
-' "$1" "$3" 2>/dev/null)" || return 1
+' "$1" "$3" "$ready_started_at" 2>/dev/null)" || return 1
   case "$release_source" in *[!0-9a-f]*) return 1 ;; esac
   [ "${#release_source}" -eq 64 ] && runtime_check "$2" "$release_source" &&
-    [ "$(read_config_sha)" = "$3" ]
+    [ "$(read_config_sha)" = "$3" ] &&
+    [ -n "$ready_instance" ] && [ "$(sync_instance)" = "$ready_instance" ]
 }
 
 previous_proof() {
@@ -599,12 +623,17 @@ rollback() {
   old_sync_id="$2"
   runtime_ref="$3"
   sync_ref="$4"
-  if ! rollback_window "$@" || ! previous_proof "$1" "$2"; then
-    log "rollback deferred: active work, changed ownership or unavailable previous image proof"
+  # Image/config evidence is read-only. Service ownership and idleness are
+  # rechecked only after recreate_previous acquires the shared drain protocol.
+  if ! previous_proof "$1" "$2"; then
+    log "rollback deferred: unavailable previous image proof"
     return 1
   fi
-  rollback_epoch="$(date +%s)"
   recreate_previous "$@" || return 1
+  # The previous config-sync can refresh the shared status while admission drains.
+  # Take the readiness cutoff only after the previous containers are recreated.
+  ready_instance="$(sync_instance)" || return 1
+  rollback_epoch="$(readiness_epoch)" || return 1
   deadline=$(( $(date +%s) + ROLLBACK_TIMEOUT ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if [ "$(image_id official-cpa-runtime)" = "$old_runtime_id" ] \
@@ -719,10 +748,15 @@ recover_pending_transaction() {
   new_sync_id="$t_new_sync_id"
   transaction_owner official-cpa-runtime "$t_old_runtime_id" "$t_new_runtime_id" "$t_runtime_ref" &&
     transaction_owner cpa2sub2api-config-sync "$t_old_sync_id" "$t_new_sync_id" "$t_sync_ref" || return 1
-  recovery_epoch="$(date +%s)"
   log "pending promotion found: old=$(printf '%s' "$t_old_runtime_id" | cut -c1-12)/$(printf '%s' "$t_old_sync_id" | cut -c1-12) new=$(printf '%s' "$t_new_runtime_id" | cut -c1-12)/$(printf '%s' "$t_new_sync_id" | cut -c1-12)"
   if [ "$current_runtime_id" = "$t_new_runtime_id" ] && [ "$current_sync_id" = "$t_new_sync_id" ]; then
-    if [ -n "$t_old_sync_cid" ] && [ "$current_sync_cid" != "$t_old_sync_cid" ]; then
+    # A runtime-only update can legitimately leave config-sync untouched.
+    # Missing or conflicting identity is not evidence of a failed release.
+    [ -n "$current_sync_cid" ] && [ "$current_sync_cid" = "$owner_cid" ] || return 1
+    if [ "$t_old_sync_id" = "$t_new_sync_id" ] ||
+       { [ -n "$t_old_sync_cid" ] && [ "$current_sync_cid" != "$t_old_sync_cid" ]; }; then
+      ready_instance="$(sync_instance)" || return 1
+      recovery_epoch="$(readiness_epoch)" || return 1
       wait_result=0
       wait_ready "$recovery_epoch" "$t_config_sha" || wait_result=$?
       if [ "$wait_result" -eq 0 ] && runtime_check "$t_candidate_commit" \
@@ -735,6 +769,10 @@ recover_pending_transaction() {
         write_last_known_good "$t_new_runtime_id" "$t_new_sync_id" "$t_runtime_ref" "$t_sync_ref" "$t_candidate_commit" "$t_config_sha" || true
         return 0
       fi
+      [ "$(sync_instance)" = "$ready_instance" ] || return 1
+    else
+      log "pending promotion has inconsistent sync identity; keeping the transaction"
+      return 1
     fi
     log "pending promotion did not verify; rolling back to the recorded previous images"
     if rollback "$t_old_runtime_id" "$t_old_sync_id" "$t_runtime_ref" "$t_sync_ref"; then
@@ -752,6 +790,8 @@ recover_pending_transaction() {
     # candidate.  Restore the old refs before clearing the transaction.
     restore_previous_running_refs "$t_old_runtime_id" "$t_old_sync_id" "$t_runtime_ref" "$t_sync_ref" || return 1
     previous_proof "$t_old_runtime_id" "$t_old_sync_id" || return 1
+    ready_instance="$(sync_instance)" || return 1
+    recovery_epoch="$(readiness_epoch)" || return 1
     deadline=$(( $(date +%s) + ROLLBACK_TIMEOUT ))
     while [ "$(date +%s)" -lt "$deadline" ]; do
       if runtime_check ready && config_sync_ready "$recovery_epoch" \
@@ -942,7 +982,6 @@ while :; do
   fi
   # From here the candidate pair owns the official tags.  Every failure path
   # either restores the old IDs or enters rollback.
-  promote_epoch="$(date +%s)"
   promotion_result=0
   promote_candidate || promotion_result=$?
   if [ "$promotion_result" -eq 2 ]; then
@@ -955,8 +994,25 @@ while :; do
     sleep "$BUSY_RETRY_INTERVAL"
     continue
   fi
+  # The old config-sync can refresh the shared status while promotion drains.
+  # Start the readiness window after the new containers have been created.
+  ready_instance="$(sync_instance)" || {
+    log "cannot verify running config-sync; preserving the transaction for recovery"
+    sleep "$BUSY_RETRY_INTERVAL"
+    continue
+  }
+  promote_epoch="$(readiness_epoch)" || {
+    log "could not establish a readiness cutoff after promotion; rolling back"
+    rollback_and_pause "$old_runtime_id" "$old_sync_id" "$runtime_ref" "$sync_ref"
+    continue
+  }
   wait_result=0
   wait_ready "$promote_epoch" "$config_sha" || wait_result=$?
+  if [ "$(sync_instance)" != "$ready_instance" ]; then
+    log "config-sync changed during verification; preserving the transaction for recovery"
+    sleep "$BUSY_RETRY_INTERVAL"
+    continue
+  fi
   if [ "$wait_result" -ne 0 ]; then
     if [ "$wait_result" -eq 2 ]; then
       log "candidate config-sync reported a failed status; rolling back"

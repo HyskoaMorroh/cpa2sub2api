@@ -36,10 +36,57 @@ class DynamicSourceContractTests(unittest.TestCase):
         self.assertEqual((result["ref"], result["commit"]), ("HEAD", "b" * 40))
         self.assertEqual(len(urls), 2)
 
+    def test_latest_api_rate_limit_uses_release_page_and_smart_git(self):
+        for api_status in (403, 429, "network"):
+            with self.subTest(api_status=api_status):
+                urls = []
+                sha = "c" * 40
+
+                def packet(payload):
+                    return f"{len(payload) + 4:04x}".encode("ascii") + payload.encode("utf-8")
+
+                advertisement = (
+                    packet("# service=git-upload-pack\n")
+                    + b"0000"
+                    + packet(sha + " refs/heads/main\0symref=HEAD:refs/heads/main\n")
+                    + packet(sha + " refs/tags/v1.2.4\n")
+                    + b"0000"
+                )
+
+                def fetch(_method, url, **_kwargs):
+                    urls.append(url)
+                    if url.endswith("/releases/latest") and "/api.github.com/" in url:
+                        if api_status == "network":
+                            raise OSError("simulated GitHub API network failure")
+                        return api_status, "{}"
+                    if url.endswith("/releases/latest"):
+                        return 200, '<meta property="og:url" content="/owner/project/releases/tag/v1.2.4">'
+                    if url.endswith("/commits/v1.2.4"):
+                        return 403, "{}"
+                    if url.endswith("info/refs?service=git-upload-pack"):
+                        return 200, advertisement.decode("utf-8")
+                    self.fail("unexpected source URL: " + url)
+
+                result = resolve_revision({"repo": "owner/project", "ref": "latest"}, fetch=fetch)
+                self.assertEqual((result["ref"], result["commit"]), ("v1.2.4", sha))
+                self.assertEqual(result["revision_transport"], "official_smart_git_get")
+                self.assertEqual(len(urls), 4)
+
+    def test_latest_rate_limit_rejects_unrelated_release_page(self):
+        urls = []
+
+        def fetch(_method, url, **_kwargs):
+            urls.append(url)
+            if "/api.github.com/" in url:
+                return 403, "{}"
+            return 200, '<meta property="og:url" content="/another/project/releases/tag/v1.2.4">'
+
+        with self.assertRaises(ContractError):
+            resolve_revision({"repo": "owner/project", "ref": "latest"}, fetch=fetch)
+        self.assertEqual(len(urls), 2)
+
     def test_latest_api_errors_and_invalid_metadata_do_not_fall_back_to_head(self):
         cases = (
-            (403, "{}"),
-            (429, "{}"),
             (500, "{}"),
             (200, "not-json"),
             (200, json.dumps({"tag_name": "bad/tag"})),

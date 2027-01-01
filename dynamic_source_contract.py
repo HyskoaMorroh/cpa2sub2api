@@ -12,6 +12,7 @@ import dis
 import datetime as dt
 import hashlib
 import http.client
+from html.parser import HTMLParser
 import io
 import json
 import math
@@ -517,11 +518,11 @@ def public_source_http(method, url, **kwargs):
         raise ContractError("public source is not valid UTF-8 text") from None
 
 
-def _get(fetch, url):
+def _get(fetch, url, accept="application/vnd.github+json"):
     _url(url)
     try:
         status, text = fetch("GET", url, timeout=30,
-                             headers={"User-Agent": "cpa2sub2api-source-contract", "Accept": "application/vnd.github+json"})
+                             headers={"User-Agent": "cpa2sub2api-source-contract", "Accept": accept})
     except ContractError:
         raise
     except Exception:
@@ -535,6 +536,55 @@ def _get(fetch, url):
     if len(raw) > _source_read_limit(url):
         raise ContractError("public source exceeds the read limit")
     return text
+
+
+class _ReleasePageMetadata(HTMLParser):
+    """Read the canonical release URL from GitHub's public release page."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.urls = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != "meta":
+            return
+        values = {str(key).lower(): value for key, value in attrs}
+        if str(values.get("property") or "").lower() == "og:url":
+            value = values.get("content")
+            if isinstance(value, str):
+                self.urls.append(value.strip())
+
+
+def _release_page_tag(source, fetch):
+    """Resolve a release tag from GitHub's web page after API throttling."""
+    html = _get(fetch, "https://github.com/" + source["repo"] + "/releases/latest", "text/html")
+    page = _ReleasePageMetadata()
+    try:
+        page.feed(html)
+        page.close()
+    except Exception:
+        raise ContractError("official latest release page is invalid") from None
+    if len(page.urls) != 1:
+        raise ContractError("official latest release page has ambiguous metadata")
+    page_url = page.urls[0]
+    if page_url.startswith("/") and not page_url.startswith("//"):
+        page_url = "https://github.com" + page_url
+    try:
+        parsed = urllib.parse.urlsplit(page_url)
+        parts = [urllib.parse.unquote(part, errors="strict") for part in parsed.path.split("/")]
+    except (UnicodeError, ValueError):
+        raise ContractError("official latest release page URL is invalid") from None
+    if (parsed.scheme != "https" or parsed.netloc.lower() != "github.com"
+            or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment or len(parts) != 6 or parts[0] != ""
+            or parts[1].casefold() != source["repo"].split("/", 1)[0].casefold()
+            or parts[2].casefold() != source["repo"].split("/", 1)[1].casefold()
+            or parts[3:5] != ["releases", "tag"]):
+        raise ContractError("official latest release page points outside the requested repository")
+    tag = parts[5]
+    if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,160}", tag):
+        raise ContractError("latest release tag is invalid")
+    return tag
 
 
 def _json(text):
@@ -659,13 +709,15 @@ def resolve_revision(source, fetch=public_source_http):
                 raise ContractError("latest release tag is invalid")
             source = dict(source, ref=tag)
         except ContractError as error:
-            # A 404 means the repository has no published latest release. API
-            # throttling, permission errors, network failures and malformed
-            # release metadata must stay errors so the caller keeps its last
-            # verified pin instead of silently resolving a different branch.
-            if str(error) != "public source unavailable (HTTP 404)":
+            message = str(error)
+            if message == "public source unavailable (HTTP 404)":
+                source = dict(source, ref="HEAD")
+            elif message in ("public source unavailable (HTTP 403)",
+                             "public source unavailable (HTTP 429)",
+                             "public source request failed"):
+                source = dict(source, ref=_release_page_tag(source, fetch))
+            else:
                 raise
-            source = dict(source, ref="HEAD")
     try:
         text = _get(fetch, "https://api.github.com/repos/" + source["repo"] + "/commits/" + urllib.parse.quote(source["ref"], safe=""))
     except ContractError as error:

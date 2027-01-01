@@ -1389,34 +1389,38 @@ class OfficialRuntime:
             return None
         import fcntl
 
+        drain = None
+        lease = None
         # The updater takes exclusive release-drain.lock before waiting for all
         # in-flight shared leases to finish. Missing/unreadable intent files do
         # not take the service down; the updater verifies protocol 2 identities
         # before announcing drain, so a mismatched deployment fails closed.
         if self.drain_path is not None:
-            drain = None
             try:
                 drain = os.open(self.drain_path, os.O_RDONLY | os.O_NOFOLLOW)
             except OSError:
                 drain = None
             if drain is not None:
                 try:
-                    try:
-                        fcntl.flock(drain, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        raise
-                    except OSError:
-                        pass
-                finally:
+                    fcntl.flock(drain, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
                     os.close(drain)
-
-        lease = os.open(self.cutover_path, os.O_RDONLY | os.O_NOFOLLOW)
+                    raise
+                except OSError:
+                    pass
         try:
+            # Keep the drain probe until admission is held. Releasing it first
+            # lets the updater announce drain between these two lock attempts.
+            lease = os.open(self.cutover_path, os.O_RDONLY | os.O_NOFOLLOW)
             fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return lease
         except BaseException:
-            os.close(lease)
+            if lease is not None:
+                os.close(lease)
             raise
-        return lease
+        finally:
+            if drain is not None:
+                os.close(drain)
 
     def _rebuild_with_admission(self):
         lease = self._take_cutover_lease()

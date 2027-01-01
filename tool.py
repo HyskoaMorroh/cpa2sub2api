@@ -1572,7 +1572,7 @@ def fetch_cpa_text(s):
             "既没有本地 config.yaml，也没有配置 CPA 联网密钥。\n"
             "        请把 config.yaml 放到本工具目录，或在 settings.json 里填 cpa_management_key。")
     hdr = {"Authorization": "Bearer " + key, "X-Management-Key": key}
-    _, raw = _http("GET", base + "/v0/management/config.yaml", hdr, timeout=30)
+    _, raw = _http("GET", base + "/v8/management/config.yaml?raw=true", hdr, timeout=30)
     return raw, base
 
 

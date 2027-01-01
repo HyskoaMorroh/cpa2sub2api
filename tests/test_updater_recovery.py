@@ -153,6 +153,150 @@ status_file() {
         self.assertIn('return 1', promote.split('if ! write_transaction;', 1)[1].split('fi\n', 1)[0])
         self.assertLess(main.index('promote_candidate ||'), main.index('wait_ready "$promote_epoch"'))
 
+    def test_readiness_epochs_begin_after_promotion_and_recreation(self):
+        script = _script()
+        helper = script[script.index('readiness_epoch() {'):script.index('transaction_owner() {')]
+        output = self._run('date() { printf "%s\n" 100; }\n' + helper +
+                           '\nprintf "epoch=%s\n" "$(readiness_epoch)"\n')
+        self.assertIn('epoch=101', output)
+
+        main = script[script.index('while :; do'):]
+        promotion = main.index('promote_candidate ||')
+        promote_epoch = main.index('promote_epoch="$(readiness_epoch)"')
+        wait_ready = main.index('wait_ready "$promote_epoch"')
+        self.assertLess(promotion, promote_epoch)
+        self.assertLess(promote_epoch, wait_ready)
+
+        rollback = script[script.index('rollback() {'):script.index('recreate_previous() (')]
+        recreate = rollback.index('recreate_previous "$@" || return 1')
+        rollback_epoch = rollback.index('rollback_epoch="$(readiness_epoch)"')
+        verify = rollback.index('config_sync_ready "$rollback_epoch"')
+        self.assertLess(recreate, rollback_epoch)
+        self.assertLess(rollback_epoch, verify)
+
+    def test_transaction_recovery_uses_a_fresh_epoch_for_each_release_pair(self):
+        script = _script()
+        recover = script[script.index('recover_pending_transaction() {'):script.index('promote_candidate() (')]
+        new_pair = recover[recover.index('if [ "$current_runtime_id" = "$t_new_runtime_id"'):]
+        new_pair = new_pair[:new_pair.index('if [ "$current_runtime_id" = "$t_old_runtime_id"')]
+        changed_sync = new_pair.index('[ "$current_sync_cid" != "$t_old_sync_cid" ]')
+        new_epoch = new_pair.index('recovery_epoch="$(readiness_epoch)"')
+        new_wait = new_pair.index('wait_ready "$recovery_epoch"')
+        self.assertLess(changed_sync, new_epoch)
+        self.assertLess(new_epoch, new_wait)
+
+        old_pair = recover[recover.index('if [ "$current_runtime_id" = "$t_old_runtime_id"'):]
+        restored_refs = old_pair.index('restore_previous_running_refs')
+        previous_proof = old_pair.index('previous_proof')
+        old_epoch = old_pair.index('recovery_epoch="$(readiness_epoch)"')
+        ready_check = old_pair.index('config_sync_ready "$recovery_epoch"')
+        self.assertLess(restored_refs, previous_proof)
+        self.assertLess(previous_proof, old_epoch)
+        self.assertLess(old_epoch, ready_check)
+
+    def test_wait_ready_skips_a_status_written_while_cutover_was_draining(self):
+        script = _script()
+        functions = script[script.index('wait_ready() {'):script.index('transaction_owner() {')]
+        fake = r"""
+set -u
+NOW=110
+COUNT=0
+PROMOTE_TIMEOUT=30
+FAILURE_GRACE=10
+date() { printf '%s\n' "$NOW"; }
+sleep() { NOW=$((NOW + 10)); }
+log() { :; }
+status_file() {
+  count=0
+  [ ! -f "$COUNT_PATH" ] || read -r count < "$COUNT_PATH"
+  count=$((count + 1))
+  printf '%s\n' "$count" > "$COUNT_PATH"
+  if [ "$NOW" -eq 110 ]; then
+    echo '{"status": "ready", "sha": "cfg-sha", "updated": 110.5}'
+  else
+    echo '{"status": "ready", "sha": "cfg-sha", "updated": 120.5}'
+  fi
+}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            count_path = Path(folder) / 'status-reads'
+            output = self._run(fake + functions + '\nwait_ready 111 cfg-sha; echo "result=$?"\n',
+                               COUNT_PATH=str(count_path))
+            self.assertIn('result=0', output)
+            self.assertEqual(count_path.read_text(encoding='utf-8').strip(), '2')
+
+    def test_pending_runtime_only_update_keeps_unchanged_sync(self):
+        output, txn, lkg, _ = self.recover('new-r', 'old-s', current_sync_cid='cid-old-s',
+                                           new_sync='old-s', sync_tag='old-s')
+        self.assertNotIn('ROLLBACK', output)
+        self.assertFalse(txn)
+        self.assertIn('runtime_id=new-r', lkg)
+        self.assertIn('sync_id=old-s', lkg)
+
+    def test_pending_candidate_defers_on_missing_or_replaced_sync(self):
+        for changes in ({'current_sync_cid': ''}, {'owner_sync_cid': 'other'},
+                        {'current_sync_cid': 'cid-old-s'}):
+            with self.subTest(changes=changes):
+                output, txn, lkg, commands = self.recover('new-r', 'new-s', **changes)
+                self.assertIn('result=1', output)
+                self.assertTrue(txn)
+                self.assertFalse(lkg or commands)
+                self.assertNotIn('ROLLBACK', output)
+
+    def test_release_rejects_status_from_before_sync_container_started(self):
+        import hashlib
+        import json
+        import re
+        script = _script()
+        release = script[script.index('release_matches() {'):script.index('previous_proof() {')]
+        match = re.search(r"python -c '([\s\S]*?)' \"\$1\" \"\$3\" \"\$ready_started_at\"", release)
+        self.assertIsNotNone(match)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            state = root / 'state'
+            state.mkdir()
+            config = root / 'config.yaml'
+            config.write_bytes(b'config')
+            (root / 'build_sub2api_release.py').write_text(
+                'def _read_direct_cpa_document(path): return "doc"\n', encoding='utf-8')
+            (root / 'official_cpa_runtime.py').write_text(
+                'def digest(value): return "a" * 64\n', encoding='utf-8')
+            started = time.time() - 30
+            status = {'status': 'ready', 'sha': hashlib.sha256(b'config').hexdigest(),
+                      'updated': started - 1, 'auto_sync': False, 'targets_synced': False,
+                      'source_sha256': 'a' * 64}
+            status_path = state / 'config-sync-status.json'
+            status_path.write_text(json.dumps(status), encoding='utf-8')
+            env = {**os.environ, 'PYTHONPATH': folder,
+                   'CPA2SUB2API_OFFICIAL_RUNTIME_STATE_DIR': str(state),
+                   'CONFIG_PATH': str(config)}
+            args = [sys.executable, '-c', match.group(1), str(started - 10),
+                    status['sha'], time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(started)) + 'Z']
+            old = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(old.returncode, 0)
+            status['updated'] = started + 1
+            status_path.write_text(json.dumps(status), encoding='utf-8')
+            fresh = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(fresh.returncode, 0, fresh.stderr)
+            self.assertEqual(fresh.stdout.strip(), 'a' * 64)
+
+    def test_restart_with_reused_container_id_changes_sync_instance(self):
+        script = _script()
+        helper = script[script.index('sync_instance() {'):script.index('readiness_epoch() {')]
+        fake = r"""
+container_id() { echo reused-cid; }
+docker() { printf 'true|%s' "$STARTED_AT"; }
+"""
+        out = self._run(fake + helper + r"""
+STARTED_AT=2026-12-31T01:00:00Z
+first="$(sync_instance)"
+STARTED_AT=2026-12-31T01:01:00Z
+second="$(sync_instance)"
+[ "$first" != "$second" ] || exit 1
+echo verified
+""")
+        self.assertIn('verified', out)
+
     def test_release_admission_requests_drain_and_waits_for_shared_work(self):
         script = _script()
         functions = script[script.index('take_release_admission() {'):script.index('config_sync_ready() {')]
@@ -357,6 +501,7 @@ container_any_id() { container_id "$1"; }
 image_id() { case "$1" in official*) echo new-r ;; *) echo new-s ;; esac; }
 image_ref() { case "$1" in official*) echo ref-r ;; *) echo ref-s ;; esac; }
 runtime_check() { [ "$IDLE" = 1 ]; }
+take_release_admission() { [ "$IDLE" = 1 ] && [ "$SYNC" = 0 ] || return 1; ADMISSION_HELD=1; }
 status_file() { echo '{"status": "ready"}'; }
 transaction_owner() { owner_cid="$1-cid"; owner_state=running; }
 previous_proof() { previous_commit=old; previous_sha=cfg; }
@@ -370,6 +515,40 @@ compose() { case "$1" in ps) echo "$4-cid" ;; *) echo "COMPOSE $*" ;; esac; }
             self.assertNotIn('DOCKER tag', out)
             self.assertNotIn('COMPOSE up', out)
             self.assertIn('result=1', out)
+
+    def test_rollback_checks_idle_only_after_acquiring_drain_admission(self):
+        script = _script()
+        first = script[script.index('rollback() {'):script.index('recreate_previous() (')]
+        second = script[script.index('recreate_previous() ('):script.index('promote_candidate() (')]
+        helper = script[script.index('sync_instance() {'):script.index('readiness_epoch() {')]
+        fake = r"""
+set -u
+ROLLBACK_TIMEOUT=0
+new_runtime_id=new-r
+new_sync_id=new-s
+ADMISSION_HELD=0
+log() { echo "$*"; }
+previous_proof() { previous_commit=old; previous_sha=cfg; }
+take_release_admission() { echo drain-requested; ADMISSION_HELD=1; echo drain-acquired; }
+rollback_window() { [ "$ADMISSION_HELD" = 1 ] || { echo checked-before-drain; return 1; }; echo checked-under-lock; }
+read_config_sha() { echo cfg; }
+container_id() { echo sync-cid; }
+sync_instance() { echo 'sync-cid|2026-12-31T01:00:00Z'; }
+readiness_epoch() { echo 200; }
+image_id() { case "$1" in official*) echo old-r ;; *) echo old-s ;; esac; }
+container_any_id() { container_id "$1"; }
+transaction_owner() { owner_cid="$1-cid"; owner_state=running; }
+runtime_check() { return 1; }
+config_sync_ready() { return 1; }
+release_matches() { return 1; }
+docker() { if [ "$1" = image ]; then case "$5" in ref-r) echo old-r ;; *) echo old-s ;; esac; else echo "tagged $*"; fi; }
+compose() { echo compose-up; }
+"""
+        out = self._run(fake + helper + first + second + '\nrollback old-r old-s ref-r ref-s; echo "result=$?"\n')
+        self.assertNotIn('checked-before-drain', out)
+        self.assertLess(out.index('drain-requested'), out.index('drain-acquired'))
+        self.assertLess(out.index('drain-acquired'), out.index('checked-under-lock'))
+        self.assertLess(out.index('checked-under-lock'), out.index('compose-up'))
 
     def test_wait_ready_ignores_a_stale_ready_timestamp(self):
         old = '{"status": "ready", "sha": "cfg-sha", "updated": 99.5}'
@@ -509,9 +688,10 @@ timed_compose() { "$PYTHON_EXE" -c "$6"; }
 
     def recover(self, current_runtime, current_sync, current_sync_cid='cid-new-s',
                 wait_result='0', runtime_result='0', rollback_result='0', timeout='20',
-                runtime_tag='new-r', sync_tag='new-s', owner_sync_cid=None):
+                runtime_tag='new-r', sync_tag='new-s', owner_sync_cid=None, new_sync='new-s'):
         script = _script()
-        functions = (script[script.index('restore_refs() {'):script.index('activate_candidate_refs() {')]
+        helper = script[script.index('sync_instance() {'):script.index('transaction_owner() {')]
+        functions = (helper + script[script.index('restore_refs() {'):script.index('activate_candidate_refs() {')]
                      + script[script.index('read_state_value() {'):script.index('while :; do')])
         with tempfile.TemporaryDirectory() as directory:
             txn = Path(directory) / 'pending-promotion'
@@ -521,7 +701,7 @@ timed_compose() { "$PYTHON_EXE" -c "$6"; }
                 'old_runtime_cid=cid-old-r',
                 'old_sync_cid=cid-old-s',
                 'new_runtime_id=new-r',
-                'new_sync_id=new-s',
+                'new_sync_id=' + new_sync,
                 'runtime_ref=ref-r',
                 'sync_ref=ref-s',
                 'candidate_commit=' + 'c' * 40,
@@ -556,6 +736,7 @@ container_id() {
   esac
 }
 docker() {
+  if [ "$1" = inspect ]; then printf 'true|2026-12-31T01:00:00Z\n'; return 0; fi
   if [ "$1" = image ] && [ "$2" = inspect ]; then
     case "$5" in ref-r) printf '%s' "$RUNTIME_TAG" ;; ref-s) printf '%s' "$SYNC_TAG" ;; *) return 1 ;; esac
   else
