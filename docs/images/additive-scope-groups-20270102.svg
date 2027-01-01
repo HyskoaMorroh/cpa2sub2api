@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+  <title id="title">Sub2API 权限范围分组闭环</title>
+  <desc id="desc">保留 section 基础分组兼容现有 API Key，再为每个精确 model_mapping 创建 exclusive 的 Scope 分组；映射变化只迁移自动权限范围成员，保留基础、operator 分组和旧自动分组本体。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#081a1d"/>
+      <stop offset="1" stop-color="#122b31"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#115e59"/>
+    </linearGradient>
+    <linearGradient id="indigo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4338ca"/>
+      <stop offset="1" stop-color="#312e81"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a16207"/>
+      <stop offset="1" stop-color="#713f12"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#99f6e4"/>
+    </marker>
+    <style>
+      .title { font: 700 32px 'Segoe UI','Microsoft YaHei',sans-serif; fill: #f0fdfa; }
+      .sub { font: 400 15px 'Segoe UI','Microsoft YaHei',sans-serif; fill: #ccfbf1; }
+      .h { font: 700 19px 'Segoe UI','Microsoft YaHei',sans-serif; fill: #f8fafc; }
+      .body { font: 400 15px 'Segoe UI','Microsoft YaHei',sans-serif; fill: #e2e8f0; }
+      .mono { font: 600 14px Consolas,'Cascadia Mono',monospace; fill: #fef3c7; }
+      .small { font: 400 13px 'Segoe UI','Microsoft YaHei',sans-serif; fill: #cbd5e1; }
+      .label { font: 700 13px 'Segoe UI','Microsoft YaHei',sans-serif; fill: #99f6e4; letter-spacing: .8px; }
+      .tag { font: 700 12px 'Segoe UI','Microsoft YaHei',sans-serif; fill: #042f2e; }
+    </style>
+  </defs>
+  <rect width="1200" height="760" rx="22" fill="url(#bg)"/>
+  <rect x="26" y="24" width="1148" height="712" rx="18" fill="none" stroke="#2c5c5e"/>
+  <text x="58" y="79" class="title">权限范围分组：基础兼容 + additive scope</text>
+  <text x="58" y="108" class="sub">cpa2sub2api → Sub2API Admin / 前端 · 2027-01-02 · 不下线现有 API Key，不合并不同 model_mapping</text>
+
+  <text x="58" y="151" class="label">A · 一个账号同时进入两个用途不同的分组</text>
+  <rect x="58" y="170" width="330" height="150" rx="14" fill="url(#indigo)" stroke="#818cf8"/>
+  <text x="76" y="202" class="h">基础分组 · 兼容聚合视图</text>
+  <text x="76" y="230" class="mono">CPA-Codex / CPA-Claude / CPA-OpenAI / CPA-Gemini</text>
+  <text x="76" y="258" class="body">继续承接现有 API Key 绑定</text>
+  <text x="76" y="281" class="small">已有 29 把 Key、28 把绑定基础分组；本轮不改绑定。</text>
+  <text x="76" y="303" class="small">因此不会拆走账号或打断现有模型访问。</text>
+
+  <line x1="388" y1="245" x2="454" y2="245" stroke="#99f6e4" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="462" y="170" width="284" height="150" rx="14" fill="#12353b" stroke="#2dd4bf"/>
+  <text x="480" y="202" class="h">精确 model_mapping</text>
+  <text x="480" y="230" class="body">canonical JSON 排序后哈希</text>
+  <text x="480" y="256" class="mono">sha256(section + platform + mapping)[:12]</text>
+  <text x="480" y="282" class="small">同一映射共用同一组；不同映射不混组。</text>
+  <text x="480" y="304" class="small">inactive 或空 mapping 不创建 scope 组。</text>
+
+  <line x1="746" y1="245" x2="812" y2="245" stroke="#99f6e4" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="820" y="170" width="312" height="150" rx="14" fill="url(#teal)" stroke="#5eead4"/>
+  <rect x="838" y="185" width="104" height="25" rx="12" fill="#99f6e4"/>
+  <text x="852" y="203" class="tag">EXCLUSIVE</text>
+  <text x="838" y="235" class="mono">CPA-Scope-&lt;基础短名&gt;-&lt;hash12&gt;</text>
+  <text x="838" y="260" class="body">description = cpa2sub2api-scope:v1:&lt;section&gt;</text>
+  <text x="838" y="285" class="small">Sub2API 管理端与用户端分组选择器可见。</text>
+  <text x="838" y="306" class="small">新 Key 可按需绑定该组获得隔离范围。</text>
+
+  <rect x="58" y="342" width="1074" height="60" rx="12" fill="#0b2c2e" stroke="#14b8a6"/>
+  <text x="78" y="367" class="h">账号目标绑定 = 基础分组 ∪ 当前权限范围分组</text>
+  <text x="78" y="389" class="small">operator 自定义分组原样保留；已有 API Key 仍只绑定基础分组，不自动迁移。</text>
+
+  <line x1="58" y1="424" x2="1132" y2="424" stroke="#284d50"/>
+  <text x="58" y="458" class="label">B · mapping 变化只迁移“自动 scope 成员”，不删除分组本体</text>
+  <rect x="58" y="478" width="252" height="122" rx="14" fill="url(#indigo)" stroke="#818cf8"/>
+  <text x="76" y="509" class="h">旧 scope 组</text>
+  <text x="76" y="536" class="mono">CPA-Scope-Codex-old</text>
+  <text x="76" y="561" class="body">账号成员被移出</text>
+  <text x="76" y="584" class="small">组对象保留在目标，可供审计或再次复用</text>
+
+  <line x1="310" y1="537" x2="376" y2="537" stroke="#99f6e4" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="384" y="478" width="318" height="122" rx="14" fill="#12353b" stroke="#2dd4bf"/>
+  <text x="402" y="509" class="h">重新分类与读回</text>
+  <text x="402" y="536" class="body">只移除同 section、带 marker、</text>
+  <text x="402" y="558" class="body">is_exclusive=true 的自动 scope 成员。</text>
+  <text x="402" y="582" class="small">基础分组、operator 分组和其他 section 分组不删除。</text>
+
+  <line x1="702" y1="537" x2="768" y2="537" stroke="#99f6e4" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="776" y="478" width="356" height="122" rx="14" fill="url(#teal)" stroke="#5eead4"/>
+  <text x="794" y="509" class="h">新 scope 组</text>
+  <text x="794" y="536" class="body">先创建并核对 exclusive、平台、marker，</text>
+  <text x="794" y="558" class="body">再原子替换账号 group_ids。</text>
+  <text x="794" y="582" class="small">写入前重读、删除前重读、写入后终检全部沿用。</text>
+
+  <line x1="58" y1="626" x2="1132" y2="626" stroke="#284d50"/>
+  <text x="58" y="660" class="label">C · 冲突在本轮写入前失败关闭</text>
+  <rect x="58" y="679" width="1074" height="54" rx="12" fill="url(#amber)" stroke="#fbbf24"/>
+  <text x="78" y="702" class="body">同名 group 的 exclusive / description marker / platform / status 不符，或创建后读回不匹配 → group_review_required，账号与凭证均不写入。</text>
+  <text x="78" y="722" class="small">全部行为由 sync 的 scope_groups 默认开启；关闭仅用于兼容旧测试，不作为生产默认。</text>
+</svg>

@@ -7837,8 +7837,8 @@ gh run view 53173940487 -R HyskoaMorroh/cpa2sub2api --json status,conclusion,job
 <h4>模型矩阵职责</h4>
 <p>正式 config-sync 走 <code>build_sub2api_release.py --direct</code>，本地直通强制 <code>model_mode="source"</code>。cpa2sub2api 不重新采集 A/A′/B/H，也不在直通路径执行旧 <code>model_selection</code> 的两代、只 pro、flash 全排除或家族过滤；它精确复制 cpa-injector 已核定的 <code>models[]</code>，只执行 alias、<code>excluded-models</code> 与 Sub2API <code>model_mapping</code> 投影。第 10 节的模型执行层是 cpa-injector，cpa2sub2api 的职责是 source fidelity。新增 <code>test_direct_plan_preserves_source_model_matrix_without_refiltering</code> 覆盖 Codex/Claude/Gemini 多代、多家族、多 flash 均不被再筛。</p>
 <ul>
-<li><b>权限组：</b>cpa-injector 已完成证据与每 Key 映射隔离；cpa2sub2api 当前按 section 建 Sub2API 分组，前端会合并同组可调度账号的 mapping。若要求前端按权限组分别显示，须另建独立 Sub2API 分组，当前未实现。</li>
-<li><b>404：</b>运行层是模型级短冷却/白名单，不删除账号或上游；配置生成器的目录级 TTL 只消费显式回执，当前无自动生产者。</li>
+<li><b>权限组（第 74 节历史口径，已在第 75 节闭环）：</b>cpa-injector 已完成证据与每 Key 映射隔离；当时 cpa2sub2api 只按 section 建 Sub2API 分组，前端会合并同组可调度账号的 mapping。第 75 节已新增 additive exclusive scope 分组与 mapping 变化成员迁移，基础 section 组继续兼容已有 API Key。</li>
+<li><b>404（第 74 节历史口径，后续已闭环）：</b>运行层是模型级短冷却/白名单，不删除账号或上游；cpa-injector 第 76 节已把定向 404 + <code>model_not_found</code> 观测接到 Key-模型 TTL 记录器，只写 Key-SHA256，默认 24 小时；普通生成仍不发推理请求。</li>
 <li><b>旧实现：</b><code>model_selection.py</code> 仍保留给显式兼容入口，不是正式同步路径；正式路径未 import 它。</li>
 </ul>
 <h4>验证命令与镜像回执</h4>
@@ -7863,5 +7863,53 @@ gh run view 53189771691 -R HyskoaMorroh/cpa2sub2api
 <li>本地单元/全量测试用 Python 3.14.7 + Windows；CI 的 Python 3.9/3.12/3.13 matrix 已通过。镜像推送成功不等于线上已晋级；必须另查 VPS 运行容器 revision/health、updater 与空闲窗口。</li>
 </ul>
 <p>相关：<a href="未提交正向增量整合与模型矩阵直通-20270102.md">未提交正向增量整合（主题）</a> · <a href="images/uncommitted-positive-deltas-20270102.svg">图 74-1 原图</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS</a>。</p>
+</section>
+<section id="scope-groups-closure-20270102" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
+<style>#scope-groups-closure-20270102 pre, #scope-groups-closure-20270102 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+<h3>75. 2027-01-02 · 权限范围分组 additive 闭环、404/TTL 与 V8 契约跨项目补齐</h3>
+<div class="note"><b>状态：</b>实现提交 `e8081a9c…`。首次 push run `53197262548` 的 build job 因旧 official loopback 测试只预期一次分组创建而失败；测试修正为断言基础 `CPA-Codex` 与 `CPA-Scope-Codex-*` 两组、scope 的 `is_exclusive/marker/description`，以及账号绑定两组，并以提交 `d9d1e29c…` 重跑 run `53198374218`。最终 resolve、Python 3.9/3.12/3.13、injector、build、filter、config-sync 全部成功（21:03:02Z）。Docker Hub `cpa2sub2api:latest` digest `sha256:0d26f40867201d0da5471d08db677fceffce7d0c48d2b6998576089d3665fb15`、config-sync `sha256:29d0936cb4b16df324492f90b21eec02436748a029c2794bd5e21136193291a7`、updater `sha256:fc020af557b4ed4de25b9f7e45dffdd2b16bdad41b34aa67eda49d66fa326ef0`、filter `sha256:debb3b7f53e593e34e03fda399e9bbbef0c70f2de096bc8693b68ff1e3612294`。主镜像/config-sync/updater 的 revision label 为 `d9d1e29`；filter 的 injector label 为 `bc6ad25`（filter 代码未变）。本地全量 323 项通过、9 项环境跳过（271.684 秒）。截至 2027-01-01T21:18:15Z，updater（运行 revision `dac9e9b`）已于 21:05:34Z 发现候选 `d9d1e29` 并完成 preflight，自 21:05:50Z 起在最多 1800 秒窗口内等待空闲排他准入；runtime/config-sync 仍为 `168f9c5` healthy，filter 已运行 revision `d9d1e29` 且 healthy。线上晋级状态见主题与教程第 75 节。</div>
+<p>上一轮只把权限组隔离留在 cpa-injector 的证据层，cpa2sub2api 仍按 section 建组，前端会合并同组可调度账号的 <code>model_mapping</code>。本轮在保留基础组兼容现有 API Key 的前提下，把每个精确映射落成 Sub2API 前端可见的 exclusive scope 组，并将 mapping 变化、建组读回、写入终检和冲突失败关闭贯穿到同步流程。对应主题为 <a href="权限范围分组与跨项目闭环-20270102.md">权限范围分组与跨项目闭环</a>。</p>
+<div class="ok"><b>结论：</b>基础 section 组是兼容聚合视图；新增 <code>CPA-Scope-&lt;短名&gt;-&lt;hash12&gt;</code> exclusive 组是精确权限范围视图。非 inactive 且 mapping 非空的账号同时绑定两组；同 mapping 共用、不同 mapping 不混组；mapping 变化只移除该账号同 section 的旧自动 scope 成员，保留基础组、operator 自定义组和旧组对象本体。现有 29 把 API Key 中 28 把仍绑定基础组，本轮不自动改绑、不拆走账号，不破坏已有模型访问。</div>
+<h4>分组契约</h4>
+<table>
+<tr><th style="width:23%">项目</th><th>规则</th></tr>
+<tr><td>基础组</td><td>沿用 <code>CPA-&lt;section 短名&gt;</code>（例如 <code>CPA-Codex</code>），继续承接已有 API Key，不移动账号。</td></tr>
+<tr><td>scope 短名</td><td><code>Scope-&lt;section 短名&gt;-sha256(section + NUL + platform + NUL + canonical JSON model_mapping)[:12]</code>。</td></tr>
+<tr><td>完整组名与描述</td><td><code>CPA-Scope-&lt;短名&gt;</code>；description 精确为 <code>cpa2sub2api-scope:v1:&lt;section&gt;</code>；<code>is_exclusive=true</code>。</td></tr>
+<tr><td>是否建组</td><td>空 mapping 或 <code>cpa2sub2api_desired_status=inactive</code> 不建 scope 组；其他有效账号按当前映射建组。</td></tr>
+<tr><td>API Key</td><td>工具不迁移已有 Key。已有 Key 仍只绑基础组；新 Key 可按需绑定 exclusive scope 组获得隔离范围，这是所有者的访问策略决定。</td></tr>
+</table>
+<h4>写入、迁移与失败关闭</h4>
+<ul>
+<li><b>目标绑定：</b>新账号一次提交基础组 + scope 组；已有账号保留基础组与 operator 自定义组并追加当前 scope 组。仅分组变更且账号原本无绑定时走批量绑定，payload 含全部目标组；其他变更走单账号更新并只发送变化字段，不重发无变化的凭据。</li>
+<li><b>自动组识别：</b>只把名称以 <code>CPA-Scope-</code> 开头、描述以 <code>cpa2sub2api-scope:v1:</code> 开头、且 <code>is_exclusive=true</code> 的旧组视为自动 scope 组。同 section 旧自动 scope ID 减去当前目标 ID，得到本次应移除成员；基础组、operator 自定义组、其他 section 分组和旧组对象本体不删除。</li>
+<li><b>创建读回：</b>scope 组显式写 exclusive 与 marker 描述；同名目标若状态非 active、平台不符、非 exclusive 或描述不符，进入 <code>unavailable_plan_groups</code>（如 <code>scope_group_mismatch</code>），<code>group_review_required=true</code>，在备份/写入前拒绝。新建组后再分页读回账号与分组，验证通过才绑定。</li>
+<li><b>终检：</b>写入前、删除前、写入后继续运行 <code>_plan_groups</code>、<code>classify</code> 和 <code>_binding_problems</code>；scope 目标组和旧自动组移除都纳入期望绑定，防止丢失原有 operator/基础组。</li>
+<li><b>哈希冲突：</b>若极低概率出现同一短名对应不同 section/平台/映射，<code>_scope_group_descriptions</code> 校验完整身份并拒绝合并，不允许两个权限范围共享一组。</li>
+<li><b>同步入口：</b><code>sync(..., scope_groups=True)</code> 是生产默认；关闭选项仅用于旧兼容/测试，不作为生产默认。</li>
+</ul>
+<figure style="margin:16px 0"><img src="images/additive-scope-groups-20270102.svg" style="width:100%;height:auto" alt="权限范围分组闭环：基础组保持兼容，精确 model_mapping 生成 exclusive scope 组；mapping 变化只迁移自动 scope 成员，保留旧组、基础组和 operator 自定义组；冲突在读回阶段失败关闭"><figcaption>图 75-1：基础组与 additive scope 组的分工、mapping 变化时的成员迁移，以及前端可见、冲突失败关闭的读回链。</figcaption></figure>
+<h4>跨项目 404 与 V8 状态</h4>
+<ul>
+<li><b>404：</b>cpa-injector <code>client_compatibility.verify_and_apply</code> 已在定向验证同时看到 <code>direct_model_rejection</code>、HTTP 404、<code>model_not_found</code> 和实际生成启动时自动写 Key-模型 TTL；只写 Key-SHA256，默认 86400 秒，原子替换，写失败不改变验证结论。普通生成不发推理请求；真实 404 仍由 Sub2API 模型级短冷却 / cpa2sub2api 路由白名单处理，不删除上游或 Key。</li>
+<li><b>V8：</b>cpa-injector 已动态解析 <code>v8KeyFamilies</code>、<code>sharedKeyFields</code>、<code>IsAllowedV8GroupField</code>、<code>v8ClientPaths</code>/<code>v8SharedPaths</code>/<code>v8SharedStructPaths</code>、<code>CredentialConfigPaths</code> 与 <code>prefixes</code>；provider 专属 group-field、canonical presence 优先、官方别名顺序、未知 provider/group field/Key 内 base-url 与宽布局残留均失败关闭。</li>
+</ul>
+<h4>验证命令与结果</h4>
+<pre><code>cd D:\Documents\deepseek-harness\default-workspace\release-cpa2sub2api-admission
+python -B -m unittest tests.test_group_readback -q
+# Ran 24 tests ... OK
+python -B -m unittest discover -s tests -t . -q
+# Ran 323 tests ... OK (skipped=9)
+git diff --check
+</code></pre>
+<p>新增 <code>ScopedGroups</code> 六组测试：不同/相同 mapping 的 exclusive 组与共享、基础组/operator 组保留；mapping 变化仅迁移自动 scope 成员且保留旧组；冲突创建前失败且 <code>writes=0</code>；创建读回失败不改账号绑定；新账号同时绑定基础组和 scope 组；空 mapping/inactive 不建 scope。全量 <b>323 项通过、9 项环境跳过、0 失败</b>。</p>
+<h4>边界、回滚与发布</h4>
+<ul>
+<li>不自动迁移已有 API Key；需要回滚时撤销新建 scope 组及成员绑定即可，基础组与账号不被拆走。</li>
+<li>不删除旧自动 scope 组，避免误删仍被其他 API Key 或人工策略引用的组；确认无引用后可人工清理。</li>
+<li>mapping 变化、建组与账号绑定之间存在服务端并发窗口；沿用写入前重读、创建后读回与写入后终检，但不声称 Sub2API 更新接口具备 ETag 条件写。</li>
+<li>scope 仅对有效且非 inactive 的账号生效；空映射账号继续只使用基础组。镜像发布、CI、上游提交和 VPS 运行 revision 是不同事实，镜像发布不等于线上自动晋级。</li>
+</ul>
+<p>相关：<a href="权限范围分组与跨项目闭环-20270102.md">权限范围分组与跨项目闭环（主题）</a> · <a href="images/additive-scope-groups-20270102.svg">图 75-1 原图</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS</a>。</p>
 </section>
 </body></html>

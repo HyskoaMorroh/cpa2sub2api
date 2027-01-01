@@ -28,7 +28,7 @@
 13. 自动更新排障必须分开记录“配置准入失败”“上游源码契约失败”“drain 超时”“人工止损”四类事实：updater 的休眠/重试间隔不能写成永久失效，health 恢复不能写成已经晋级；如果停止 updater，必须记录时间、原因、锁是否释放、运行容器 revision、当前 active 流量影响和恢复条件。涉及 503 等真实用户影响时，必须保留可核对的计数证据。
 14. 不得以停止、长期停用 updater 或固定上游 commit/版本的方式规避自动更新故障。必须保留 GitHub 最新上游解析、镜像自动发布与自动晋级链路；正常晋级等待空闲时只能做不持锁、不宣布 drain 的非阻塞尝试，最终实现以循环 `probe` 原子排他准入探测空闲，失败尝试不得占用发布准入或让新请求 503，不得退回“先观察健康再另一次抢锁”的竞态实现；取得空闲准入后仍须保留锁内空闲复核、事务和回滚，回滚的有界排空逻辑可以保留。官方 tag 漂移只能在已持有空闲排他准入、且已证明容器 ID、运行镜像 ID 与配置 SHA 均等于准入前快照时，修回正在运行的镜像 ID；tag 修复不得重建容器、不得替代或跳过任何原有晋级检查，运行状态或配置有任何变化必须失败关闭。提交号只能作为核验回执写入文档，不得成为生产构建、镜像或更新的固定依赖。
 
-15. cpa2sub2api 正式 config-sync/本地直通路径是模型的 **source fidelity 投影**：直接复制 cpa-injector 已核定的 `models[]`，只按来源执行 alias、excluded-models 与 mapping 转换；不得在直通路径重新调用旧 `model_selection.py` 做两代、flash 整类删除、Gemini 仅 pro 或家族裁剪。旧 `model_selection.py` 只允许留在显式兼容入口，不能当作第 10 节执行层。分组读回、原始 CPA 配置哈希/同源重定向、发布 tag/SHA、凭据分组和 `--keep-forced-alias-plain` 预检属于安全边界，不得绕过或弱化；写入前归属未知必须失败关闭，写后必须读回确认原 operator 分组未丢失。上线前仍须核对运行实际 revision/health 与镜像摘要，测试通过不等于已晋级。
+15. cpa2sub2api 正式 config-sync/本地直通路径是模型的 **source fidelity 投影**：直接复制 cpa-injector 已核定的 `models[]`，只按来源执行 alias、excluded-models 与 mapping 转换；不得在直通路径重新调用旧 `model_selection.py` 做两代、flash 整类删除、Gemini 仅 pro 或家族裁剪。旧 `model_selection.py` 只允许留在显式兼容入口，不能当作第 10 节执行层。分组读回、原始 CPA 配置哈希/同源重定向、发布 tag/SHA、凭据分组和 `--keep-forced-alias-plain` 预检属于安全边界，不得绕过或弱化；写入前归属未知必须失败关闭，写入后必须读回确认原 operator 分组和基础 section 分组未丢失。`sync` 默认开启 additive 权限范围分组：基础组保持兼容聚合，非 inactive 且有非空 `model_mapping` 的账号再加入按 section+platform+canonical mapping 哈希命名的 exclusive scope 组；同名 scope 的 exclusive/描述/平台/状态不符或创建后读回失败必须在账号写入前失败关闭。mapping 变化只允许移除该账号的同 section 自动 scope 成员，必须保留基础组、operator 自定义组和旧 scope 组对象本体，不得自动改绑已有 API Key、不得删除仍可能被引用的 scope 组。上线前仍须核对运行实际 revision/health 与镜像摘要，测试通过不等于已晋级。
 
 文档结构约定：
 

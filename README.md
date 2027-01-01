@@ -2,6 +2,8 @@
 
 > **固定规矩（2027-01-01 起）**：本项目任何修改（代码、测试、配置、脚本、规则、文档、版本、镜像、部署/回滚等）都必须同步更新唯一图文 HTML 教程 [VPS全链路部署与故障排查](docs/VPS全链路部署与故障排查-20261209.html)，并包含本次执行命令、关键证据和至少一张新增/更新图示；未更新教程视为文档同步未完成，不得宣称完成。详见规则文件 AGENTS.md 与同步记录 [图文教程同步与固定规矩](docs/图文教程同步与固定规矩-20270101.md)。
 
+> 2027-01-02 · 权限范围分组 additive 闭环：保留 section 基础组作为现有 API Key 的兼容聚合视图，新增按 section+platform+canonical `model_mapping` 哈希命名的 exclusive scope 分组（`CPA-Scope-<短名>-<hash12>`，描述 marker `cpa2sub2api-scope:v1:<section>`）。有效非 inactive 账号同时绑定基础组和当前 scope 组；mapping 变化只移除该账号的同 section 自动 scope 成员，保留基础组、operator 自定义组和旧组对象本体。空 mapping/inactive 不建 scope；同名组 exclusive/描述/平台/状态不符或创建后读回失败均在账号写入前失败关闭。现有 29 把 Key（28 把已绑定基础组）不自动改绑；前端可通过 exclusive scope 组建立隔离的新 Key。测试由 317 增至 **323 项通过、9 项环境跳过**（`test_group_readback` 24 项）。404 自动回执与 V8 契约也已在 cpa-injector 形成闭环。发布回执见主题与教程第 75 节：代码提交 e8081a9（权限范围实现）与 d9d1e29（CI 发现并修正官方导入测试期望）；最终 CI run 53198374218 全部 job 成功，全量 323 项通过、9 项环境跳过。Docker Hub 主镜像 `0d26f408…`、config-sync `29d0936c…`、updater `fc020af5…`、filter `debb3b7f…` 已发布，主镜像 revision label=`d9d1e29`。截至 2027-01-01T21:18:15Z，updater（运行 revision `dac9e9b`）已于 21:05:34Z 发现候选 `d9d1e29` 并完成 preflight，自 21:05:50Z 起在最多 1800 秒窗口内等待空闲排他准入；runtime/config-sync 仍为 `168f9c5` healthy，filter 已运行 revision `d9d1e29` 且 healthy。线上晋级状态见主题与教程第 75 节。
+
 > 2027-01-02 · 未提交正向增量整合、分组读回失败关闭与模型矩阵直通：从旧 feat/drain-intent 工作区抽取并整合到干净 release master 的正向修复包括分组归属读回/operator 绑定保护、CPA 原始配置 SHA-256/同源重定向、发布 tag 命名空间/固定 SHA、图片重放边界、updater 预检 --keep-forced-alias-plain 一致性，以及直通 source fidelity 回归。提交 `dac9e9b`、push CI `53189771691` 全部 job 成功（19:52:04Z），全量 **317 项通过、9 项环境跳过**；Docker Hub 主镜像 `9b202302…`、config-sync `1d4b7538…`、updater `79d0f84c…`、filter `f11921c3…` 已发布，filter 标签含 injector `2f2a99a`。旧分支不是基线、未整树覆盖；线上是否自动晋级仍看 VPS 空闲窗口，不把镜像推送当已运行。详见 [主题记录](docs/未提交正向增量整合与模型矩阵直通-20270102.md) · [教程第 74 节](docs/VPS全链路部署与故障排查-20261209.html#positive-delta-matrix-20270102)。
 
 > 2027-01-01 · 自动更新恢复、原子准入与 tag 漂移修复（最终 `168f9c5`）：手动停止 image-updater 的临时止损已解除，updater 常驻并按 latest digest 自动跟随。最终修复版 17:40:40Z 运行（revision `168f9c5…`、image ID `sha256:9aa33233…`）：默认无锁观察窗口 1800 秒、10ms 非阻塞 `probe` 原子准入、探测计数诊断；并在晋级门前修复官方 tag 漂移——已查明 17:11/17:19 旧版成功拿到空闲排他锁却因本地 runtime tag 指向候选镜像而被 `current_pair_unchanged` 拒绝；新逻辑只在已持空闲排他锁且容器/运行镜像/配置 SHA 全部未变时把官方 tag 修回运行镜像，不重建容器、不跳过检查，异常变化仍失败关闭。旧 `wait_for_runtime_idle`/`nowait`、缺省有界排空回滚、事务/readiness/自动回滚及既有函数注释保留；runtime/config-sync 代码与锁协议未改。定向 46 项、全量 287 项（9 项环境跳过）通过；CI `53173940487`（head `168f9c5`）全绿。第一轮 1800 秒窗口（17:41:02–18:11:02Z）以 94,723 次非阻塞探测全部 busy、0 次 released 超时结束；第二轮从 18:13:25Z 开始，截至 18:15:44Z 尚未取得排他锁，runtime/config-sync 仍为 `97f89e5` running/healthy——updater 已恢复运行、tag 门禁根因已修，但 runtime 实际晋级仍待下一次真实空闲窗口，不能写成已晋级；未停用、未固定版本。上游 CI 本次在线解析回执 `96d7…/3fee…/0af1…/8c0c…`，无固定依赖。详见 [主题记录](docs/自动更新恢复与空闲窗口晋级-20270101.md) · [教程第 73 节](docs/VPS全链路部署与故障排查-20261209.html#idle-promotion-updater-20270101) · [动态源码兼容复核](docs/dynamic-source-contracts.md)。
@@ -774,7 +776,7 @@ OpenAI 兼容段没有 excluded-models 字段：全无模型时写 provider `dis
 → 不删除其他 Key/模型
 ```
 
-运行时层（Sub2API 模型级短冷却 / cpa2sub2api 路由白名单）负责真实 404 的模型级冷却；配置生成器的 `MODEL_404_TTL_FILE` 过滤器只消费显式写入的回执。生成器不发推理请求，当前没有自动生产者；记录新回执时只写 Key-SHA256，不写明文 Key。
+运行时层（Sub2API 模型级短冷却 / cpa2sub2api 路由白名单）负责真实 404 的模型级冷却；配置生成器的 `MODEL_404_TTL_FILE` 过滤器按 host+section+Key-SHA256+model 消费回执。唯一自动生产者是 cpa-injector `client_compatibility.verify_and_apply` 的定向验证：同时满足 `direct_model_rejection`、HTTP 404、`model_not_found` 和实际生成启动才写 TTL（默认 86400 秒）；普通生成不发推理请求，写失败不影响验证结论，记录不含明文 Key。
 
 上面的 24 小时用于目录探测。Sub2API 处理实际请求时，启用的官方路由导出默认 3 分钟的模型级 404 冷却；另外保留两条窄粒度保护：上游返回 `400 chat_completions_disabled`，或流式返回 `502 Upstream HTTP/2 stream failed` 时，只冷却该账号上的该模型 3 分钟。匹配规则时仅暂停该账号上的该模型。停用路由不导出冷却规则；运行时不整体不可用（例如 runtime 自己 503）不带这些关键词，不会误冷却所有路由。
 
@@ -943,7 +945,7 @@ cpa2sub2api 的正式 config-sync 走 `build_sub2api_release.py --direct`，本�
 
 `model_selection.py` 仍保留给显式兼容入口（例如历史 `model_mode="highest"`）。它不是正式同步路径的一部分，也不是第 10 节的执行层。新增直通验收测试覆盖 Codex/Claude/Gemini 多代、多家族、多 flash 与 placeholder，断言 `model_mapping` 与源 `models[]` 逐项一致。
 
-权限组隔离在 cpa-injector 的证据与每 Key 映射层已经实现；cpa2sub2api 当前按 section 建 Sub2API 分组，Sub2API 前端会合并同组可调度账号的模型。若需要“前端按权限组分别显示”，必须另建独立 Sub2API 分组，不能把当前 section 分组误认为已经完成端到端权限组隔离。404 在运行层是模型级短冷却/白名单，不删除账号或上游；配置生成器的 24h Key-模型 TTL 过滤器只消费显式写入的回执，当前无自动生产者。
+权限组隔离现已进入 Sub2API 分组与前端：基础 section 组继续服务已有 API Key 的兼容聚合访问；`build_sub2api_release.py` 默认再为每个精确 `model_mapping` 建 exclusive 的 `CPA-Scope-<短名>-<hash12>` 组（描述 `cpa2sub2api-scope:v1:<section>`），账号同时绑定基础组和对应 scope 组。相同 mapping 共用组，不同 mapping 不混组；mapping 变化只移除旧自动 scope 成员，保留基础组、operator 自定义组和旧组对象本体。现有 API Key 不自动改绑，需要隔离的新 Key 可在 Sub2API 前端绑定 exclusive scope 组。404 自动回执与 V8 契约已在 cpa-injector 闭合；详见 [权限范围分组主题](docs/权限范围分组与跨项目闭环-20270102.md) 与 [教程第 75 节](docs/VPS全链路部署与故障排查-20261209.html#scope-groups-closure-20270102)。
 
 ## 人工截图 OCR 状态
 

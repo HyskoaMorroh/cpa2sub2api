@@ -166,3 +166,11 @@ Pirten `1.17.0` 将 `contextLimitError` 从字面量改为由 `contextLimit.sour
 - cpa2sub2api 的正式 `--direct`/config-sync 路径是 source fidelity 投影，不调用旧 `model_selection.py`；它精确复制 cpa-injector 的 `models[]`，只执行 alias、source `excluded-models` 与 Sub2API `model_mapping` 转换。历史上的旧 `highest` 模式仍保留在显式兼容入口，不能当作第 10 节模型执行层。
 - CI 当次上游回执：CLIProxyAPI `96d7d7bb…`（v8.2.0）、CPAMP `0af1e8f4…`（v2.0.4）、Sub2API `3fee6b9a…`（v0.2.34 之后的 main）、injector `2f2a99a…`；Docker Hub 主镜像 `sha256:9b202302…`、config-sync `sha256:1d4b7538…`、updater `sha256:79d0f84c…`、filter `sha256:f11921c3…`。这些是当次回执，生产解析仍随 GitHub HEAD/release 动态变化。
 - 证据：[未提交正向增量整合与模型矩阵直通](未提交正向增量整合与模型矩阵直通-20270102.md) · [教程第 74 节](VPS全链路部署与故障排查-20261209.html#positive-delta-matrix-20270102)。
+
+## 2027-01-02 权限范围分组 additive 闭环
+
+- `build_sub2api_release.py` 的 `sync(..., scope_groups=True)` 默认保留 section 基础组，并为每个非 inactive、非空 `model_mapping` 建 additive exclusive 范围组：短名 `Scope-<基础短名>-<sha256(section+platform+canonical mapping)[:12]>`，完整组名加 `CPA-` 前缀，描述 `cpa2sub2api-scope:v1:<section>`。
+- 有效账号目标绑定为基础组并集当前 scope 组；新账号一次提交两组。自动 scope 组由名称前缀、描述 marker、`is_exclusive=true` 识别；mapping 变化时只移除该账号同 section 的旧自动 scope 成员，保留基础组与 operator 分组，且不删除旧 scope 组对象。
+- 同名目标组若状态非 active、平台不符、非 exclusive 或描述 marker 不符，预演给出 `scope_group_mismatch`/`not_active`/`platform_mismatch` 并阻止写入；建组后、绑定前重新分页读回，写入后与删除前继续做分组终检。
+- 现有 API Key 不自动迁移：只读核对期间为 29 把 Key、28 把绑定基础组。新 scope 组可由管理员按需绑定；已有基础组访问不被拆走。单元覆盖见 `tests/test_group_readback.py::ScopedGroups`；全量 **323 项通过、9 项环境跳过**。
+- 证据：[权限范围分组与跨项目闭环](权限范围分组与跨项目闭环-20270102.md) · [教程第 75 节](VPS全链路部署与故障排查-20261209.html#scope-groups-closure-20270102)。
