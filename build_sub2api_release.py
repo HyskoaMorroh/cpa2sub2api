@@ -2206,7 +2206,7 @@ def _target_credentials(account: dict, wanted: dict, kept: dict) -> dict:
 
 
 def _differences(account: dict, wanted: dict, group_id, enforce_concurrency: bool = False, *,
-                 kept: dict | None = None) -> list:
+                 kept: dict | None = None, remove_group_ids=()) -> list:
     kept = kept if kept is not None else _preserved(account, wanted)
     changed = []
     # 并发上限不来自 config.yaml：默认只在新建时写入，已有账号上手工调过的值不覆盖；
@@ -2226,7 +2226,10 @@ def _differences(account: dict, wanted: dict, group_id, enforce_concurrency: boo
     if _canonical(_merged_extra(extra, wanted["extra"])) != _canonical(extra):
         changed.append("extra")
     memberships = _account_group_ids(account)
-    if memberships is not None and (group_id is None or group_id not in memberships):
+    targets = tuple(group_id) if isinstance(group_id, (list, tuple, set)) else (group_id,)
+    if memberships is not None and (
+            any(target is None or target not in memberships for target in targets)
+            or bool(set(remove_group_ids) & set(memberships))):
         changed.append("groups")
     desired_status = str((wanted.get("extra") or {}).get("cpa2sub2api_desired_status") or "active")
     # Never force active here: --keep-state must preserve an operator's pause.
@@ -2259,7 +2262,8 @@ def _could_be_empty_slot(endpoint, endpoints, *, legacy_marker=False):
 
 def classify(plan: list, accounts: list, group_ids: dict, *, adopt: dict | None = None,
              enforce_concurrency: bool = False, rules: dict | None = None, empty_credential_scopes=(),
-             mirror_upstreams: bool = False) -> dict:
+             mirror_upstreams: bool = False, scope_groups: bool = False,
+             managed_scope_ids: dict[str, set[int]] | None = None) -> dict:
     """把目标里的账号分成 same / update / create / delete / foreign。
 
     adopt: {账号 id: identity}，由调用方对「没有本工具标记」的账号核对过真实密钥后给出。
@@ -2349,7 +2353,10 @@ def classify(plan: list, accounts: list, group_ids: dict, *, adopt: dict | None 
             kept = _preserved(account, item["account"], adopted=adopted, rules=rules)
             for name in result["kept"]:
                 result["kept"][name] += 1 if kept[name] else 0
-            fields = _differences(account, item["account"], group_ids.get(item["group"]), enforce_concurrency, kept=kept)
+            removable = _removable_scope_ids(item, group_ids, scope_groups, managed_scope_ids)
+            fields = _differences(
+                account, item["account"], _target_group_ids(item, group_ids, scope_groups),
+                enforce_concurrency, kept=kept, remove_group_ids=removable)
             if adopted and "extra" not in fields:
                 fields.append("extra")
             entry = {"id": account["id"], "name": item["account"]["name"], "fields": fields, "item": item,
@@ -2373,16 +2380,98 @@ def _group_name(short: str) -> str:
     return "%s-%s" % (GROUP_PREFIX, short)
 
 
-def _load_groups(client: AdminClient, plan: list) -> tuple[dict, list, list]:
+SCOPE_GROUP_PREFIX = "Scope-"
+SCOPE_GROUP_DESCRIPTION_PREFIX = "cpa2sub2api-scope:v1:"
+
+
+def _scope_group(item: dict) -> tuple[str | None, str | None]:
+    """Return the additive view group for one account's exact model scope.
+
+    Sub2API merges model_mapping from every schedulable account in a group.
+    The section groups remain the compatibility groups used by existing API
+    keys.  An additional exclusive scope group exposes each distinct mapping
+    separately without moving the account out of its original section group.
+    """
+    account = item["account"]
+    mapping = (account.get("credentials") or {}).get("model_mapping")
+    desired = str((account.get("extra") or {}).get("cpa2sub2api_desired_status") or "active")
+    if not isinstance(mapping, dict) or not mapping or desired == "inactive":
+        return None, None
+    canonical = json.dumps(mapping, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    identity = "\0".join((str(item["section"]), str(account.get("platform") or ""), canonical))
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+    return (SCOPE_GROUP_PREFIX + str(item["group"]) + "-" + digest,
+            SCOPE_GROUP_DESCRIPTION_PREFIX + str(item["section"]))
+
+
+def _scope_group_descriptions(plan: list) -> dict[str, str]:
+    descriptions = {}
+    identities = {}
+    for item in plan:
+        short, description = _scope_group(item)
+        if short is None:
+            continue
+        previous = descriptions.setdefault(short, description)
+        if previous != description:
+            raise SyncError("同一权限范围分组的来源段不一致：" + short)
+        account = item["account"]
+        signature = "\0".join((
+            str(item["section"]), str(account.get("platform") or ""),
+            json.dumps((account.get("credentials") or {}).get("model_mapping"),
+                       sort_keys=True, ensure_ascii=False, separators=(",", ":")),
+        ))
+        previous_signature = identities.setdefault(short, signature)
+        if previous_signature != signature:
+            raise SyncError("权限范围分组哈希冲突，拒绝合并不同模型范围：" + short)
+    return descriptions
+
+
+def _target_group_ids(item: dict, group_ids: dict, scope_groups: bool = True) -> tuple:
+    targets = [group_ids.get(item["group"])]
+    if scope_groups:
+        short, _description = _scope_group(item)
+        if short is not None:
+            targets.append(group_ids.get(short))
+    return tuple(targets)
+
+
+def _managed_scope_groups(groups: list) -> dict[str, set[int]]:
+    """Managed exclusive view groups, identified by description marker."""
+    result: dict[str, set[int]] = {}
+    for row in groups:
+        name = row.get("name")
+        description = row.get("description")
+        if (not isinstance(name, str) or not name.startswith(GROUP_PREFIX + "-" + SCOPE_GROUP_PREFIX)
+                or not isinstance(description, str)
+                or not description.startswith(SCOPE_GROUP_DESCRIPTION_PREFIX)
+                or row.get("is_exclusive") is not True):
+            continue
+        section = description[len(SCOPE_GROUP_DESCRIPTION_PREFIX):]
+        if section:
+            result.setdefault(section, set()).add(row["id"])
+    return result
+
+
+def _removable_scope_ids(item: dict, group_ids: dict, scope_groups: bool,
+                         managed_scope_ids: dict[str, set[int]] | None) -> set[int]:
+    if not scope_groups or not managed_scope_ids:
+        return set()
+    short, _description = _scope_group(item)
+    target = group_ids.get(short) if short is not None else None
+    return set(managed_scope_ids.get(str(item["section"]), set())) - ({target} if target is not None else set())
+
+
+def _load_groups(client: AdminClient, plan: list, *, scope_groups: bool = False) -> tuple[dict, list, list]:
     data = client.groups()
-    group_ids, missing, unavailable = _plan_groups(data, plan)
+    group_ids, missing, unavailable = _plan_groups(data, plan, scope_groups=scope_groups)
     if unavailable:
         raise SyncError("计划组已停用或平台不匹配，不能使用或重复新建。")
     return group_ids, missing, data
 
 
-def _plan_groups(data: list, plan: list) -> tuple[dict, list, dict]:
+def _plan_groups(data: list, plan: list, *, scope_groups: bool = False) -> tuple[dict, list, dict]:
     by_name, needed = {}, {}
+    descriptions = _scope_group_descriptions(plan) if scope_groups else {}
     for row in data:
         name = row.get("name")
         if not isinstance(name, str) or not name.strip() or name in by_name:
@@ -2392,6 +2481,10 @@ def _plan_groups(data: list, plan: list) -> tuple[dict, list, dict]:
         short, platform = item["group"], item["account"]["platform"]
         if not platform or needed.setdefault(short, platform) != platform:
             raise SyncError("同一计划组的平台缺失或不一致。")
+        if scope_groups:
+            scope_short, _description = _scope_group(item)
+            if scope_short is not None and (not platform or needed.setdefault(scope_short, platform) != platform):
+                raise SyncError("同一权限范围分组的平台缺失或不一致。")
     group_ids, missing, unavailable = {}, [], {}
     for short, platform in needed.items():
         name = _group_name(short)
@@ -2403,18 +2496,25 @@ def _plan_groups(data: list, plan: list) -> tuple[dict, list, dict]:
             unavailable[name] = "not_active"
         elif group.get("platform") != platform:
             unavailable[name] = "platform_mismatch"
+        elif (scope_groups and short.startswith(SCOPE_GROUP_PREFIX)
+              and (group.get("is_exclusive") is not True
+                   or group.get("description") != descriptions.get(short))):
+            unavailable[name] = "scope_group_mismatch"
     return group_ids, missing, unavailable
 
 
-def _binding_problems(before: list, after: list, changes: dict, group_ids: dict) -> int:
+def _binding_problems(before: list, after: list, changes: dict, group_ids: dict,
+                      scope_groups: bool = True,
+                      managed_scope_ids: dict[str, set[int]] | None = None) -> int:
     """An acknowledged write must not hide loss of operator-assigned groups."""
     original = {row["id"]: row.get("group_ids") for row in before}
     current = {row["id"]: row.get("group_ids") for row in after}
     problems = 0
     for entry in changes["same"] + changes["update"]:
         aid = entry["id"]
-        target = group_ids.get(entry["item"]["group"])
-        expected = set(original[aid]) | {target}
+        item = entry["item"]
+        removable = _removable_scope_ids(item, group_ids, scope_groups, managed_scope_ids)
+        expected = (set(original[aid]) - removable) | set(_target_group_ids(item, group_ids, scope_groups))
         if not expected.issubset(current.get(aid) or []):
             problems += 1
     return problems
@@ -2474,25 +2574,35 @@ def _adopt_foreign(client: AdminClient, plan: list, accounts: list, log, *, veri
     return adopt
 
 
-def _update_body(entry: dict, group_id, enforce_concurrency: bool = False) -> dict:
+def _update_body(entry: dict, group_id, enforce_concurrency: bool = False, remove_group_ids=()) -> dict:
     wanted, account = entry["item"]["account"], entry["account"]
     kept = entry.get("kept") or _preserved(account, wanted, adopted=bool(entry.get("adopted")))
     groups = _account_group_ids(account)
     if groups is None:
         raise SyncError("账号分组归属无法核实，未生成更新请求。")
-    add_group = group_id is not None and group_id not in groups
+    targets = [value for value in (tuple(group_id) if isinstance(group_id, (list, tuple, set)) else (group_id,))
+               if value is not None]
+    if any(value is None for value in (tuple(group_id) if isinstance(group_id, (list, tuple, set)) else (group_id,))):
+        raise SyncError("目标分组尚未建立或无法核实，未生成更新请求。")
+    if any(type(value) is not int or value <= 0 for value in targets):
+        raise SyncError("目标分组 ID 无效，未生成更新请求。")
+    merged_groups = [value for value in groups if value not in set(remove_group_ids)]
+    for value in targets:
+        if value not in merged_groups:
+            merged_groups.append(value)
+    groups_changed = merged_groups != groups
     if set(entry.get("fields", ())) == {"groups"}:
-        if not add_group:
+        if not groups_changed:
             raise SyncError("分组变更与当前绑定不符，请重新预演。")
-        return {"group_ids": [*groups, group_id], "confirm_mixed_channel_risk": True}
+        return {"group_ids": merged_groups, "confirm_mixed_channel_risk": True}
     desired_status = str((wanted.get("extra") or {}).get("cpa2sub2api_desired_status") or "active")
     body = {"name": wanted["name"], "notes": wanted.get("notes") or "",
             "credentials": _target_credentials(account, wanted, kept),
             "extra": _merged_extra(account.get("extra") or {}, wanted["extra"]),
             "priority": wanted["priority"],
             "auto_pause_on_expired": False, "confirm_mixed_channel_risk": True}
-    if add_group:
-        body["group_ids"] = [*groups, group_id]
+    if groups_changed:
+        body["group_ids"] = merged_groups
     if desired_status == "inactive":
         body["status"] = "inactive"
     if kept["name"]:
@@ -2505,8 +2615,13 @@ def _update_body(entry: dict, group_id, enforce_concurrency: bool = False) -> di
     return body
 
 
-def _create_payload(item, group_ids):
-    body = dict(copy.deepcopy(item["account"]), group_ids=[group_ids[item["group"]]], confirm_mixed_channel_risk=True)
+def _create_payload(item, group_ids, scope_groups: bool = True):
+    body = dict(copy.deepcopy(item["account"]),
+                group_ids=[gid for gid in _target_group_ids(item, group_ids, scope_groups)
+                           if gid is not None],
+                confirm_mixed_channel_risk=True)
+    if len(body["group_ids"]) != (2 if scope_groups and _scope_group(item)[0] is not None else 1):
+        raise SyncError("新账号的目标分组尚未建立或无法核实。")
     if body["extra"].get("cpa2sub2api_desired_status") == "inactive":
         # Batch creation defaults to active. Withhold the real URL, headers and key until disabled.
         body["credentials"] = {"api_key": "inactive-staging", "base_url": INACTIVE_STAGING_URL}
@@ -2595,17 +2710,22 @@ def _pruned(row: dict) -> dict:
 def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune_foreign: bool = False, mirror_upstreams: bool = False,
          keep_state: bool = False, adopt: bool = True, overload_minutes: int | None = None,
          enforce_concurrency: bool = False, rules: dict | None = None, allow_mass_delete: bool = False,
-         log=print, empty_credential_scopes=(), expected_delete_ids=None) -> dict:
+         log=print, empty_credential_scopes=(), expected_delete_ids=None,
+         scope_groups: bool = True) -> dict:
     writes_before = client.writes
     if mirror_upstreams and not adopt:
         raise SyncError("全量上游同步需要核对已有账号的凭据，请去掉 --no-adopt。")
     accounts, previous_groups, group_evidence = _group_snapshot(client)
-    group_ids, missing_groups, unavailable_groups = _plan_groups(previous_groups, plan)
+    group_ids, missing_groups, unavailable_groups = _plan_groups(
+        previous_groups, plan, scope_groups=scope_groups)
+    managed_scope_ids = _managed_scope_groups(previous_groups) if scope_groups else {}
     verified_accounts = set()
     prune_foreign = prune_foreign or mirror_upstreams
     adopted = _adopt_foreign(client, plan, accounts, log, verified=verified_accounts, mirror_upstreams=mirror_upstreams) if adopt else {}
     changes = classify(plan, accounts, group_ids, adopt=adopted, enforce_concurrency=enforce_concurrency,
-                       rules=rules, empty_credential_scopes=empty_credential_scopes, mirror_upstreams=mirror_upstreams)
+                       rules=rules, empty_credential_scopes=empty_credential_scopes,
+                       mirror_upstreams=mirror_upstreams, scope_groups=scope_groups,
+                       managed_scope_ids=managed_scope_ids)
     creating = {row["item"]["account"]["platform"] for row in changes["create"]}
     for account in accounts:
         if (account.get("type") != "apikey" or (mirror_upstreams and account.get("parent_account_id")) or account.get("id") in verified_accounts
@@ -2702,10 +2822,17 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
         log("  已备份目标现状（只有账号列表，不含密钥：管理密钥没有导出权限）-> %s" % backup_path)
 
     errors = []
+    scope_descriptions = _scope_group_descriptions(plan) if scope_groups else {}
     for short, platform in missing_groups:
-        status, data, parsed = client.call("POST", "/admin/groups", {
+        if short.startswith(SCOPE_GROUP_PREFIX) and short not in scope_descriptions:
+            errors.append("权限范围分组缺少来源标记，不能新建：%s" % short)
+            continue
+        payload = {
             "name": _group_name(short), "platform": platform, "rate_multiplier": 1.0,
-            "description": "从 CPA %s 段同步的上游" % short, "long_context_pricing_enabled": True})
+            "description": "从 CPA %s 段同步的上游" % short, "long_context_pricing_enabled": True}
+        if short in scope_descriptions:
+            payload.update(is_exclusive=True, description=scope_descriptions[short])
+        status, data, parsed = client.call("POST", "/admin/groups", payload)
         if (status == 200 and isinstance(data, dict) and type(data.get("id")) is int and data["id"] > 0
                 and data["id"] not in group_ids.values() and data["id"] not in {row["id"] for row in previous_groups}):
             group_ids[short] = data["id"]
@@ -2716,7 +2843,8 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
     if not errors and (missing_groups or any("groups" in row["fields"] for row in changes["update"])):
         try:
             current_accounts, current_groups, check = _group_snapshot(client)
-            current_ids, missing, bad = _plan_groups(current_groups, plan)
+            current_ids, missing, bad = _plan_groups(
+                current_groups, plan, scope_groups=scope_groups)
             fresh = {row["id"]: row for row in current_accounts}
             if current_ids != group_ids or missing or bad or not check["ungrouped_query_stable"]:
                 raise SyncError("计划组状态已变化。")
@@ -2739,7 +2867,10 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
     #   · 只有优先级变了（config.yaml 插入或移走一个站，后面的档位整体平移）-> 按新档位一次改。
     individually, bind, shift = [], {}, {}
     for entry in changes["update"]:
-        fields, gid = set(entry["fields"]), group_ids.get(entry["item"]["group"])
+        fields = set(entry["fields"])
+        target_ids = _target_group_ids(entry["item"], group_ids, scope_groups)
+        removable = _removable_scope_ids(
+            entry["item"], group_ids, scope_groups, managed_scope_ids)
         if ("status" in fields and entry["item"]["account"]["extra"].get("cpa2sub2api_desired_status") == "inactive"):
             status, _, _ = client.call("POST", "/admin/accounts/bulk-update",
                                        {"account_ids": [entry["id"]], "status": "inactive", "schedulable": False})
@@ -2752,13 +2883,14 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
                         or actual.get("schedulable") is not False):
                     errors.append("未能读回确认账号 #%d 已停用，未修改该账号的凭据。" % entry["id"])
                     continue
-        if fields == {"groups"} and entry["account"].get("group_ids") == [] and gid is not None:
-            bind.setdefault(gid, []).append(entry)
+        if (fields == {"groups"} and entry["account"].get("group_ids") == []
+                and all(gid is not None for gid in target_ids) and not removable):
+            bind.setdefault(target_ids, []).append(entry)
         elif fields == {"priority"}:
             shift.setdefault(entry["item"]["account"]["priority"], []).append(entry)
         else:
             individually.append(entry)
-    for label, batches, make in (("绑定分组", bind, lambda gid: {"group_ids": [gid], "confirm_mixed_channel_risk": True}),
+    for label, batches, make in (("绑定分组", bind, lambda ids: {"group_ids": list(ids), "confirm_mixed_channel_risk": True}),
                                  ("调整优先级", shift, lambda value: {"priority": value})):
         for value, entries in batches.items():
             for start in range(0, len(entries), 100):
@@ -2771,7 +2903,11 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
                     errors.append("批量%s失败：HTTP %s %s" % (label, status, str(parsed)[:160]))
     for index, entry in enumerate(individually, 1):
         status, _data, parsed = client.call("PUT", "/admin/accounts/%d" % entry["id"],
-                                            _update_body(entry, group_ids.get(entry["item"]["group"]), enforce_concurrency))
+                                            _update_body(
+                                                entry, _target_group_ids(entry["item"], group_ids, scope_groups),
+                                                enforce_concurrency,
+                                                remove_group_ids=_removable_scope_ids(
+                                                    entry["item"], group_ids, scope_groups, managed_scope_ids)))
         if status == 200:
             done["updated"] += 1
         else:
@@ -2780,7 +2916,7 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
             log("  已逐个更新 %d / %d" % (index, len(individually)))
     for start in range(0, len(changes["create"]), 20):
         chunk = changes["create"][start:start + 20]
-        payload = [_create_payload(row["item"], group_ids) for row in chunk]
+        payload = [_create_payload(row["item"], group_ids, scope_groups) for row in chunk]
         status, data, parsed = client.call("POST", "/admin/accounts/batch", {"accounts": payload})
         results = (data or {}).get("results") if isinstance(data, dict) else None
         if status != 200 or not isinstance(results, list):
@@ -2819,9 +2955,11 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
     if changes["delete"] and not errors:
         try:
             latest_accounts, latest_groups, latest_readback = _group_snapshot(client)
-            latest_ids, missing, bad = _plan_groups(latest_groups, plan)
+            latest_ids, missing, bad = _plan_groups(
+                latest_groups, plan, scope_groups=scope_groups)
             if (latest_ids != group_ids or missing or bad or not latest_readback["ungrouped_query_stable"]
-                    or _binding_problems(accounts, latest_accounts, changes, group_ids)):
+                    or _binding_problems(accounts, latest_accounts, changes, group_ids,
+                                         scope_groups, managed_scope_ids)):
                 raise SyncError("删除前分组核对未通过。")
             original = {row["id"]: row for row in accounts}
             latest = {row["id"]: row for row in latest_accounts}
@@ -2832,7 +2970,9 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
                     raise SyncError("删除前账号或绑定已变化。")
             latest_adopt = _adopt_foreign(client, plan, latest_accounts, log, mirror_upstreams=True) if mirror_upstreams and adopt else {}
             before_delete = classify(plan, latest_accounts, group_ids, adopt=latest_adopt, enforce_concurrency=enforce_concurrency,
-                                     rules=rules, empty_credential_scopes=empty_credential_scopes, mirror_upstreams=mirror_upstreams)
+                                     rules=rules, empty_credential_scopes=empty_credential_scopes,
+                                     mirror_upstreams=mirror_upstreams, scope_groups=scope_groups,
+                                     managed_scope_ids=managed_scope_ids)
         except SyncError:
             receipt.update(phase="verify_failed", done=done, writes=client.writes - writes_before,
                            deferred_delete_ids=[row["id"] for row in changes["delete"]],
@@ -2872,9 +3012,12 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
 
     try:
         final_accounts, final_groups, final_group_evidence = _group_snapshot(client)
-        final_group_ids, final_missing, final_unavailable = _plan_groups(final_groups, plan)
+        final_group_ids, final_missing, final_unavailable = _plan_groups(
+            final_groups, plan, scope_groups=scope_groups)
         after = classify(plan, final_accounts, final_group_ids, enforce_concurrency=enforce_concurrency,
-                         rules=rules, empty_credential_scopes=empty_credential_scopes, mirror_upstreams=mirror_upstreams)
+                         rules=rules, empty_credential_scopes=empty_credential_scopes,
+                         mirror_upstreams=mirror_upstreams, scope_groups=scope_groups,
+                         managed_scope_ids=managed_scope_ids)
     except SyncError:
         receipt.update(phase="verify_failed", done=done, writes=client.writes - writes_before,
                        errors=[*errors, "写入后无法核实分组和账号，请先查看备份及现状再重试。"])
@@ -2884,7 +3027,8 @@ def sync(client: AdminClient, plan: list, *, apply: bool, backup_dir: str, prune
     still_present = sorted(acknowledged_deletes & remaining_ids)
     if still_present:
         errors.append("目标已应答删除，但读回仍有 %d 个对应账号；请核对报告中的 still_present_delete_ids。" % len(still_present))
-    binding_problems = _binding_problems(accounts, final_accounts, changes, group_ids)
+    binding_problems = _binding_problems(
+        accounts, final_accounts, changes, group_ids, scope_groups, managed_scope_ids)
     if (final_group_ids != group_ids or final_missing or final_unavailable or binding_problems
             or not final_group_evidence["ungrouped_query_stable"] or after["group_membership_unknown"]):
         errors.append("写入后账号归属、原有绑定或计划组状态未通过读回核验。")

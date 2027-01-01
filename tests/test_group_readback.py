@@ -24,11 +24,17 @@ def managed(n=1, ids=(2, 3)):
                 group_ids=list(ids), extra={'cpa2sub2api_source': marker})
 
 
-def plan_for(row):
+def plan_for(row, *, mapping=None, desired=None, section='codex-api-key', group='demo'):
     wanted = deepcopy(row)
     for field in ('id', 'group_ids', 'groups', 'account_groups'):
         wanted.pop(field, None)
-    return [dict(identity=release._marker_identity(row), group='demo', account=wanted)]
+    if mapping is not None:
+        wanted.setdefault('credentials', {})['model_mapping'] = deepcopy(mapping)
+    if desired is not None:
+        wanted.setdefault('extra', {})['cpa2sub2api_desired_status'] = desired
+    wanted.setdefault('extra', {})['cpa2sub2api_source']['section'] = section
+    return [dict(identity=release._marker_identity(wanted), section=section,
+                 group=group, account=wanted)]
 
 
 class SimulatedAdmin:
@@ -40,6 +46,9 @@ class SimulatedAdmin:
         self.changes = []
         self.writes = self.reads = self.exports = 0
         self.on_read = {}
+        self.next_group_id = 9
+        self.next_account_id = max((row.get('id', 0) for row in self.rows), default=0) + 1
+        self.break_group_readback = False
 
     def accounts(self):
         self.reads += 1
@@ -60,8 +69,26 @@ class SimulatedAdmin:
         self.changes.append((method, path, deepcopy(body)))
         self.writes += 1
         if (method, path) == ('POST', '/admin/groups'):
-            self.catalog.append(group(9, body['name']))
-            return 200, {'id': 9}, {}
+            group_id = self.next_group_id
+            self.next_group_id += 1
+            created = group(group_id, body['name'], **{
+                key: deepcopy(value) for key, value in body.items()
+                if key != 'name' and key in ('description', 'platform', 'rate_multiplier',
+                                             'is_exclusive', 'long_context_pricing_enabled')
+            })
+            if self.break_group_readback:
+                created.pop('is_exclusive', None)
+            self.catalog.append(created)
+            return 200, {'id': group_id}, {}
+        if (method, path) == ('POST', '/admin/accounts/batch'):
+            results = []
+            for payload in body['accounts']:
+                created = deepcopy(payload)
+                created['id'] = self.next_account_id
+                self.next_account_id += 1
+                self.rows.append(created)
+                results.append({'success': True, 'name': created.get('name')})
+            return 200, {'results': results}, {}
         if (method, path) == ('POST', '/admin/accounts/bulk-update'):
             for row in self.rows:
                 if row['id'] in body['account_ids']:
@@ -132,6 +159,122 @@ class GroupReadback(unittest.TestCase):
                                  (dict(account_groups=[dict(group_id=2, group=dict(id=1)), dict(group_id=3)]), 'conflicting_nested')]:
             with self.subTest(fields=fields):
                 self.assertEqual(release._membership_problem({**nested, **fields}, {2, 3}), expected)
+
+
+class ScopedGroups(unittest.TestCase):
+    def setUp(self):
+        out = tempfile.TemporaryDirectory()
+        self.addCleanup(out.cleanup)
+        self.out = out.name
+
+    def sync(self, admin, plan, apply=True):
+        return release.sync(admin, plan, apply=apply, backup_dir=self.out,
+                            adopt=False, log=lambda *_: None)
+
+    @staticmethod
+    def scope_name(plan_item):
+        short, _description = release._scope_group(plan_item)
+        return release._group_name(short)
+
+    def test_distinct_mappings_get_exclusive_additive_groups_and_shared_mapping_shares(self):
+        mapping_a = {'gpt-5': 'upstream-a'}
+        mapping_b = {'gpt-5': 'upstream-b'}
+        rows = [managed(1), managed(2), managed(3)]
+        plan = [plan_for(rows[0], mapping=mapping_a)[0],
+                plan_for(rows[1], mapping=mapping_b)[0],
+                plan_for(rows[2], mapping=mapping_a)[0]]
+        names = [self.scope_name(item) for item in plan]
+        self.assertEqual(len(set(names[:2])), 2)
+        self.assertEqual(names[0], names[2])
+        admin = SimulatedAdmin(*rows)
+
+        receipt = self.sync(admin, plan)
+
+        self.assertEqual(receipt['phase'], 'complete', receipt.get('errors'))
+        by_name = {row['name']: row for row in admin.catalog}
+        scope_a, scope_b = by_name[names[0]], by_name[names[1]]
+        self.assertNotEqual(scope_a['id'], scope_b['id'])
+        for row in (scope_a, scope_b):
+            self.assertIs(row['is_exclusive'], True)
+            self.assertEqual(row['description'], 'cpa2sub2api-scope:v1:codex-api-key')
+            self.assertEqual(row['platform'], 'openai')
+        accounts = {row['id']: set(row['group_ids']) for row in admin.rows}
+        self.assertEqual(accounts[1], {2, 3, 4, scope_a['id']})
+        self.assertEqual(accounts[2], {2, 3, 4, scope_b['id']})
+        self.assertEqual(accounts[3], {2, 3, 4, scope_a['id']})
+
+    def test_changed_mapping_moves_only_automatic_scope_while_base_and_operator_groups_stay(self):
+        admin = SimulatedAdmin()
+        first_plan = plan_for(managed(ids=(2, 3)), mapping={'gpt-5': 'upstream-a'})
+        self.assertEqual(self.sync(admin, first_plan)['phase'], 'complete')
+        old_name = self.scope_name(first_plan[0])
+        old_id = next(row['id'] for row in admin.catalog if row['name'] == old_name)
+        self.assertIn(old_id, admin.rows[0]['group_ids'])
+
+        second_plan = plan_for(managed(ids=(2, 3)), mapping={'gpt-5': 'upstream-b'})
+        receipt = self.sync(admin, second_plan)
+
+        self.assertEqual(receipt['phase'], 'complete', receipt.get('errors'))
+        new_name = self.scope_name(second_plan[0])
+        new_id = next(row['id'] for row in admin.catalog if row['name'] == new_name)
+        self.assertNotEqual(old_id, new_id)
+        self.assertEqual(set(admin.rows[0]['group_ids']), {2, 3, 4, new_id})
+        self.assertTrue(any(row['id'] == old_id for row in admin.catalog),
+                        'stale automatic group is preserved for audit or reuse')
+
+    def test_scope_collision_or_removed_exclusive_flag_blocks_before_any_write(self):
+        plan = plan_for(managed(ids=(2, 3, 4)), mapping={'gpt-5': 'upstream-a'})
+        name = self.scope_name(plan[0])
+        for description, exclusive in [
+                ('cpa2sub2api-scope:v1:codex-api-key', False),
+                ('not-a-managed-scope', True)]:
+            with self.subTest(description=description, exclusive=exclusive):
+                admin = SimulatedAdmin()
+                admin.catalog.append(group(
+                    9, name, description=description, is_exclusive=exclusive, platform='openai'))
+                preview = self.sync(admin, plan, apply=False)
+                self.assertEqual(preview['plan']['unavailable_plan_groups'][name],
+                                 'scope_group_mismatch')
+                with self.assertRaises(release.SyncError):
+                    self.sync(admin, plan)
+                self.assertEqual((admin.exports, admin.writes), (0, 0))
+
+    def test_new_scope_group_is_read_back_before_account_bindings_change(self):
+        plan = plan_for(managed(ids=(2, 3)), mapping={'gpt-5': 'upstream-a'})
+        admin = SimulatedAdmin()
+        admin.break_group_readback = True
+
+        receipt = self.sync(admin, plan)
+
+        self.assertEqual(receipt['phase'], 'failed')
+        self.assertEqual(admin.writes, 1)
+        self.assertIn('/admin/groups', [change[1] for change in admin.changes])
+        self.assertEqual(admin.rows[0]['group_ids'], [2, 3])
+
+    def test_new_account_receives_base_and_scope_group_ids_together(self):
+        plan = plan_for(managed(ids=()), mapping={'gpt-5': 'upstream-a'})
+        admin = SimulatedAdmin()
+        admin.rows = []
+        admin.next_account_id = 1
+
+        receipt = self.sync(admin, plan)
+
+        self.assertEqual(receipt['phase'], 'complete', receipt.get('errors'))
+        scope_name = self.scope_name(plan[0])
+        scope_id = next(row['id'] for row in admin.catalog if row['name'] == scope_name)
+        self.assertEqual(len(admin.rows), 1)
+        self.assertEqual(set(admin.rows[0]['group_ids']), {4, scope_id})
+        batch = next(change[2] for change in admin.changes
+                     if (change[0], change[1]) == ('POST', '/admin/accounts/batch'))
+        self.assertEqual(set(batch['accounts'][0]['group_ids']), {4, scope_id})
+
+    def test_empty_mapping_and_inactive_account_do_not_create_scope_groups(self):
+        for mapping, desired in [({}, None), ({'gpt-5': 'upstream-a'}, 'inactive')]:
+            with self.subTest(mapping=mapping, desired=desired):
+                item = plan_for(managed(), mapping=mapping, desired=desired)[0]
+                self.assertEqual(release._scope_group(item), (None, None))
+        item = plan_for(managed(), mapping={'gpt-5': 'upstream-a'}, desired='active')[0]
+        self.assertEqual(release._scope_group(item)[1], 'cpa2sub2api-scope:v1:codex-api-key')
 
 
 class GuardedWrites(unittest.TestCase):
