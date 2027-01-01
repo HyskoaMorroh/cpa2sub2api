@@ -433,7 +433,12 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
 
         code, log = await asyncio.to_thread(menu_import, self.origin)
         self.assertEqual(code, 0, log)
-        self.assertEqual(writes, [("POST", "groups"), ("POST", "accounts/batch")])
+        self.assertEqual(writes, [("POST", "groups"), ("POST", "groups"), ("POST", "accounts/batch")])
+        self.assertEqual([row["name"] for row in groups[:1]], ["CPA-Codex"])
+        self.assertTrue(groups[1]["name"].startswith("CPA-Scope-Codex-"))
+        self.assertEqual(groups[1]["description"], "cpa2sub2api-scope:v1:codex-api-key")
+        self.assertIs(groups[1]["is_exclusive"], True)
+        self.assertEqual([set(row["group_ids"]) for row in accounts], [{1, 2}, {1, 2}])
         self.assertEqual(len(accounts), 2)
         self.assertEqual({row["extra"]["cpa2sub2api_official_runtime"]["route_id"] for row in accounts},
                          set(self.routes.values()))
@@ -461,7 +466,7 @@ class OfficialCPALoopbackTests(unittest.IsolatedAsyncioTestCase):
         staged = runtime.load_bundle(self.state, staged=True)
         self.assertEqual(staged["source_sha256"], self.bundle["source_sha256"])
         self.assertNotEqual(staged["sha256"], self.bundle["sha256"])
-        self.assertEqual(len(writes), 2)
+        self.assertEqual(len(writes), 3)
         self.assertFalse(self.upstream_calls)
 
 
