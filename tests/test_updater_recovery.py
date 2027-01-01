@@ -554,7 +554,7 @@ take_release_admission() { echo "TAKE:$*"; return "$TAKE_RESULT"; }
                 for text in forbidden:
                     self.assertNotIn(text, output)
 
-    def test_running_tag_drift_is_repaired_only_for_known_candidate_images(self):
+    def test_running_tag_drift_is_repaired_only_after_verifying_live_pair(self):
         script = _script()
         functions = script[script.index('restore_running_tag_drift() {'):
                            script.index('pull_candidate() {')]
@@ -579,22 +579,22 @@ docker() {
     case "$5" in ref-r) printf '%s\n' "$tag_r" ;; ref-s) printf '%s\n' "$tag_s" ;; *) return 1 ;; esac
     return 0
   fi
+  if [ "$1" = tag ]; then
+    printf 'TAG %s %s\n' "$2" "$3" >> "$EVENTS"
+    [ "${TAG_FAIL:-0}" = 1 ] && return 1
+    case "$3" in ref-r) tag_r="$2" ;; ref-s) tag_s="$2" ;; esac
+    return 0
+  fi
   printf 'DOCKER %s\n' "$*" >> "$EVENTS"
-  return 0
-}
-restore_refs() {
-  printf 'RESTORE\n' >> "$EVENTS"
-  [ "${RESTORE_OK:-1}" = 1 ] || return 1
-  tag_r=old-r; tag_s=old-s
   return 0
 }
 """
         cases = [
             ('already-old', {}, 0, False, False),
             ('candidate-runtime', dict(TAG_R_INIT='new-r'), 0, True, True),
-            ('candidate-both', dict(TAG_R_INIT='new-r', TAG_S_INIT='new-s'), 0, True, True),
-            ('foreign-tag', dict(TAG_R_INIT='foreign', RESTORE_OK='0'), 1, True, False),
-            ('restore-failed', dict(TAG_R_INIT='new-r', RESTORE_OK='0'), 1, True, False),
+            ('older-candidate-runtime', dict(TAG_R_INIT='prior-candidate'), 0, True, True),
+            ('candidate-both', dict(TAG_R_INIT='new-r', TAG_S_INIT='older-candidate'), 0, True, True),
+            ('tag-repair-failed', dict(TAG_R_INIT='new-r', TAG_FAIL='1'), 1, True, False),
             ('running-runtime-changed', dict(RUN_R='changed'), 1, False, False),
             ('running-sync-changed', dict(RUN_S='changed'), 1, False, False),
             ('container-changed', dict(CID_R='other'), 1, False, False),
@@ -609,15 +609,13 @@ restore_refs() {
                     EVENTS=str(events), **settings)
                 self.assertIn(f'result={expected}', output)
                 recorded = events.read_text(encoding='utf-8').splitlines() if events.exists() else []
-                self.assertEqual('RESTORE' in recorded, restore_called)
+                self.assertEqual(any(line.startswith('TAG ') for line in recorded), restore_called)
                 self.assertNotIn('compose', ' '.join(recorded))
                 if expect_log:
                     self.assertIn('restored running IDs before promotion gate', output)
                 else:
                     self.assertNotIn('restored running IDs before promotion gate', output)
-                if name == 'candidate-runtime':
-                    self.assertIn('tag_r=old-r tag_s=old-s', output)
-                if name == 'candidate-both':
+                if expected == 0 and restore_called:
                     self.assertIn('tag_r=old-r tag_s=old-s', output)
 
     def test_protocol_two_markers_in_runtime_and_sync_entrypoint(self):

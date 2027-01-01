@@ -226,12 +226,13 @@ current_pair_unchanged() {
     [ -n "$config_sha" ] && [ "$(read_config_sha)" = "$config_sha" ]
 }
 
-# Operators, registry tooling or a prior pull can move the official tags to the
-# already-resolved candidate images without recreating the running containers.
-# The candidate tag is not authority to replace a live pair; prove the pair and
-# config are still the exact preflight inputs, then put the running image IDs
-# back on their official tags. This is tag repair only, never a recreate, and
-# remains fail-closed when either tag belongs to an unrelated image.
+# Operators, registry tooling or a prior pull can move the official tags to
+# some other image (including an older or already-resolved candidate) without
+# recreating the running containers. The tag is not authority to replace a live
+# pair; prove the containers, running image IDs and config are still the exact
+# preflight inputs, then put the running image IDs back on the two official
+# tags. This is tag repair only, never a recreate, and overwrites only the
+# service references the updater already owns.
 restore_running_tag_drift() {
   [ -n "$runtime_cid" ] && [ "$(container_id official-cpa-runtime)" = "$runtime_cid" ] || return 1
   [ -n "$sync_cid" ] && [ "$(container_id cpa2sub2api-config-sync)" = "$sync_cid" ] || return 1
@@ -243,14 +244,13 @@ restore_running_tag_drift() {
   if [ "$tag_repair_runtime" = "$old_runtime_id" ] && [ "$tag_repair_sync" = "$old_sync_id" ]; then
     return 0
   fi
-  if ! restore_refs; then
-    return 1
-  fi
+  docker tag "$old_runtime_id" "$runtime_ref" >/dev/null 2>&1 || return 1
+  docker tag "$old_sync_id" "$sync_ref" >/dev/null 2>&1 || return 1
   tag_repair_runtime="$(docker image inspect -f '{{.Id}}' "$runtime_ref" 2>/dev/null)" || return 1
   tag_repair_sync="$(docker image inspect -f '{{.Id}}' "$sync_ref" 2>/dev/null)" || return 1
   [ "$tag_repair_runtime" = "$old_runtime_id" ] &&
     [ "$tag_repair_sync" = "$old_sync_id" ] || return 1
-  log "official tags pointed at candidate images while the running pair was unchanged; restored running IDs before promotion gate"
+  log "official tags pointed away from the running images while the container pair stayed current; restored running IDs before promotion gate"
 }
 
 pull_candidate() {
