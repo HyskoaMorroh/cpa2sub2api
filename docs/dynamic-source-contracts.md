@@ -155,3 +155,14 @@ Pirten `1.17.0` 将 `contextLimitError` 从字面量改为由 `contextLimit.sour
 最终 `168f9c5` 新增 `restore_running_tag_drift()`：在已持空闲排他锁后先核对容器 ID、运行镜像 ID、配置 SHA 等于准入前快照；若官方 tag 已指向运行镜像则无操作，否则将运行镜像 ID 重新 tag 到两个官方引用并验证，任一状态变化或验证失败即返回 1；成功后才执行原有 `current_pair_unchanged`、`runtime_check idle`、`config_sync_busy`、事务、tag、compose、readiness 与回滚。修复不重建容器、不跳过检查，旧 `wait_for_runtime_idle`/`nowait`/默认有界排空及 `restore_refs` 原逻辑保留，runtime/config-sync 运行代码与锁协议未改。定向 updater **46** 项、全量 **287** 项（9 环境跳过）通过；CI run `53173940487`（head `168f9c5`）全部成功，17:40:11Z 完成；镜像 latest 回执：runtime `sha256:e9a3a884…`、config-sync `sha256:3be93ee0…`、updater `sha256:fbd8d7f8…`、filter `sha256:c049a70b…`。该 run 的 resolve 于 17:33:34Z 在线解析回执：CLIProxyAPI `96d7d7bb…`（v8.2.0）、CPAMP `0af1e8f4…`、Sub2API `3fee6b9a…`、injector `8c0c886…`；契约校验通过，仍为动态构建而非固定依赖。
 
 最终 updater 于 17:40:40Z 重建运行（revision `168f9c5…`、image ID `sha256:9aa33233…`），17:40:46Z 发现候选 `97f89e5→168f9c5`，17:41:02Z 进入 `waiting up to 1800s for an idle release admission window without announcing drain`。第一轮 1800 秒窗口（17:41:02–18:11:02Z）以 94,723 次非阻塞探测全部 busy、0 次 released 超时结束，第二轮于 18:13:25Z 开始；截至 18:15:44Z 尚无 acquire。runtime/config-sync 仍为 `97f89e5` running/healthy；首轮观察时本地 runtime tag 指向候选 `sha256:ef6f740a…`，将于下一次成功取得空闲锁时由新修复修回。不能把 updater 恢复、tag 门禁根因修复或候选预检写成 runtime 已晋级；实际晋级仍需下一次真实空闲窗口。完整证据链与边界见 [自动更新恢复与空闲窗口晋级](自动更新恢复与空闲窗口晋级-20270101.md) 和唯一图文教程第 73 节。
+
+## 2027-01-02 tag 命名空间、固定 SHA 与 source fidelity（dac9e9b）
+
+2027-01-02 的未提交增量整合补强了发布来源解析：
+
+- `latest` 解析出的 release tag 固定到 `refs/tags/<tag>`，避免同名 branch 被当成发布标签；Git smart 协议读取 annotated tag 时使用 peel 结果。
+- 显式 40 位 SHA 必须与解析结果精确相等；零对象、`HEAD` 零对象或由 API 403/429 触发的固定 SHA 核验都通过精确 commit/tree 验证，不退回移动的 HEAD。
+- `scripts/resolve_upstreams.py` 对 CPA latest release 使用 `refs/tags/<release_tag>`；CI run `53189771691`（head `dac9e9b`）解析与三版本 Python 测试、injector、build、filter、config-sync 全部成功（19:52:04Z）。
+- cpa2sub2api 的正式 `--direct`/config-sync 路径是 source fidelity 投影，不调用旧 `model_selection.py`；它精确复制 cpa-injector 的 `models[]`，只执行 alias、source `excluded-models` 与 Sub2API `model_mapping` 转换。历史上的旧 `highest` 模式仍保留在显式兼容入口，不能当作第 10 节模型执行层。
+- CI 当次上游回执：CLIProxyAPI `96d7d7bb…`（v8.2.0）、CPAMP `0af1e8f4…`（v2.0.4）、Sub2API `3fee6b9a…`（v0.2.34 之后的 main）、injector `2f2a99a…`；Docker Hub 主镜像 `sha256:9b202302…`、config-sync `sha256:1d4b7538…`、updater `sha256:79d0f84c…`、filter `sha256:f11921c3…`。这些是当次回执，生产解析仍随 GitHub HEAD/release 动态变化。
+- 证据：[未提交正向增量整合与模型矩阵直通](未提交正向增量整合与模型矩阵直通-20270102.md) · [教程第 74 节](VPS全链路部署与故障排查-20261209.html#positive-delta-matrix-20270102)。

@@ -2,6 +2,8 @@
 
 > **固定规矩（2027-01-01 起）**：本项目任何修改（代码、测试、配置、脚本、规则、文档、版本、镜像、部署/回滚等）都必须同步更新唯一图文 HTML 教程 [VPS全链路部署与故障排查](docs/VPS全链路部署与故障排查-20261209.html)，并包含本次执行命令、关键证据和至少一张新增/更新图示；未更新教程视为文档同步未完成，不得宣称完成。详见规则文件 AGENTS.md 与同步记录 [图文教程同步与固定规矩](docs/图文教程同步与固定规矩-20270101.md)。
 
+> 2027-01-02 · 未提交正向增量整合、分组读回失败关闭与模型矩阵直通：从旧 feat/drain-intent 工作区抽取并整合到干净 release master 的正向修复包括分组归属读回/operator 绑定保护、CPA 原始配置 SHA-256/同源重定向、发布 tag 命名空间/固定 SHA、图片重放边界、updater 预检 --keep-forced-alias-plain 一致性，以及直通 source fidelity 回归。提交 `dac9e9b`、push CI `53189771691` 全部 job 成功（19:52:04Z），全量 **317 项通过、9 项环境跳过**；Docker Hub 主镜像 `9b202302…`、config-sync `1d4b7538…`、updater `79d0f84c…`、filter `f11921c3…` 已发布，filter 标签含 injector `2f2a99a`。旧分支不是基线、未整树覆盖；线上是否自动晋级仍看 VPS 空闲窗口，不把镜像推送当已运行。详见 [主题记录](docs/未提交正向增量整合与模型矩阵直通-20270102.md) · [教程第 74 节](docs/VPS全链路部署与故障排查-20261209.html#positive-delta-matrix-20270102)。
+
 > 2027-01-01 · 自动更新恢复、原子准入与 tag 漂移修复（最终 `168f9c5`）：手动停止 image-updater 的临时止损已解除，updater 常驻并按 latest digest 自动跟随。最终修复版 17:40:40Z 运行（revision `168f9c5…`、image ID `sha256:9aa33233…`）：默认无锁观察窗口 1800 秒、10ms 非阻塞 `probe` 原子准入、探测计数诊断；并在晋级门前修复官方 tag 漂移——已查明 17:11/17:19 旧版成功拿到空闲排他锁却因本地 runtime tag 指向候选镜像而被 `current_pair_unchanged` 拒绝；新逻辑只在已持空闲排他锁且容器/运行镜像/配置 SHA 全部未变时把官方 tag 修回运行镜像，不重建容器、不跳过检查，异常变化仍失败关闭。旧 `wait_for_runtime_idle`/`nowait`、缺省有界排空回滚、事务/readiness/自动回滚及既有函数注释保留；runtime/config-sync 代码与锁协议未改。定向 46 项、全量 287 项（9 项环境跳过）通过；CI `53173940487`（head `168f9c5`）全绿。第一轮 1800 秒窗口（17:41:02–18:11:02Z）以 94,723 次非阻塞探测全部 busy、0 次 released 超时结束；第二轮从 18:13:25Z 开始，截至 18:15:44Z 尚未取得排他锁，runtime/config-sync 仍为 `97f89e5` running/healthy——updater 已恢复运行、tag 门禁根因已修，但 runtime 实际晋级仍待下一次真实空闲窗口，不能写成已晋级；未停用、未固定版本。上游 CI 本次在线解析回执 `96d7…/3fee…/0af1…/8c0c…`，无固定依赖。详见 [主题记录](docs/自动更新恢复与空闲窗口晋级-20270101.md) · [教程第 73 节](docs/VPS全链路部署与故障排查-20261209.html#idle-promotion-updater-20270101) · [动态源码兼容复核](docs/dynamic-source-contracts.md)。
 
 > 2027-01-01 · 自动更新故障复盘与 v64（filter 已发布；runtime updater 有意暂停）：12:57Z 的 priority preflight 失败由中间配置触发生成器 2026-12-07（`22e335c`）既有 fail-closed，不是 v63；当前 496c 同段同主机 conflicts=0、config-sync ready/targets_synced、runtime v8.2.0 健康。Pirten 1.17.0 把 `contextLimitError` 改为动态 RegExp 并扩展 250K/1M，定时 run `53127356806` 的 injector 四次失败；cpa-injector 提交 `41ac9f36…`（v64、包 12.24.0）静态解析并通过 **452/452**，core CI `53147321727`、dispatch `53147550107`、filter 镜像摘要 `sha256:461d9859…` 均成功，ARM1/ARM2 自动切换，ARM2 完成、ARM1 新流量 v64 且旧容器等长流。**runtime/config-sync 晋级 32d6d78 未完成**：两次 300 秒排空超时，排空窗口拒绝新请求并使 ARM1 Nginx 出现 35–38 次/分钟 503；14:13:31Z 手动停止 image-updater 止损，锁释放、runtime/config-sync 仍为 `97f89e5` healthy。候选仅文档差异，恢复前需低峰/蓝绿方案，勿直接重启 updater。CPAMP 自身槽位已运行 v2.0.4（修 CPA 8.2 的 404），Sub2API 仍为 v0.2.34。详见 [主题记录](docs/自动更新故障复盘与Pirten1.17-v64-20270101.md) · [教程第 72 节](docs/VPS全链路部署与故障排查-20261209.html#auto-update-pirten-v64-20270101) · [动态源码兼容复核](docs/dynamic-source-contracts.md)。
@@ -678,7 +680,7 @@ python cpa_account_injector.py --add-new-upstreams --target official `
 | 标记 | 含义 | 来源 |
 |---|---|---|
 | A | 网站公开/登录模型清单 | 网站模型页、登录后页面 |
-| A′ | LinuxDo 运营截图清单 | 网页采集失败（非人机验证）后，按站点和类型读取配置的截图 OCR；不是登录回执 |
+| A′ | LinuxDo 运营截图清单 | 普通 LinuxDo 站网页采集失败（非人机验证）后读取配置的截图 OCR；显式 `linuxdo_screenshot_only: true` 的 runanytime.hxi.me、ai.venlacy.com、windhub.cc 为截图专用例外，不尝试网页；不是登录回执 |
 | B | 在线检测清单 | `/v1/models`，带站点真实请求头 |
 | H | 历史证据 | 上次成功检测/网站清单 |
 | M | 人工对照材料 | 用户提供的 PDF、DOCX 或截图，仅用于偏差核验 |
@@ -735,6 +737,8 @@ A / A′ / B / H 按矩阵条件取并集；M 只用于偏差核验
 本 Key 自己成功 > 同站其他 Key 成功 > A/A′ > H > placeholder
 ```
 
+上述优先级用于普通生成和未探测的 sibling。add-only 中本批直接探测失败的新 Key 不借同站成功 Key 的模型，只能使用自己的 A/H 或写占位；已验证权限组优先于站点级 common，组别未知或不同时不跨组并集。
+
 不删除上游、Key、整个 section；充值或恢复后自动提高优先级。
 
 ## 5. 无证据与人工证据
@@ -755,17 +759,22 @@ weight: 0
 excluded-models: ["*"]
 ```
 
+OpenAI 兼容段没有 excluded-models 字段：全无模型时写 provider `disabled: true` + 每个 `api-key-entries[].weight: 0`；不要照抄扁平段的 `excluded-models: ["*"]`。
+
 人工 PDF、DOCX、截图和工作簿只用于差异审计。不得把 M 文件里的模型名写入生成候选；缺少 A/A′/B/H 时按矩阵生成 placeholder。
 
 ## 6. 404
 
 ```text
 404 model_not_found
-→ 该 Key-该模型 24 小时 TTL
+→ 只记录/消费该 Key-该模型 TTL
 → 到期重试
 → 不删除上游
 → 不删除 Key
+→ 不删除其他 Key/模型
 ```
+
+运行时层（Sub2API 模型级短冷却 / cpa2sub2api 路由白名单）负责真实 404 的模型级冷却；配置生成器的 `MODEL_404_TTL_FILE` 过滤器只消费显式写入的回执。生成器不发推理请求，当前没有自动生产者；记录新回执时只写 Key-SHA256，不写明文 Key。
 
 上面的 24 小时用于目录探测。Sub2API 处理实际请求时，启用的官方路由导出默认 3 分钟的模型级 404 冷却；另外保留两条窄粒度保护：上游返回 `400 chat_completions_disabled`，或流式返回 `502 Upstream HTTP/2 stream failed` 时，只冷却该账号上的该模型 3 分钟。匹配规则时仅暂停该账号上的该模型。停用路由不导出冷却规则；运行时不整体不可用（例如 runtime 自己 503）不带这些关键词，不会误冷却所有路由。
 
@@ -927,6 +936,14 @@ custom_models 全量兜底
 把 /gemini、/codex、/claude 当 URL 后缀
 同站清单跨类型使用
 ```
+
+## 12.1 cpa2sub2api 的矩阵职责（2027-01-02）
+
+cpa2sub2api 的正式 config-sync 走 `build_sub2api_release.py --direct`，本地直通也强制 `model_mode="source"`。它不独立采集 A/A′/B/H，也不在直通路径再次按两代、低档/flash 或家族规则裁剪模型；它精确复制 cpa-injector 已经核定的 `models[]`，只按来源执行 alias、`excluded-models` 和 Sub2API `model_mapping` 转换。因此第 10 节模型的执行层是 cpa-injector，cpa2sub2api 的职责是**直通保真**，不能用旧 `model_selection.py` 再筛一次。
+
+`model_selection.py` 仍保留给显式兼容入口（例如历史 `model_mode="highest"`）。它不是正式同步路径的一部分，也不是第 10 节的执行层。新增直通验收测试覆盖 Codex/Claude/Gemini 多代、多家族、多 flash 与 placeholder，断言 `model_mapping` 与源 `models[]` 逐项一致。
+
+权限组隔离在 cpa-injector 的证据与每 Key 映射层已经实现；cpa2sub2api 当前按 section 建 Sub2API 分组，Sub2API 前端会合并同组可调度账号的模型。若需要“前端按权限组分别显示”，必须另建独立 Sub2API 分组，不能把当前 section 分组误认为已经完成端到端权限组隔离。404 在运行层是模型级短冷却/白名单，不删除账号或上游；配置生成器的 24h Key-模型 TTL 过滤器只消费显式写入的回执，当前无自动生产者。
 
 ## 人工截图 OCR 状态
 

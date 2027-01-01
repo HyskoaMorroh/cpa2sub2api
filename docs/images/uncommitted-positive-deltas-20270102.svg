@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-labelledby="title desc">
+<title id="title">cpa2sub2api 未提交正向增量整合</title>
+<desc id="desc">cpa2sub2api 把旧工作区中发现的正向修复整合到干净 release master，并保持模型矩阵直通保真。</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8fbff"/><stop offset="1" stop-color="#e8f2ff"/></linearGradient></defs>
+<rect width="1200" height="820" fill="url(#bg)"/>
+<text x="42" y="48" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="700" fill="#102a4c" text-anchor="start">cpa2sub2api：未提交正向增量并入 release master</text>
+<text x="44" y="73" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.5" font-weight="400" fill="#526b88" text-anchor="start">2027-01-02 · 不整树覆盖旧分支：只取经最新 CLIProxyAPI / Sub2API 代码复核仍正向的生产修复、测试与 CI 步骤</text>
+<rect x="42" y="96" width="1116" height="56" rx="14" fill="#eef7ff" stroke="#b9d8f7" stroke-width="1.5"/>
+<text x="60" y="121" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="12" font-weight="700" fill="#1e5b9c" text-anchor="start">基线</text>
+<text x="108" y="121" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#2d4c6b" text-anchor="start">release master bd46cea；fsdownload 旧 feat/drain-intent 分支不是发布基线；忽略 CRLF 后 16 个文件不同、1 个新测试。</text>
+<text x="60" y="140" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="10.7" font-weight="400" fill="#526b88" text-anchor="start">结论：保留 release 更保守的 DeepLX 排障文档；不把旧分支中已由 release 后续提交覆盖的文件再合入。</text>
+<rect x="42" y="168" width="546" height="160" rx="14" fill="#f1fbf5" stroke="#bfdfca" stroke-width="1.5"/>
+<text x="60" y="197" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="14.5" font-weight="700" fill="#173e66" text-anchor="start">分组读回：归属不明不写</text>
+<text x="60" y="224" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">分页读 /admin/groups，能看见停用组</text>
+<text x="60" y="246" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">未分组选择器连续读回必须稳定</text>
+<text x="60" y="268" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">group_ids / groups / account_groups 必须一致</text>
+<text x="60" y="290" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">未知或冲突归属在备份和写入前拒绝</text>
+<text x="60" y="312" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">写后读回确认原有 operator 分组未丢失</text>
+<rect x="612" y="168" width="546" height="160" rx="14" fill="#f1f7ff" stroke="#c4dbf4" stroke-width="1.5"/>
+<text x="630" y="197" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="14.5" font-weight="700" fill="#173e66" text-anchor="start">CPA 原始配置：字节级核验</text>
+<text x="630" y="224" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">管理请求只允许同 scheme/host/port 重定向</text>
+<text x="630" y="246" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">强 ETag = SHA-256(原始磁盘字节)</text>
+<text x="630" y="268" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">先检验 wire bytes，再按 BOM 解码</text>
+<text x="630" y="290" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">v0 回退只用于 v8 的 404/405，并核对哈希</text>
+<text x="630" y="312" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">本地 config.yaml 仍优先于网络</text>
+<rect x="42" y="342" width="546" height="160" rx="14" fill="#f7f2ff" stroke="#d8c7ee" stroke-width="1.5"/>
+<text x="60" y="371" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="14.5" font-weight="700" fill="#173e66" text-anchor="start">发布与引用：不跟随同名分支</text>
+<text x="60" y="398" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">latest release 固定到 refs/tags/&lt;tag&gt;</text>
+<text x="60" y="420" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">Git smart 路径剥离 annotated tag</text>
+<text x="60" y="442" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">显式 SHA/HEAD 零对象或错 SHA 拒绝</text>
+<text x="60" y="464" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">固定 SHA 在限流下核验精确 commit/tree</text>
+<text x="60" y="486" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">CI 与构建回执不再把裸 tag 当提交</text>
+<rect x="612" y="342" width="546" height="160" rx="14" fill="#fff8ea" stroke="#e8cf99" stroke-width="1.5"/>
+<text x="630" y="371" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="14.5" font-weight="700" fill="#173e66" text-anchor="start">图片与预检：保持恢复边界</text>
+<text x="630" y="398" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">图片重发一次后禁止再链式 reasoning 回退</text>
+<text x="630" y="420" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">增加 per-client/unenforced/不限等歧义否决词</text>
+<text x="630" y="442" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">updater 预检补 --keep-forced-alias-plain</text>
+<text x="630" y="464" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">与 config-sync 生产构建参数保持一致</text>
+<text x="630" y="486" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">预检仍是只读、隔离状态，不执行同步</text>
+<rect x="42" y="516" width="546" height="160" rx="14" fill="#fff5f5" stroke="#eac5c5" stroke-width="1.5"/>
+<text x="60" y="545" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="14.5" font-weight="700" fill="#173e66" text-anchor="start">模型矩阵：直通保真，不重复裁剪</text>
+<text x="60" y="572" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">config-sync 正式路径 --direct 不调用旧 model_selection</text>
+<text x="60" y="594" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">直接复制 cpa-injector 已核定的 models[]</text>
+<text x="60" y="616" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">只扣 source excluded-models；重建 alias/mapping</text>
+<text x="60" y="638" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">测试覆盖多代、多家族、多 flash 均不被再筛</text>
+<text x="60" y="660" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">空 mapping + inactive sentinel 防止放行全量</text>
+<rect x="612" y="516" width="546" height="160" rx="14" fill="#eef8fb" stroke="#bddde6" stroke-width="1.5"/>
+<text x="630" y="545" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="14.5" font-weight="700" fill="#173e66" text-anchor="start">验证与发布链</text>
+<text x="630" y="572" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">旧分支唯一红灯：updater 预检漏传参数；已修</text>
+<text x="630" y="594" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">分组读回、raw 配置、tag/SHA、图片边界均有测试</text>
+<text x="630" y="616" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">全量 unittest discover 与 CI 3.9/3.12/3.13</text>
+<text x="630" y="638" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">文档、主题记录、SVG、教程与提交回执同步</text>
+<text x="630" y="660" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#31516f" text-anchor="start">Docker Hub runtime/config-sync/updater/filter 分别核对</text>
+<rect x="42" y="694" width="1116" height="92" rx="14" fill="#ffffff" stroke="#d7e3f3" stroke-width="1.5"/>
+<text x="60" y="722" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="12.5" font-weight="700" fill="#184f84" text-anchor="start">本次边界</text>
+<text x="60" y="746" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="11.0" font-weight="400" fill="#2c4f70" text-anchor="start">cpa2sub2api 的旧 model_selection.py 仍在仓库中供旧兼容入口使用，但正式 config-sync/本地直通路径不调用它；不能把旧模块当作第 10 节执行层。</text>
+<text x="60" y="768" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="10.7" font-weight="400" fill="#8a4b08" text-anchor="start">Sub2API 前端仍按 section 汇总组内账号模型；权限组隔离在 cpa-injector 的每 Key 证据/映射层，前端权限组独立成组尚未实现。</text>
+</svg>

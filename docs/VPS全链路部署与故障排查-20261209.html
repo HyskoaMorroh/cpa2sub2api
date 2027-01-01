@@ -434,7 +434,7 @@ main h4 { font-size:17px; margin:22px 0 8px; color:#24507f; border-left:3px soli
 
 <div class="warn" style="margin:0 0 14px"><b>固定规矩（2027-01-01 起）：</b>凡是项目有修改，都必须同步更新本项目图文 HTML 教程（含执行命令、关键证据与至少一张新增/更新图示）；未更新教程视为文档同步未完成，不得宣称完成。详见 <code>AGENTS.md</code>。</div>
 
-<div class="note" style="margin:0 0 14px"><b>2027-01-01 最新更新：</b>自动更新已恢复并常驻；最终修复版 <code>168f9c5…</code> 于 17:40:40Z 运行（revision 168f9c5、image ID <code>sha256:9aa33233…</code>）；默认 1800 秒无锁观察、10ms 非阻塞 <code>probe</code> 原子准入、探测计数诊断，并新增官方 tag 漂移修复：仅在已持空闲排他锁且容器/运行镜像/配置 SHA 均未变时，把已漂移的官方 tag 修回运行镜像，不重建容器、不跳过检查、不硬编码。旧函数/注释/nowait/有界排空回滚与事务保留。定向 <b>46</b> 项、全量 <b>287</b> 项（9 项环境跳过）通过；CI <code>53173940487</code> 全绿（17:40:11Z）。旧版在 17:11:12Z、17:19:59Z 已实际取得空闲锁，却因本地 runtime tag 指向候选镜像而被晋级门拒绝；根因已修。第一轮 1800 秒窗口（17:41:02–18:11:02Z）记录 <b>94,723</b> 次非阻塞探测、全部 busy、<b>0</b> 次 released，随后超时延期；第二轮自 18:13:25Z 开始，截至 18:15:44Z 尚未取得空闲排他锁。runtime/config-sync 仍为 <code>97f89e5</code> healthy，<b>updater 已恢复运行、tag 门禁根因已修，但 runtime 实际晋级仍待下一次真实空闲窗口</b>；未停用、未固定版本。上游 CI 本次在线解析回执 <code>96d7…/3fee…/0af1…/8c0c…</code>，无固定依赖。详见 <a href="#idle-promotion-updater-20270101">第 73 节 · 自动更新恢复</a>；上一节 <a href="#auto-update-pirten-v64-20270101">第 72 节 · 历史止损记录</a>。</div>
+<div class="note" style="margin:0 0 14px"><b>2027-01-02 最新更新：</b>未提交正向增量已从旧分支抽取并整合到干净 release master：分组读回/绑定保护失败关闭、CPA 原始配置 SHA/同源重定向、发布 tag/SHA、图片重放边界、updater 预检参数与模型矩阵直通保真。提交 <code>dac9e9b</code>（push CI <code>53189771691</code> 全绿，19:52:04Z；全量 317 项通过、9 项环境跳过），Docker Hub 主镜像 <code>sha256:9b202302…</code>、config-sync <code>1d4b7538…</code>、updater <code>79d0f84c…</code>、filter <code>f11921c3…</code> 已发布，filter 标签含 injector <code>2f2a99a</code>。镜像推送不等于线上已晋级；旧 <code>feat/drain-intent</code> 工作区不是发布基线，未整树覆盖。详见第 74 节。</div>
 
 <div class="note" style="margin:0 0 14px"><b>2026-12-28 历史更新：</b>41a4040 已自动升级成功（14:20:53）；新增 <a href="#troubleshooting-20261228">自助排障手册（以后先照这个做）</a>、独立页 <a href="故障自救手册-20261228.html">《故障自救手册》</a>，以及 <a href="#incident-20261228">连串故障全复盘</a>、<a href="#fault-tolerance-20261228">高容错与镜像更新</a>、<a href="#menu-defaults-20261228">工具箱 28 推荐预设</a>。</div><div style="padding:10px 14px;margin-bottom:14px;border-radius:10px;background:#e9f9f0;border-left:5px solid #067647;color:#067647;font-weight:700">本项目唯一图文教程。历史 HTML 已归档到 docs/archive，不作为操作入口。</div>
 
@@ -1560,7 +1560,7 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 
 <tr><td><b>5 A 无 B 有</b></td><td class="muted2">无/Sub2API 不展示</td><td class="ok">200 有模型</td><td class="muted2">可选</td><td>用 B；再按类型/系列/低档过滤</td><td>用 B</td></tr>
 
-<tr><td><b>6 A、B 都无</b></td><td class="bad">空/无</td><td class="bad">失败或空</td><td class="warn">无</td><td>不写全量；<code>cpa-disabled-placeholder</code>，weight 0，excluded-models ["*"]</td><td>停用，不显示真实模型</td></tr>
+<tr><td><b>6 A、B 都无</b></td><td class="bad">空/无</td><td class="bad">失败或空</td><td class="warn">无</td><td>不写全量；扁平段写 <code>cpa-disabled-placeholder</code> + weight 0 + excluded-models ["*"]；OpenAI 兼容段按上游 schema 写 provider disabled + 每 Key weight 0</td><td>停用，不显示真实模型</td></tr>
 
 <tr><td><b>7 临时停站</b></td><td class="bad">可能无</td><td class="warn">按显式范围探活</td><td class="ok">有此前证据</td><td>当前请求失败时保留历史证据状态；恢复后以新结果重核</td><td>以本次探活和生成回执为准</td></tr>
 
@@ -1568,17 +1568,21 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 
 <tr><td><b>9 404 模型不存在</b></td><td class="muted2">可能仍有</td><td class="bad">404 model_not_found</td><td class="ok">已有</td><td>只删该 Key-该模型；不删整站、不删整个账号</td><td>该 Key 不显示该模型</td></tr>
 
-<tr><td><b>10 权限组不同</b></td><td class="muted2">站点级 A</td><td class="warn">按 Key 分组</td><td class="muted2">分组</td><td>不跨组并集；组内无证据该组 placeholder</td><td>各组分别显示</td></tr>
+<tr><td><b>10 权限组不同</b></td><td class="muted2">站点级 A</td><td class="warn">按 Key 分组</td><td class="muted2">分组</td><td>不跨组并集；组内无证据该组 placeholder</td><td>每组独立 Key 映射；Sub2API 前端按 section 汇总组内账号（见 10.2 边界）</td></tr>
 
 </tbody></table></div>
 
 
 
+<div class="note"><b>只新增（add-only）补充：</b>accounts.txt 指定的类型即使检测失败、返回空、仅低档或低于目录下限，也必须写入该类型：扁平段写 <code>cpa-disabled-placeholder</code> + weight 0 + excluded-models ["*"]，OpenAI 兼容组写 provider disabled + 每 Key weight 0；不得写空 models 或静默丢弃。add-only 的显式 replace[] 声明同样保留占位。未声明的其他类型只有在本 Key 完整 B 200 且最终有可用模型时才追加；失败 Key 不借用同站成功 Key 的真实模型。普通全量生成仍按同权限组 common 传播，显式 replace[] 的既有跳过语义不变。</div>
+
+<div class="note"><b>权限组端到端边界：</b>cpa-injector 已按权限组隔离证据与每 Key 模型映射；cpa2sub2api 当前按 section（Codex/Claude/Gemini/OpenAI/Grok）固定建组，Sub2API 前端会合并同组可调度账号的 model_mapping。因此“每组独立 Key 映射”已实现，“前端各组分别显示”尚未端到端实现；需要前端隔离时应创建独立 Sub2API 分组。</div>
+
 <h4>10.2 特殊情况：LinuxDo / Sub2API / 截图 / 停站（历史段落）</h4>
 
 <div class="split">
 
-<div class="mini-card purple"><h4>A′ LinuxDo 运营清单</h4><p><b>runanytime.hxi.me</b> 先尝试网页登录并采集完整网页目录 A。只有网页采集实际失败、原因不是人机验证，且该站与类型有已配置截图时才读取 A′ OCR；A′ 可与 B/H 按矩阵合并，但不代表本轮登录成功。遇人机验证时暂停本站，不自动勾选、不做截图回退。由 <code>allow_operator_listing: true</code>、<code>login_method: linuxdo</code> 与 <code>OPERATOR_LISTING_DIR</code> 控制。</p></div>
+<div class="mini-card purple"><h4>A′ LinuxDo 运营清单</h4><p>普通 LinuxDo 站先尝试网页登录并采集完整网页目录 A；只有网页采集实际失败、原因不是人机验证，且该站与类型有已配置截图时才读取 A′ OCR。<b>显式配置 <code>linuxdo_screenshot_only: true</code> 的截图专用站（当前 runanytime.hxi.me、ai.venlacy.com、windhub.cc）是例外：直接读取同站同类型专用截图，不尝试网页登录，也不再以“网页失败”作为前置；缺图按无证据处理，历史截图不算本批。</b> A′ 可与 B/H 按矩阵合并，但不代表本轮登录成功。遇人机验证时暂停本站，不自动勾选、不做截图回退。配置可用 <code>login_method: linuxdo</code> 加 <code>model_source: operator_listing</code> 或兼容别名 <code>allow_operator_listing: true</code>，截图目录由 <code>OPERATOR_LISTING_DIR</code> 指定。</p></div>
 
 <div class="mini-card blue"><h4>Sub2API 上游页无网站模型表</h4><p><b>ai.chatflowsai / api.xingchiapi / api666 / apikey.casa / gogo / k40 / openminds / sub.omniai</b> 的站点页没有上游模型表。跳过网页登录目录采集，优先用凭据 <code>GET /v1/models</code> 的 B，再按矩阵使用 H。Sub2API 前端从 <code>model_mapping</code> 显示配置结果，不是上游网站清单 A。</p></div>
 
@@ -1586,9 +1590,9 @@ docker compose --profile official-cpa exec -T official-cpa-runtime \
 
 <div class="mini-card amber"><h4>截图清单（非 LinuxDo）</h4><p>Facai 使用 GitHub 和通行密钥，禁止探测 API。其截图只作对照。仅符合矩阵的 LinuxDo 登录受限站点可在规定条件下采用同站截图。</p></div>
 
-<div class="mini-card green"><h4>401/403/429/503</h4><p>401 鉴权、403 Cloudflare 1010、429 限流、503 no accounts 都是临时失败；保留 A/H，不删模型。只有 404 model_not_found 是模型级负证据。</p></div>
+<div class="mini-card green"><h4>401/403/429/503</h4><p>401 鉴权、403 Cloudflare 1010、429 限流、503 no accounts 都是临时失败；保留 A/H，不删模型。只有 404 model_not_found 是模型级负证据。运行层以模型级短冷却/白名单处理 404，不删除上游或 Key；配置生成器提供 Key-模型 TTL 过滤器，但只消费显式写入的 TTL 回执，生成器不发推理请求，当前无自动生产者。</p></div>
 
-<div class="mini-card blue"><h4>站点级证据传播</h4><p>同 host + section 任意一把 Key 成功，该段所有 Key 共用这份证据。freegg 19 把 Key 只探 2 把，其余 17 把不再回落 8 个模型。</p></div>
+<div class="mini-card blue"><h4>站点级证据传播</h4><p>同 host + section 的任一成功 Key 供<b>未探测</b>的兄弟 Key 参考；freegg 19 把 Key 只探 2 把，其余 17 把不再回落 8 个模型。已实际探测失败的新 Key 在 <b>add-only</b> 模式不继承其他 Key 的成功目录，只按自己的 A/H/占位；其他生成路径仍按已验证权限组取 common，权限组不明或不同时不跨组并集。</p></div>
 
 </div>
 
@@ -7813,5 +7817,51 @@ gh run view 53173940487 -R HyskoaMorroh/cpa2sub2api --json status,conclusion,job
 <li><b>回滚与不硬编码：</b>回滚保留原 <code>take_release_admission</code> 默认有界排空、晋级事务、旧镜像 ID、readiness 校验与自动回滚；旧观察/nowait 函数与注释、<code>restore_refs</code> 保留。不得用停用 updater、固定上游 commit/版本或长期阻塞新请求规避自动更新故障；文档中的提交号和摘要都只是回执。</li>
 </ul>
 <p>完整材料：<a href="自动更新恢复与空闲窗口晋级-20270101.md">恢复自动更新：非阻塞原子准入、tag 漂移修复与动态跟随</a> · <a href="自动更新故障复盘与Pirten1.17-v64-20270101.md">上一轮自动更新故障复盘（历史）</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a>。</p>
+</section>
+<section id="positive-delta-matrix-20270102" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
+<style>#positive-delta-matrix-20270102 pre, #positive-delta-matrix-20270102 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+<h3>74. 2027-01-02 · 未提交正向增量整合、分组读回失败关闭与模型矩阵直通</h3>
+<div class="note"><b>状态：</b>已以干净 <code>release master</code> 为基线整合并推送 <code>dac9e9b615fa…</code>。本次 push CI <b>53189771691</b>（19:43:43→19:52:04Z）全部 job 成功：resolve、Python 3.9/3.12/3.13 tests、injector、build、filter、config-sync。Docker Hub 已发布主镜像 <code>cpa2sub2api:latest</code>、<code>cpa2sub2api-config-sync:latest</code>、<code>cpa2sub2api-updater:latest</code> 和 <code>cpa2sub2api-filter:latest</code>，摘要见下方。线上运行晋级仍由 VPS updater 的空闲窗口决定，不能把推送写成已运行。</div>
+<p>对“还有大量未提交改动”的含义与处理：<code>fsdownload/cpa2sub2api</code> 停在旧分支 <code>feat/drain-intent</code>（<code>c7aeb5e</code>），相对 release master 落后 22、领先 5 个旧提交。42 条状态路径统一 CRLF 后，25 条与 release 完全一致（8 个已修改文件 + 17 个未跟踪文档/图片）；16 个共有文件不同，另有 1 个新测试只存在于旧工作区。不能整树覆盖旧分支；只抽取仍适用于最新 CLIProxyAPI/Sub2API 代码的正向 hunk，保留 release 更保守的 DeepLX 文档。</p>
+<div class="ok"><b>结论：</b>合并的正向增量为 5 组：分组读回/操作者绑定保护、CPA 原始配置字节校验/同源重定向、发布 tag/SHA 解析、图片重放后的重试边界、预检测试与 source fidelity 回归。旧分支唯一红灯（updater 预检漏传 <code>--keep-forced-alias-plain</code>）已通过修改生产脚本解决；最终全量 <b>317 项通过、9 项环境跳过、0 失败</b>。</div>
+<h4>整合内容</h4>
+<ul>
+<li><b>分组读回 fail-closed：</b><code>build_sub2api_release.py</code> 严格分页读账号和分组（<code>/admin/groups</code> 包含停用组），检查 <code>group_ids</code>/<code>groups</code>/<code>account_groups</code> 一致；未分组选择器连续读回稳定才把缺失 <code>group_ids</code> 解释为空。未知归属、待删除归属未知、计划组停用/平台不符、筛选不稳定时在备份和写入前拒绝；新建组后、删除前、写入后均读回确认原有 operator 分组未丢失。只改分组时只发送 <code>group_ids</code> + <code>confirm_mixed_channel_risk</code>，不重发凭据。</li>
+<li><b>原始配置与重定向：</b><code>tool.py</code> 的 <code>_CPAManagementRedirect</code> 只允许同 scheme/host/port、无 userinfo 的重定向，管理凭据不随 302 跨源；<code>_response_meta</code> 先对 wire bytes 算 SHA-256，校验单值强 ETag，按 UTF-16 BOM/UTF-8-sig 解码，异常编码/重复 ETag 不接受；v8 raw 的 404/405 才回退 v0 并核对 hash/ETag。</li>
+<li><b>发布解析：</b><code>dynamic_source_contract</code> 把 latest release 解析固定到 <code>refs/tags/&lt;tag&gt;</code>，smart Git 路径剥离 annotated tag；显式 SHA/HEAD 零 SHA 或不匹配拒绝，限流下固定 SHA 仍核验精确 commit/tree。CI 的 CPA latest 解析同步传完整 tag ref。</li>
+<li><b>图片与歧义措辞：</b><code>official_cpa_runtime.py</code> 在图片重放后不再链式 reasoning/持久 effort 回退；<code>_IMAGE_AMBIGUOUS</code> 增加 clients/unenforced/ineffective/不限/未生效等否决词，避免把“按客户端限制/未执行”当成单图硬上限。</li>
+<li><b>预检与测试：</b>updater 只读候选预检补 <code>--keep-forced-alias-plain</code>，与 config-sync 生产构建参数一致；CI 提前跑动态来源、管理接口、分组读回、account parity；新增分组读回 18 项、管理接口 6 项、发布解析 3 项、图片边界和歧义措辞测试、直通保真测试。</li>
+<li><b>未采用的旧分支内容：</b>旧分支的 <code>docs/目录完整性与DeepLX排障-20261231.md</code> 是较早草稿，release 版本对“不同时间统计不可按编号配对”的表述更保守，因此未采用；旧分支已由 release 后续提交覆盖的 drain/updater/tag 漂移文件未重复合入。</li>
+</ul>
+<figure style="margin:16px 0"><img src="images/uncommitted-positive-deltas-20270102.svg" style="width:100%;height:auto" alt="cpa2sub2api 未提交正向增量整合：分组读回、原始配置、发布 tag/SHA、图片与预检、模型矩阵直通和验证发布链"><figcaption>图 74-1：从旧分支审计到的正向增量、失败关闭安全边界与矩阵直通职责；旧分支不是部署基线。</figcaption></figure>
+<h4>模型矩阵职责</h4>
+<p>正式 config-sync 走 <code>build_sub2api_release.py --direct</code>，本地直通强制 <code>model_mode="source"</code>。cpa2sub2api 不重新采集 A/A′/B/H，也不在直通路径执行旧 <code>model_selection</code> 的两代、只 pro、flash 全排除或家族过滤；它精确复制 cpa-injector 已核定的 <code>models[]</code>，只执行 alias、<code>excluded-models</code> 与 Sub2API <code>model_mapping</code> 投影。第 10 节的模型执行层是 cpa-injector，cpa2sub2api 的职责是 source fidelity。新增 <code>test_direct_plan_preserves_source_model_matrix_without_refiltering</code> 覆盖 Codex/Claude/Gemini 多代、多家族、多 flash 均不被再筛。</p>
+<ul>
+<li><b>权限组：</b>cpa-injector 已完成证据与每 Key 映射隔离；cpa2sub2api 当前按 section 建 Sub2API 分组，前端会合并同组可调度账号的 mapping。若要求前端按权限组分别显示，须另建独立 Sub2API 分组，当前未实现。</li>
+<li><b>404：</b>运行层是模型级短冷却/白名单，不删除账号或上游；配置生成器的目录级 TTL 只消费显式回执，当前无自动生产者。</li>
+<li><b>旧实现：</b><code>model_selection.py</code> 仍保留给显式兼容入口，不是正式同步路径；正式路径未 import 它。</li>
+</ul>
+<h4>验证命令与镜像回执</h4>
+<pre><code>cd D:\Documents\deepseek-harness\default-workspace\release-cpa2sub2api-admission
+python -B -m unittest discover -s tests -t . -q
+# Ran 317 tests ... OK (skipped=9)
+gh run view 53189771691 -R HyskoaMorroh/cpa2sub2api
+</code></pre>
+<table class="matrix" style="margin:12px 0">
+<thead><tr><th>Docker Hub 镜像（swhesong）</th><th>digest（2027-01-01 19:52Z 完成）</th><th>来源/标签</th></tr></thead>
+<tbody>
+<tr><td><code>cpa2sub2api:latest</code></td><td><code>sha256:9b20230245b4bc233dde5d52c3ebebecd9b50597970cc0786a53fc1bec82594d</code></td><td>revision <code>dac9e9b</code></td></tr>
+<tr><td><code>cpa2sub2api-config-sync:latest</code></td><td><code>sha256:1d4b753800094529f82478c1bf2245e611f439c3ab846726290c717796a750ce</code></td><td>config-sync job</td></tr>
+<tr><td><code>cpa2sub2api-updater:latest</code></td><td><code>sha256:79d0f84c50bf08994f425a8eca248629c9a07dd495faaae92be9ca4d2f1548ba</code></td><td>config-sync job</td></tr>
+<tr><td><code>cpa2sub2api-filter:latest</code></td><td><code>sha256:f11921c3dfab9d02f0daf8e53e0d7ecbc0da7abc0d06ec9dd1e7abd6686cde6c</code></td><td>filter job；注入器 <code>2f2a99a</code>、cpa2sub2api <code>dac9e9b</code></td></tr>
+</tbody></table>
+<p>更早的 injector dispatch run <code>53189424636</code>（cpa2sub2api <code>bd46cea</code>）也成功推送过 filter <code>sha256:9a5caa69…</code>；最终 Docker Hub <code>latest</code> 以上表 <code>f11921c3…</code> 为准。</p>
+<h4>边界</h4>
+<ul>
+<li>分组读回与写入之间仍有并发窗口；Sub2API 账号更新没有条件写 ETag，已把窗口缩到执行前立即重读，但不能完全消除。simple mode/composite 组导致严格分页总数不一致时保守拒绝。</li>
+<li>v8.2.0 提供 raw + 强 ETag；仅旧版本忽略 <code>raw</code> 且无 ETag 时当前逻辑会接受 raw。同源 HTTP→HTTPS 重定向会被拒绝（严格 origin 策略的有意行为）。</li>
+<li>本地单元/全量测试用 Python 3.14.7 + Windows；CI 的 Python 3.9/3.12/3.13 matrix 已通过。镜像推送成功不等于线上已晋级；必须另查 VPS 运行容器 revision/health、updater 与空闲窗口。</li>
+</ul>
+<p>相关：<a href="未提交正向增量整合与模型矩阵直通-20270102.md">未提交正向增量整合（主题）</a> · <a href="images/uncommitted-positive-deltas-20270102.svg">图 74-1 原图</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS</a>。</p>
 </section>
 </body></html>
