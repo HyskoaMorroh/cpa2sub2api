@@ -7381,4 +7381,38 @@ document.querySelectorAll('pre').forEach(function(pre){var b=document.createElem
 
 <section id="catalog-priority-e-20261229" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere"><h3>66. 2026-12-29 目录优先级、失败回退与双站核验</h3><p class="note"><b>现行口径：</b>规则前只取网页目录与在线检测目录的并集。历史段落中的“同站任意 Key”传播规则不再作为本批生成依据。按本凭据本批完整目录、同端点同协议同权限的完整代表目录交集、本人合规历史回退依次处理。</p><p>本地改动，尚未远程更新。E 版以本凭据本批完整目录为先，其次核对同站、同端点、同协议、同权限范围的完整代表目录，多份取交集。503 或不完整回执不视为成功。无适用新证据时只回退本人合规历史或原有启用型号。明确拒绝、停用、零权重和全量排除不据此重开。</p><img style="display:block;width:100%;height:auto" src="images/catalog-priority-20261229-e.png" alt="本人本批目录、同权限代表交集和本人历史的使用顺序"><ol><li>打开桌面《CPA-逐站模型核对-20261229-e.html》，筛选“需核查”，应有 9 组。展开记录核对同筛选的 37 项差异。另选“缺证”查看 13 组。</li><li>在《CPA-逐站模型与偏差核对-20261229-e.xlsx》查看“逐凭据变动”和“446条启用来源”。编号 149 改用 gpt-6.3-astra。原有 93 条全量排除均保留。</li><li>切换至“两站逐账号”，按 Codex 和目标命中筛选，再按当批组号核对“两站分组”。2026-12-29 13:14 UTC 含停用组回读。两站各 282 条托管账号，使用相同的共享 HTTPS 路由。分组 92 条一致、117 条确认不同、73 条关联未知。快照 153 的启停与调度不同。目标 gpt-6.2-sol 每站 15 条 Codex 精确映射通过可见调度条件。ARM2 尚缺本站客户端实测，暂不能确认故障原因和账号参数完全一致。</li><li id="arm2-request-errors-20261229"><strong>ARM2 已有失败记录</strong>。ARM2 已按 <code>gpt-6.2-sol</code> 精确筛查 2026-11-29 16:26:51 至 2026-12-29 16:26:51（UTC）的后台错误列表，两段均为 HTTP 200、0 条匹配。该结果仅覆盖所查列表，ARM2 真实客户端调用仍待验收。 查询使用现有管理权限，只读取列表汇总。未查询详情、未读取请求正文、未向 ARM2 发送推理，也未修改线上配置。列表保留范围、未写入型号的记录及前置代理失败均未核实。空列表无法确定此前故障原因，也无法证明调用成功。</li></ol><p><a href="模型采集与候选核对-20261229.md">采集、筛选与候选</a>　<a href="双站分组与调用核查-20261229.md">两站明细及调用边界</a></p></section>
 
+<section id="deeplx-health-20261231" style="width:min(94%,1050px);margin:28px auto;overflow-wrap:anywhere"><h3>2026-12-31 · 目录验收与翻译服务排障</h3><p>R42 的 10 个待验站中只有 2 个通过。先核实登录身份与完整分页，再比较网站与在线目录。R43 离线测试不能补作登录回执。</p><img src="images/deeplx-three-paths-20261231.svg" style="width:100%;max-width:960px;height:auto" alt="DeepLX 返回 503，三个地址均失败。按配置序号区分 401 与总请求超时。"><p>从容器报告读取错误类别，恢复后检查健康接口和每个地址。不要转发含授权的完整地址。<a href="目录完整性与DeepLX排障-20261231.md">查看脱敏检查命令及双站验收条件</a></p></section>
+<section id="cpamp-update-boundaries-20261231" style="width:min(94%,1100px);margin:28px auto;overflow-wrap:anywhere">
+<h3>67. 2026-12-31 · CPAMP 官方更新流程对照与状态验收修复</h3>
+<p>先区分更新对象。CPAMP 官方文档分别说明 1.x→v2 数据迁移、既有 v2 应用签名槽位、Docker 底座/Native 包手动换版和托管 CPA Engine 更新。既有 v2 补丁、推理前缀补齐、迁移恢复与离线派生数据维护另有要求；留在 1.x 的日常更新链接到 1.x 历史版文档。cpa2sub2api updater 负责自己的 updater 镜像和成对 runtime/config-sync 镜像，不迁移 CPAMP 数据，也不更新 CPAMP 控制面。<a href="https://cpamp-docs.seakee.dev/operations/update.html">CPAMP 官方《更新 CPAMP》</a>（2027-01-01 复核时，页面页脚未显示可核验的最后更新时间）。截至该日，<a href="https://github.com/cpamp-hq/cpamp/releases">官方 GitHub Releases</a> 将 v2.0.3 标为最新；页面中的迁移脚本示例仍引用 v2.0.0，实际操作需按目标 release 获取同版脚本并复核镜像摘要与参数。</p>
+<img src="images/cpamp-update-boundaries-20261231.svg" style="width:100%;height:auto" alt="CPAMP 的版本迁移、签名槽位更新与 CPA 引擎更新，和 cpa2sub2api 双镜像 updater 的边界对照">
+<p>迁移前需通过来源 schema 与语义 profile 预检，证明来源属于受支持的 v1.14.x family，核对 CPA v8 兼容，离线备份并迁入独立目标。既有 v2 在线签名槽位只支持 Linux 单容器 Docker 与 Linux Native，校验签名、清单摘要和 base epoch 后试运行，失败由 CPAMP 自身事务回滚。macOS/Windows Native 用对应平台包手动换版；Docker 底座、Native 包与托管 CPA Engine 都不是槽位更新。未完成 trial 或 recovery_required 时，底座更换必须保留现场并阻止覆盖。</p>
+<p>CPAMP 1.x→v2 操作尚未完成时，/health 可能返回 503，应按迁移脚本状态进入本机 bootstrap UI 完成待办，不能单看状态码判失败。旧 Managed v2 缺少 inferenceBasePath 时，模型网关也会按设计关闭并返回 503，这是另一种原因。本项目排空窗口只有在响应带 official_cpa_runtime_update_in_progress 和 Retry-After 时才按切换窗口处理。其他 502/503 仍按 runtime、config-sync 与 upstream 证据排查。</p>
+<table><thead><tr><th>对象</th><th>官方或本项目流程</th><th>本次核对结论</th></tr></thead><tbody>
+<tr><td>CPAMP 1.x → v2</td><td>受支持来源预检、CPA 兼容检查、离线备份、独立目标、验证后切换</td><td>数据迁移流程。不能当作原地换镜像。</td></tr>
+<tr><td>CPAMP v2 应用槽位</td><td>校验签名、清单摘要与 base epoch；Linux Docker/Native 试运行并可自动回滚</td><td>只更新 CPAMP 应用控制面，不更新底座或 CPA Engine。</td></tr>
+<tr><td>CPAMP 底座/Native</td><td>手动选择兼容底座版本；保留配置、数据卷与回退路径</td><td>不属于签名槽位自动更新。</td></tr>
+<tr><td>CPAMP CPA Engine</td><td>Managed Linux 场景独立操作，要求 CPA v8</td><td>不随 CPAMP 应用槽位更新。</td></tr>
+<tr><td>cpa2sub2api</td><td>Watchtower 更新 updater；updater 按 digest 成对检查 runtime/config-sync，预检、排空、切换、验收或回滚</td><td>协议 2 排空期间，新请求可能收到带 Retry-After 的 503；不能承诺零中断。</td></tr>
+</tbody></table>
+<h4>排空状态不能作为新版本就绪证明</h4>
+<p>旧 config-sync 在 updater 等待排空时仍可刷新共享状态文件的 updated 时间戳。若验收门槛在排空前记录，旧版本写入可能被误认为新容器已就绪。现在晋级在 promote_candidate 完成后记录 readiness cutoff；回滚在旧实例重建后记录；事务恢复按当前容器对单独记录。cutoff 取秒级时间加 1 秒，等待 config-sync 后续状态写入，再核对 ready、配置摘要、runtime commit 和实际镜像 ID。</p>
+<p>排障时把 503 分两类看。只有状态正文指向 official_cpa_runtime_update_in_progress 时，才按发布切换窗口和 Retry-After 处理。其他 503 仍需查 runtime health、config-sync 状态、来源 pin 和上游错误，不要一概当作正常更新。</p>
+<p>实现、迁移顺序、回滚边界与测试记录见 <a href="发布准入门闩与更新器原子切换-20261231.md">发布准入锁与更新器原子切换</a>。修复已随提交 <code>97f89e5</code> 推送，CI run <code>53106302199</code> 的 Python 3.9/3.12/3.13 测试矩阵、build、filter、config-sync 全部成功，并于 2027-01-01 07:49–07:52 UTC 在 ARM1 完成预检、排空、切换与验收；记录见 <a href="dynamic-source-contracts.md#2027-01-01-发布自动晋级与远端验收">动态源码兼容复核</a>。</p>
+</section>
+<section id="final-audit-20270101" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
+<h3>68. 2027-01-01 · 最终功能差异审计、上游兼容与自动晋级验收</h3>
+<p>本轮以最新 GitHub 源码为对照：CLIProxyAPI <code>v8.2.0</code>（<code>96d7d7bb…</code>）、CPAMP <code>v2.0.3</code>（<code>bf2cc8ac…</code>）、Sub2API <code>v0.2.34</code>（<code>73c6954c…</code>）。离线参考项目只用于对照，构建时仍在线解析并绑定提交；唯一固定版本例外是经哈希校验的 magpie-turn-window 0.7.0。</p>
+<ul>
+<li><strong>cpa-injector v61：</strong>提交 <code>ca3f618</code> 兼容 Pirten 1.14/1.15 的 <code>sessionLimit</code> 动态正则，识别 80 轮、95 次、旧 100 轮/次与 250K，且不执行下载的正则；测试同步修复 <code>e3c50f2</code> 后，core CI <code>53106082781</code>、隔离构建与本地回归均为 447/447。</li>
+<li><strong>cpa2sub2api 97f89e5：</strong>tool.py 改用 CLIProxyAPI v8.2 的 <code>/v8/management/config.yaml?raw=true</code>；GitHub API 403/429/网络失败时回退到官方 <code>/releases/latest</code> canonical 页面；发布就绪改用容器切换后的时间戳屏障，并补齐准入锁竞态与 config-sync 实例身份校验。相关 64 项测试通过（2 项跳过），在线契约核对 25 条来源记录。</li>
+<li><strong>官方 runtime 晋级：</strong>2027-01-01 07:49:35 UTC 新 runtime/config-sync 启动，07:52:42 记录 <code>promoted latest successfully</code>。最终三容器 revision 均 <code>97f89e5</code>；runtime <code>/health</code> ready，binary/expected/consumer 均 <code>96d7d7bb…</code>、version v8.2.0、193 路由；config-sync ready、<code>targets_synced=true</code>、sha <code>55689ed8…</code>，audit 为 total 296 / active 193 / inactive 103。</li>
+<li><strong>晋级前标签漂移：</strong>官方 runtime <code>latest</code> 曾指向新候选而运行容器仍是旧镜像，updater 在 07:36–07:45 的安全前置检查处多次拒绝晋级（config.yaml 哈希稳定，旧容器保持健康）。07:47:52 将 <code>latest</code> 恢复为运行中的旧镜像后，下一轮 updater 自动检测、排空并在 07:52:42 晋级成功。该事件记录为运行恢复操作；旧 updater 容器日志已随 Watchtower 替换删除，标签移动者未能由残留记录证明。</li>
+<li><strong>双臂 filter：</strong>ARM1/ARM2 于 07:30 UTC 由 5 分钟 timer 自动升级到 <code>filterVersion=61</code>、injector <code>e3c50f2…</code>、managed image <code>sha256:c021094e…</code>。ARM1 07:32:26 完成、ARM2 07:30:35 完成；两端健康、Nginx 配置哈希保持原值、无候选容器残留、timer active/enabled。ARM1 升级后持续有线上请求（07:55 UTC 统计 requests=52、active=3）。</li>
+<li><strong>CPAMP 控制面：</strong>ARM1 的 CPAMP v2 <code>/health</code> 显示 <code>running_version=v2.0.3</code>、<code>active_slot=v2.0.3</code>、<code>base_image_version=v2.0.2</code>，属于 CPAMP 自身签名槽位更新，不是 cpa2sub2api updater 或镜像替换。</li>
+<li><strong>本地工具箱独立性：</strong>本机 cpa-injector filter 为 <code>stopped</code>；远端容器不挂载本机路径，filter 与 runtime 的构建物、源码快照均来自 GitHub 和镜像仓库。</li>
+<li><strong>边界：</strong>不能宣称整仓库等价。独立客户端、终端/桌面接管、完整管理前端未移植；当前非缓冲请求在已交付输出后无法无损续写（下一轮自动学习缓冲）；配额/账单、无效凭证为终态；未做同流量 A/B 压测，不声明具体性能数值不变。</li>
+</ul>
+<p>完整矩阵、测试与时间线见 <a href="最终功能差异审计与验收-20270101.md">最终功能差异审计与验收</a> 与 <a href="dynamic-source-contracts.md#2027-01-01-发布自动晋级与远端验收">动态源码兼容复核</a>。</p>
+</section>
 </body></html>

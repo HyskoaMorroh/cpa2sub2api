@@ -1,5 +1,7 @@
 # 模型处理规则（2026-12-10 现行唯一版本）
 
+> 2027-01-01 · 上游兼容、自动更新与最终验收（已推送并部署）：cpa-injector `main` `e3c50f2`（`FILTER_VERSION=61`、包 12.21.0，含 `ca3f618` 的 Pirten 1.15 动态限额兼容）与 cpa2sub2api `97f89e5` 已推送。cpa2sub2api CI run `53106302199` 的 Python 3.9/3.12/3.13 测试矩阵、build、filter、config-sync 全部成功；在线契约绑定 CLIProxyAPI `v8.2.0` `96d7d7bb…`、CPAMP `v2.0.3` `bf2cc8ac…`、Sub2API `v0.2.34` `73c6954c…` 并核对 25 条源码记录。2027-01-01 07:49:35–07:52:42 UTC，ARM1 官方 updater 在真实流量下完成排空、切换与验收：runtime/config-sync/updater revision 均 `97f89e5`；runtime `/health` ready，binary/expected/consumer 均 `96d7d7bb…`、version `v8.2.0`、193 路由；config-sync ready、`targets_synced=true`、sha `55689ed8…`；CPAMP 控制面健康显示运行版本 `v2.0.3`（active_slot `v2.0.3`，base image `v2.0.2`）。两端 filter 于 07:30 UTC 自动升级到 `filterVersion=61`、injector `e3c50f2…`，managed image `sha256:c021094e…`，Nginx 原哈希保持、无候选残留。晋级前曾出现 runtime `latest` 标签指向候选而运行容器仍为旧镜像的状态，updater 安全拒绝重复晋级；07:47:52 将 `latest` 恢复为运行中旧镜像后，下一轮自动晋级成功。CLIProxyAPI v8.2.0 退役 core 内置 `/v0/management` 路由，`tool.py` 已改用 `/v8/management/config.yaml?raw=true`；GitHub API 403/429/网络失败时按官方 `/releases/latest` canonical 页面回退。Sub2API v0.2.34 的渠道级 404 仍只做单模型短暂冷却，不升级为账号永久停用。完整对照、边界与验收见 [最终功能差异审计与验收](docs/最终功能差异审计与验收-20270101.md) 与 [动态源码兼容复核](docs/dynamic-source-contracts.md)。
+
 > 2026-12-31 · 观测台用户级登录与按用户数据隔离（final filter）：cpa-injector `main` `64dd826`（含主体 `9527331`、表单同源兼容 `bf34159`、退出竞态修复 `64dd826`）已推送；core CI `52919613063`、cpa2sub2api `52919792214` 均成功；`swhesong/cpa2sub2api-filter:latest` 摘要 `sha256:1f91ad452d0c1fabdcab80345357f10db6be2030ed0e75434ae3a356f60c08b5`（image ID `sha256:3e95ab6c…`；injector `64dd826`、CPA `ca3da71e`、CPAMP `c4688187`、Sub2API `73c6954c`）。ARM1/ARM2 已运行同一最终镜像并 healthy：`/__remote_filter__/ui` 改为 **Sub2API 邮箱或用户名 + 密码** 登录（原生表单可保存密码、TOTP 第二步、服务端会话 Cookie）；普通用户只看到自己名下 API Key 的请求，管理员可选“仅自己/全部”并在“全部”最近请求看到调用者（用户名/邮箱 + Key 名称）。`aci.chiangma.com` 免密自动认证已撤销并统一要求登录；两站 Nginx 不再注入 Authorization。`REMOTE_FILTER_SUB2API_ADMIN_KEY` 仅由服务端读取用户/Key 归属，原始 Key 只在内存做 SHA-256、不落盘不下发；上线前历史请求只留在管理员“全部”并标为未归属，不计入个人视图。配置与验收详见 [动态引用 cpa-injector 与独立 filter 镜像](docs/动态引用cpa-injector与独立filter镜像-20261231.md) §10 与 cpa-injector `CORE_README.md` Remote observatory 一节。
 
 > 2026-12-31 · 远程观测台与 ARM2 等价上线（filter 最终镜像）：cpa-injector `main` `9e9b8c2`（含 `2738e79`）已推送，core CI `52898436132`、cpa2sub2api run `52898676224` 均成功；`swhesong/cpa2sub2api-filter:latest` 摘要 `sha256:687ea4b5b31ebeb634414eed360f86ad0f6e8aa54f8bc9da497f229f228a2f70`（injector `9e9b8c2`、CPA `ca3da71e`、CPAMP `e4a1e061`、Sub2API `d3dc15d7`）。ARM1/ARM2 运行同一镜像（image ID `sha256:33821b87…`）；ARM1 已重建，ARM2 新增独立 `/opt/cpa-remote-filter`（127.0.0.1:18084）与 `/v1/responses` Nginx 入口，并为 ARM2 Sub2API 补齐证据头透传。两站新增只读实时观测台 `/__remote_filter__/ui`（`REMOTE_FILTER_DASHBOARD_TOKEN` + HttpOnly 会话；仅 UI 经 Nginx，health/metrics 公网 404；两站公网 UI 200、登录/snapshot/双帧 SSE、非法 Key 401 均已验收）。HTTP 输入边界、SSE 背压/并发、浏览器侧过期/吊销边界与真实学习口径见 [动态引用 cpa-injector 与独立 filter 镜像](docs/动态引用cpa-injector与独立filter镜像-20261231.md) §9 与 cpa-injector `CORE_README.md`。本机 live 仍 v46/PID 12136、pending reload 排队，未强停。
@@ -200,6 +202,8 @@ docker compose --profile official-cpa logs -f cpa2sub2api-config-sync
 
 主链路每次构建读取最新公开源码，但不是无脑放行：
 
+ref=latest 先查询 GitHub Releases API。遇到 API 403、429 或网络失败时，构建会读取该仓库的官方 /releases/latest 页面，校验唯一 canonical release URL 的 GitHub 域名、仓库路径和 tag，再解析对应 Git commit。页面缺失、歧义或指向别的仓库时仍失败关闭，不改用本地离线源码或猜测 ref。
+
 ```text
 CLIProxyAPI / Sub2API / CPAMP / Codex / Claude Code
 → 语义解析
@@ -234,13 +238,9 @@ VPS 不需要放脚本，不需要创建 `/opt/deploy/scripts`。更新器已经
 swhesong/cpa2sub2api-updater:latest
 ```
 
-updater 自身镜像由 Watchtower 自动更新；runtime/config-sync 这一对仍由 updater 预检、切换、回滚。首次切换到该配置时，需要上传 compose 后执行一次：
+updater 自身镜像由 Watchtower 自动更新；runtime/config-sync 这一对仍由 updater 预检、切换、回滚。**首次切换到共享准入锁配置时，不能只重建 Watchtower 和 updater。**旧 runtime/config-sync 没有锁协议，updater 会安全拒绝晋级。先进入维护窗口、停新流量并确认请求排空，再按[首次迁移与 CPAMP 更新流程对照](docs/发布准入门闩与更新器原子切换-20261231.md)备份配置、初始化共享锁并更新 runtime/config-sync。此后才启用 updater。
 
-```bash
-docker compose --profile official-cpa up -d --force-recreate --no-deps watchtower cpa2sub2api-image-updater
-```
-
-此后不再需要手工为每次发版停止 updater 或手动 pull/recreate runtime/config-sync。updater 容器内通过 `.env` 的绝对路径 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 调用 Compose，避免相对 `./config.yaml` 被解析到宿主机错误目录 `/deploy`。
+日常镜像更新仍由 updater 处理。它会先解析并拉取不可变 digest，再做候选预检；晋级时会排空参与者。锁持有期间新请求可能收到带 `Retry-After: 2` 的 HTTP 503，因此这套单服务 Compose 切换不等价于 CPAMP 的签名槽位更新。CPAMP 控制面迁移、既有 v2 槽位升级和独立 CPA 引擎更新是三条不同流程，均不由本项目 updater 代办。updater 容器通过 `.env` 的绝对路径 `CONFIG_YAML_PATH=/opt/deploy/config.yaml` 调用 Compose，避免相对 `./config.yaml` 被解析到宿主机错误目录 `/deploy`。
 
 #### 同 revision 的定时重建：上传部署默认放行，脚本自身仍默认保守
 
@@ -248,7 +248,7 @@ Docker Hub 的 `latest` 可能被定时任务用**相同 git revision 再次重�
 
 基于这些校验，**上传 `.env` 设 `ALLOW_SAME_REVISION_REBUILD=1`，compose 的 updater env 默认 `1`**；更新器脚本自身在没有部署覆盖时仍默认 `0`（单元测试保持该保守默认）。本部署请保持 `1`，否则 CI 同 revision 重建换入的新 CLIProxyAPI 二进制会被跳过。
 
-runtime 与 config-sync 在上传 compose 中为 `pull_policy: missing`：普通 `docker compose up -d` 不会隐式拉取并绕过更新器预检；首次缺镜像仍会拉取。需要人工升级时显式执行 `docker compose pull official-cpa-runtime cpa2sub2api-config-sync` 后成对 `up -d`；日常交给更新器（其内部使用 `compose pull --policy always`）。`.env` 的 `COMPOSE_PROFILES=vmqfox,official-cpa` 让普通 `up -d` 也管理常驻控制面；一次性 `cpa2sub2api-release` 已移到独立 `official-cpa-release` profile，只有手动运行才启动：
+runtime 与 config-sync 在上传 compose 中为 `pull_policy: missing`：普通 `docker compose up -d` 不会隐式拉取并绕过更新器预检；首次缺镜像仍会拉取。需要人工升级时显式执行 `docker compose pull official-cpa-runtime cpa2sub2api-config-sync` 后成对 `up -d`；日常交给更新器（其内部以 `buildx imagetools inspect` 解析 digest 并用 `docker pull repo@digest` 拉取候选，不移动官方 `latest` 标签；预检、排空并写入事务后才切换）。`.env` 的 `COMPOSE_PROFILES=vmqfox,official-cpa` 让普通 `up -d` 也管理常驻控制面；一次性 `cpa2sub2api-release` 已移到独立 `official-cpa-release` profile，只有手动运行才启动：
 
 ```bash
 docker compose --profile official-cpa-release run --rm cpa2sub2api-release
@@ -256,9 +256,11 @@ docker compose --profile official-cpa-release run --rm cpa2sub2api-release
 
 `COMPOSE_PROJECT_NAME=deploy` 在 `.env` 显式固定，让 Watchtower 的容器屏蔽清单稳定展开为 `deploy-*`，并避免 updater 内部 Compose 与实际项目名不一致。更新器状态卷 `cpa2sub2api-updater-state` 只存晋级事务与 last-known-good，不是业务数据；详情与恢复边界见 [自动更新失效与最高容错修复](docs/自动更新失效与最高容错修复-20261231.md)。
 
-2026-12-31 后续为镜像替换加上了跨容器“发布准入锁”：runtime 转发、config-sync 激活 generation 和 updater 替换镜像必须争用同一个卷内文件锁，避免“刚检查完空闲、请求却已进入”或“切换期间 config-sync 正好重建”的竞态。新 Compose 增加一次性 `cpa2sub2api-cutover-init`、`cpa2sub2api-cutover` 卷，并把该卷只读挂载给 runtime/config-sync/updater。升级旧部署时必须先备份、核对共享文件与 inode，并在已排空和 updater 暂停的维护窗口里把三方一起切到带协议的新镜像；不要在运行中删除或重建该卷。实现、验证和迁移步骤见 [发布准入锁与更新器原子切换](docs/发布准入门闩与更新器原子切换-20261231.md)。
+2026-12-31 后续为镜像替换加上了跨容器“发布准入锁”：runtime 转发、config-sync 激活 generation 和 updater 替换镜像必须争用同一个卷内文件锁，避免“刚检查完空闲、请求却已进入”或“切换期间 config-sync 正好重建”的竞态。新 Compose 增加一次性 `cpa2sub2api-cutover-init`、`cpa2sub2api-cutover` 卷，并把该卷只读挂载给 runtime/config-sync/updater。升级旧部署时必须先备份、核对共享文件与 inode，并在已排空和 updater 暂停的维护窗口里把三方一起切到带协议的新镜像；不要在运行中删除或重建该卷。晋级、回滚和崩溃恢复现以容器切换完成后的状态时间戳作为就绪屏障，排空等待期间旧 config-sync 写出的 `ready` 不会被当成新实例验收。实现、CPAMP 官方更新流程对照、验证和迁移步骤见 [发布准入锁与更新器原子切换](docs/发布准入门闩与更新器原子切换-20261231.md)。
 
 另外，runtime `/health` 在激活锁被占用（drain、探测新二进制或启动 consumer）时会**立即返回 `status: starting` 的 503 并带 `binary_commit`/`consumer.commit`**，不再让 config-sync 的 8 秒探针排在 30 秒激活流程后面。正常 ready 后仍返回原来的 ready 结构；config-sync 继续只接受 40 位 commit，不放宽 pin 校验。
+
+CPAMP 官方更新页分别覆盖 1.x→v2 数据迁移、既有 v2 签名槽位、Docker 底座/Native 包和托管 CPA Engine，也说明标准代理变量、TUN Fake-IP、Linux Native/systemd 状态保持与回滚、迁移源挂载和 `cleanup-derived` 数据库维护边界。留在 1.x 的日常更新另见 1.x 历史版文档；v2 页面还说明补丁更新、推理前缀补齐和迁移未完成时的 bootstrap UI。上述 CPAMP 专属流程均不由 cpa2sub2api updater 执行。迁移未完成时的 /health 503、旧 Managed v2 缺 inferenceBasePath 的网关 503，与本项目排空期间带 official_cpa_runtime_update_in_progress 的 503 来源不同。对照 [CPAMP 官方更新页](https://cpamp-docs.seakee.dev/operations/update.html)的流程和就绪时间戳竞态修复见[专题记录](docs/CPAMP官方更新流程对照与就绪验收修复-20261231.md)。
 
 VPS 只保留：
 
@@ -1380,3 +1382,17 @@ ARM2 已按 `gpt-6.2-sol` 精确筛查 2026-11-29 16:26:51 至 2026-12-29 16:26:
 使用下游 account_parity.py 的 group_audit 区分缺组与缺成员。当前源码回归 163 项，157 项通过、6 项跳过，无失败。
 
 [双站分组与调用核查](docs/双站分组与调用核查-20261229.md) · [图文步骤](docs/VPS全链路部署与故障排查-20261209.html#arm-group-audit-20261229)
+
+
+## 2026-12-31 DeepLX 与目录验收
+
+[查看本批回执、脱敏排障命令和未完成的双站验收](docs/目录完整性与DeepLX排障-20261231.md)。
+
+## 2027-01-01 最终功能差异审计与验收
+
+本轮以最新 CLIProxyAPI v8.2.0、CPAMP v2.0.3、Sub2API v0.2.34 及六个离线参考项目为对照，完成 cpa-injector 与 cpa2sub2api 的最终功能差异审计、上游兼容修复、自动更新与远端验收。主要结论：
+
+- cpa-injector v61（`ca3f618`）兼容 Pirten 1.14/1.15 的 `sessionLimit` 动态正则，识别 80 轮、95 次、旧 100 轮/次与 250K；测试同步修复 `e3c50f2` 后 CI 与隔离构建均为 447/447。
+- cpa2sub2api `97f89e5` 纳入 v8.2 管理 API 迁移、GitHub API 限流时官方 release 页回退、发布就绪时间戳屏障、准入锁竞态修复与 config-sync 实例身份校验；相关 64 项测试通过（2 项按环境跳过），在线契约 25 条通过。
+- ARM1 官方 updater 自动完成 runtime/config-sync 从 `57972c2` 到 `97f89e5` 的预检、排空、切换与验收；新 runtime 运行 CLIProxyAPI v8.2.0 `96d7d7bb`、193 路由，config-sync 就绪并完成目标同步。两端 filter 自动升级到 v61，Nginx 配置哈希未变。
+- “完全代替参考项目”只能在请求路径的压缩、轮次/额度信号、同会话恢复、流式重试、图片回退、观测与动态更新范围内声明；独立客户端、终端/桌面接管、完整管理前端与 `magpie-turn-window 0.7.0` 固定版本例外仍是明确边界。详见 [最终功能差异审计与验收](docs/最终功能差异审计与验收-20270101.md)。

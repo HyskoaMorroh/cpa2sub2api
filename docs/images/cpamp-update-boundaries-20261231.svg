@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="title desc">
+  <title id="title">CPAMP 与 cpa2sub2api 更新边界</title>
+  <desc id="desc">CPAMP 1.x→v2 迁移、v2 签名槽位、Docker 底座或 Native 包、托管 CPA Engine 分开更新；cpa2sub2api updater 只晋级自身 updater 与 runtime/config-sync 镜像。</desc>
+  <rect width="1200" height="620" fill="#f4f7fb"/>
+  <text x="600" y="52" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="28" font-weight="700" fill="#15324b">CPAMP 与 cpa2sub2api 更新边界</text>
+  <text x="600" y="82" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15" fill="#4f6578">参考 CPAMP 官方《更新 CPAMP》说明，按更新对象分别处理</text>
+  <rect x="32" y="112" width="356" height="434" rx="18" fill="#ffffff" stroke="#7a9ab3" stroke-width="2"/>
+  <rect x="32" y="112" width="356" height="62" rx="18" fill="#214e73"/>
+  <path d="M32 154h356v20H32z" fill="#214e73"/>
+  <text x="210" y="151" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#ffffff">CPAMP 1.x → v2 迁移</text>
+  <text x="58" y="216" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">① 确认受支持 v1.14.x 与 CPA v8</text>
+  <text x="58" y="250" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">② 预检、备份、复制到独立目标</text>
+  <text x="58" y="284" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">③ 原数据保留，验证后再切入口</text>
+  <line x1="58" y1="316" x2="362" y2="316" stroke="#d6e1e9"/>
+  <text x="58" y="354" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15" fill="#526a7c">这是数据迁移流程</text>
+  <text x="58" y="382" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15" fill="#526a7c">不能用普通镜像替换代替</text>
+  <text x="58" y="430" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14" fill="#526a7c">本项目不迁移 CPAMP 数据目录</text>
+  <rect x="422" y="112" width="356" height="434" rx="18" fill="#ffffff" stroke="#7a9ab3" stroke-width="2"/>
+  <rect x="422" y="112" width="356" height="62" rx="18" fill="#286a69"/>
+  <path d="M422 154h356v20H422z" fill="#286a69"/>
+  <text x="600" y="151" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#ffffff">CPAMP 既有 v2</text>
+  <text x="448" y="216" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">Linux Docker/Native 共用签名槽位流程</text>
+  <text x="448" y="250" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">macOS/Windows Native 改用平台包替换</text>
+  <text x="448" y="284" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">底座与 Managed Linux CPA Engine 分别更新</text>
+  <line x1="448" y1="316" x2="752" y2="316" stroke="#d6e1e9"/>
+  <text x="448" y="354" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15" fill="#526a7c">校验签名、文件摘要和 base epoch</text>
+  <text x="448" y="382" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15" fill="#526a7c">未完成 trial/recovery_required 时保留现场</text>
+  <text x="448" y="430" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14" fill="#526a7c">不等于本项目的镜像对切换</text>
+  <rect x="812" y="112" width="356" height="434" rx="18" fill="#ffffff" stroke="#7a9ab3" stroke-width="2"/>
+  <rect x="812" y="112" width="356" height="62" rx="18" fill="#8a5424"/>
+  <path d="M812 154h356v20H812z" fill="#8a5424"/>
+  <text x="990" y="151" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#ffffff">cpa2sub2api updater</text>
+  <text x="838" y="216" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">Watchtower 更新 updater 镜像</text>
+  <text x="838" y="250" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">runtime/config-sync 按 digest 成对预检</text>
+  <text x="838" y="284" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#18354a">排空 → 晋级 → 新状态验收</text>
+  <line x1="838" y1="316" x2="1142" y2="316" stroke="#d6e1e9"/>
+  <text x="838" y="354" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15" fill="#526a7c">失败回滚旧镜像对</text>
+  <text x="838" y="382" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15" fill="#526a7c">新请求切换期间可能收到 503</text>
+  <text x="838" y="430" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14" fill="#526a7c">不更新 CPAMP 控制面或数据库</text>
+  <rect x="32" y="568" width="1136" height="30" rx="8" fill="#e6edf3"/>
+  <text x="600" y="589" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14" fill="#344e62">GitHub 源码在构建时解析并校验提交；运行中的服务不会因上游仓库变更而即时更新</text>
+</svg>

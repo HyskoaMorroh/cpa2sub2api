@@ -41,6 +41,61 @@ Sub2API 在线源码解析器现在分别判定 x-cpa-route-id 与 x-cpa-image-r
 
 在镜像内直接重建时，运行时从实际 CLIProxyAPI 二进制读取完整提交，只为此次生成指定同一来源。收到候选批次后还要核对配置绑定和来源，防止并发写入替换候选。自动接纳已生成批次时，用进程已核实的二进制身份核对提交或兼容的旧版本标签。缺失、冲突或不匹配时不替换当前批次。此时先查构建来源、config-sync 和运行时镜像，避免反复重启。
 
-更新器通过 `compose pull --policy always` 获取候选，切换时使用 `--pull never`。拉取会更新宿主机的本地标签，预检未通过时现有容器仍在运行。不要在等待核验期间另行执行全栈 `docker compose up -d`，否则可能跳过检查。配置继续引用 `latest`，回退依据是切换前保存的镜像 ID 和已核对的摘要。
+更新器当前以 `buildx imagetools inspect` 解析候选 digest，再用 `docker pull repo@digest` 拉取，**不移动官方 `latest` 标签**。预检使用隔离的 preflight 标签和状态目录；只有在排空、写入晋级事务后才把候选 ID 打到官方标签，失败或崩溃恢复时恢复旧镜像标签。切换时使用 `--pull never`。不要在等待核验期间另行执行全栈 `docker compose up -d`，否则可能绕过预检。配置继续引用 `latest`，回退依据是切换前保存的镜像 ID 和已核对的摘要。
 
 详见[原会话断流、图片与镜像核验](原会话断流、图片与镜像核验-20261231.md)。
+
+## 2027-01-01 在线源码解析与契约复核
+
+本轮按发布工作流在线解析 CLIProxyAPI 最新 release `v8.1.44`，以及 CPAMP、Sub2API 的 `HEAD`。解析提交分别为 `7579374b5a6bc70ab6c6c7999efeb835c3417f41`、`bf2cc8ac2b4f37e705227e6bdf4dd3c106b75e44`、`73c6954c498473e98a166d2143d5653dae8458d3`。提交号仅用于本次核验追溯，不作为固定运行依赖。
+
+使用同一组提交进行在线契约校验，报告绑定三项提交并核对 25 条源码记录。工作流先选 CLIProxyAPI 最新 release 和另外两个仓库的主分支，再把解析结果传入契约检查。
+
+2026-12-31 的一次核验在 ref=latest 解析阶段遇到 GitHub API HTTP 403，当时构建失败关闭。2027-01-01 已补充官方 release 页面回退：只在 API 返回 403、429 或网络失败时读取 https://github.com/{owner}/{repo}/releases/latest，要求唯一 og:url 指向精确的 GitHub 仓库和有效 tag，再解析该 tag 的官方 commit。页面无效、歧义、跨仓库或 API 返回未覆盖的错误仍失败关闭；不从离线文件取代在线源码，也不猜测标签。没有发布 release 的原有 HEAD 路径保持不变。
+
+修复后，tests.test_dynamic_source_contract 的 7 项通过。对 CPAMP ref=latest 的单独在线验证实际观察到：release API 403、官方 latest release 页面 200、commit API 403、Git smart refs 200；最终解析 v2.0.3 到 bf2cc8ac2b4f37e705227e6bdf4dd3c106b75e44。verify_contract(current=True) 在线解析并验证 25 条来源记录，绑定 CLIProxyAPI 96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6、CPAMP bf2cc8ac2b4f37e705227e6bdf4dd3c106b75e44、Sub2API 73c6954c498473e98a166d2143d5653dae8458d3。这些提交号是本次验证回执，不是后续构建的固定依赖。相关修复已随提交 97f89e5 推送，CI run 53106302199 的测试矩阵（3.9/3.12/3.13）、build、filter、config-sync 全部成功；部署记录见下文。
+
+## 2027-01-01 最新上游变更与 API 兼容
+
+本轮重新读取 GitHub 远端 refs 后，上一节的 v8.1.44 记录已被 CLIProxyAPI v8.2.0 取代。当前核验的 CLIProxyAPI main/v8.2.0 为 96d7d7bb7bbfbd0501eb384e91cca9237ca26ac6，CPAMP main 为 bf2cc8ac2b4f37e705227e6bdf4dd3c106b75e44，Sub2API main 为 73c6954c498473e98a166d2143d5653dae8458d3。这些是本次追溯值。构建仍在线解析并验证最新 release/branch，不把它们固定为后续依赖。
+
+CLIProxyAPI v8.2.0 的发布说明退役 core 内置 /v0/management 路由。同版管理 API 文档给出保留原始 YAML 的 /v8/management/config.yaml?raw=true。tool.py 的远程配置读取已改用该版本化路由。本地 config.yaml 仍优先，认证头、超时和返回内容处理不变。回归测试只模拟 HTTP 调用，没有访问真实服务器。
+
+Sub2API v0.2.34 把渠道模型限制的错误响应从 503 改为 404 model_not_found。该 404 只能说明当前 Key/渠道/模型路由未通过，不能推断整个模型代际全局不存在。本项目现有生成规则按单模型短暂冷却并继续选择，未启用一次错误永久停用账号的 custom_error_codes。model_probe 结果同样按探测单元记录，不作为全局模型删除证据。
+
+## 2027-01-01 发布、自动晋级与远端验收
+
+本轮最终推送与部署（时间均为 UTC）：
+
+| 项目 | 提交 | CI / 构建 | 远端结果 |
+|---|---|---|---|
+| cpa-injector | `ca3f618`（v61 兼容）、`e3c50f2`（异步日志测试同步） | core CI `53106082781` 成功 | ARM1/ARM2 filter 自动升级到 `filterVersion=61`、injector `e3c50f2…` |
+| cpa2sub2api | `97f89e5`（v8.2 管理 API、发布就绪屏障、准入竞态修复、release 页回退） | run `53106302199` 的 Python 3.9/3.12/3.13 测试矩阵、build、filter、config-sync 全部成功 | ARM1 runtime/config-sync/updater 晋级到 `97f89e5`；filter 镜像与 cpa-injector 同步发布 |
+
+### 镜像与源码绑定
+
+- `swhesong/cpa2sub2api-filter:latest`：digest `sha256:a5cec2046bd7a9fc3027ee625fcdb1167a7ebae8541ecded54fbd94844f77812`（07:26:17 UTC 更新）；ARM1/ARM2 本地 managed image ID `sha256:c021094ea9f96eeeda93775331c3e23bc1e2227d68060f4a6f1dd8ba432f8556`。filter health 的 injector 为 `e3c50f2…`；三个 magpie 来源为 `ac6b028…`、`8e89f988…`、`efebc410…`；参考来源为 CLIProxyAPI `96d7d7bb…`、CPAMP `bf2cc8ac…`、Sub2API `73c6954c…`、headroom `2d0fb057…`、cc-haha `6ee5047d…`、agentrouter `bb256cc5…`，全部 `ok=true`。
+- `swhesong/cpa2sub2api:latest`：digest `sha256:9b0f19ee45cea5f2fd729ccae76bd1c7c88d402d24e1a58dee4c6b44aedbc8a2`（07:33:23 UTC）；运行镜像 ID `sha256:ab76acc2…`，revision `97f89e5`。
+- `swhesong/cpa2sub2api-config-sync:latest`：digest `sha256:6f7945f0bb1302647ee6818aac2128fde909456fe6e34d9bb9e38488dc1b3d26`（07:35:14 UTC）；运行镜像 ID `sha256:8bb2194a…`，revision `97f89e5`。
+- `swhesong/cpa2sub2api-updater:latest`：digest `sha256:8dea569df6aaa972f5e59cc7e27d012fce13f03076db7abf4fe5128f51129357`（07:35:36 UTC）；运行镜像 ID `sha256:41bc90c0…`，revision `97f89e5`。
+
+### ARM1 官方 runtime 自动晋级时间线
+
+1. 07:35:18，updater 的小时检查发现 runtime/config-sync 候选均为 `97f89e5`，拉取并完成 config-sync 发布预检（296 个源账号中 193 个 active）。
+2. 07:35:56，Watchtower 将 updater 容器更新为 revision `97f89e5`（新容器 07:36:06 启动）。旧 updater 的晋级尝试被中断。
+3. 新 updater 07:36:07 起继续检测，但 07:36:43、07:39:57、07:45:48 均在晋级前置检查处安全中止并 120 秒重试。检查发现官方 `swhesong/cpa2sub2api:latest` 标签已指向新候选运行镜像（`ab76acc2…`），而运行中的 runtime 容器仍是旧镜像（`0b8c012f…`），因此 `current_pair_unchanged` 判定不成立。config.yaml 哈希始终为 `55689ed8…`，config-sync 标签仍指向旧运行镜像。旧 updater 容器日志已随 Watchtower 替换删除，缺少可直接证明标签移动者的记录；时间线与 Watchtower 07:35:56 的替换重叠。
+4. 07:47:52，运维将官方 `latest` 标签恢复为运行中的旧 runtime 镜像 `0b8c012f…`（只改标签，不重启容器、不修改配置）。
+5. 07:47:49 开始的下一轮 updater 自动检测在 07:48:14 排空活动请求，07:49:23 记录 `preflight passed; promoting candidate images`，07:49:35 新 runtime/config-sync 容器启动。
+6. 07:49:58 config-sync 为 `waiting`，07:50:57 为 `syncing`，07:52:42 记录 `promoted latest successfully; release ready for 55689ed8…`。
+7. 最终 runtime `/health`：`status=ready`、`binary_commit=expected_commit=consumer.commit=96d7d7bb…`、`consumer.version=v8.2.0`、`bound_routes=193`、`active_requests` 有线上流量。config-sync：`status=ready`、`targets_synced=true`、`auto_sync=true`、`sha=55689ed8…`、audit `total=296 / active=193 / inactive=103`。三个官方容器 revision 均 `97f89e5`、健康或运行、无待处理事务；`last-known-good` 记录新 runtime/config-sync 镜像与 candidate commit。
+
+### 双臂 filter 自动升级
+
+- 07:30:00/07:30:01，ARM1/ARM2 filter timer 检测到新镜像 `sha256:c021094e…`（injector `e3c50f2…`）。
+- ARM1：07:30:10 Nginx 切到 8072，07:31:39 旧实例排空停止，07:31:44 恢复 8071，07:32:26 完成并清理旧镜像。
+- ARM2：07:30:10 Nginx 切到 18085，07:30:20 旧实例停止，07:30:25 恢复 18084，07:30:35 完成。
+- 最终两端健康、`filterVersion=61`、injector `e3c50f2…`、同 managed image；ARM1 Nginx `/etc/nginx/nginx.conf` 哈希 `68f152ea…`、ARM2 `/etc/nginx/conf/nginx.conf` 哈希 `828fb6fd…`，均与升级前一致；无候选容器残留；filter timer active/enabled。
+
+### CPAMP 控制面
+
+ARM1 的 CPAMP v2 容器在 07:55 UTC 的 `/health` 显示 `running_version=v2.0.3`、`active_slot=v2.0.3`、`base_image_version=v2.0.2`。这是 CPAMP 自身签名槽位更新后的状态，不是 cpa2sub2api updater 或镜像替换；cpa2sub2api 只负责自身 runtime/config-sync，构建时对 CPAMP 源码执行契约校验。CPAMP 的升级边界见[专题记录](CPAMP官方更新流程对照与就绪验收修复-20261231.md)。
