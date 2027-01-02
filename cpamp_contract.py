@@ -61,14 +61,60 @@ def _mutation_sites(code, reference):
     return sites
 
 
+def _mask_ts(text, mask_strings):
+    """Linear comment/string masking that preserves source offsets."""
+    out = list(text)
+    index, length = 0, len(text)
+    while index < length:
+        char = text[index]
+        if char == "/" and index + 1 < length and text[index + 1] == "/":
+            while index < length and text[index] not in "\r\n":
+                out[index] = " "
+                index += 1
+            continue
+        if char == "/" and index + 1 < length and text[index + 1] == "*":
+            while index < length:
+                closing = text[index:index + 2] == "*/"
+                out[index] = " "
+                index += 1
+                if closing:
+                    out[index] = " "
+                    index += 1
+                    break
+            continue
+        if char in "'\"`":
+            quote = char
+            if mask_strings:
+                out[index] = " "
+            index += 1
+            while index < length:
+                char = text[index]
+                if char == "\\":
+                    if mask_strings:
+                        out[index] = " "
+                        if index + 1 < length:
+                            out[index + 1] = " "
+                    index += 2
+                    continue
+                if mask_strings:
+                    out[index] = " "
+                index += 1
+                if char == quote:
+                    break
+            continue
+        index += 1
+    return "".join(out)
+
+
 def _clean(text):
-    pattern = r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*[\s\S]*?\*/"
-    return re.sub(pattern, lambda m: " " * len(m.group()) if m.group().startswith(("//", "/*")) else m.group(), text)
+    return _mask_ts(text, False)
 
 
 def _code(text):
-    return re.sub(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`",
-                  lambda m: " " * len(m.group()), text)
+    # Remove comments before masking string literals. An apostrophe in a
+    # newly added production comment must not shift every later string quote
+    # and hide real function calls from the parser.
+    return _mask_ts(text, True)
 
 
 def _execution_code(text):
@@ -257,6 +303,7 @@ class _Sources:
         if len(self.text) != len(files):
             raise CPAMPContractError("duplicate normalized production source path")
         self.declarations, self.imports, self.used, self.shapes = {}, {}, set(), {}
+        self._resolve_cache, self._vite_cache = {}, {}
         for path, text in self.text.items():
             code, table = _code(text), {}
             depth, depth_start = 0, 0
@@ -280,7 +327,7 @@ class _Sources:
                     row["params_source"] = prefix.rsplit("=>", 1)[0].strip()
                 table.setdefault(row["name"], []).append(row)
             depth, depth_start = 0, 0
-            for m in re.finditer(r"\bfunction\s+(" + _IDENT + r")\s*\(", code):
+            for m in re.finditer(r"\bfunction\s+(" + _IDENT + r")\s*(?:<[^<>]*>)?\s*\(", code):
                 depth += code.count("{", depth_start, m.start()) - code.count("}", depth_start, m.start())
                 depth_start = m.start()
                 try:
@@ -312,6 +359,16 @@ class _Sources:
             self.imports[path] = imports
 
     def resolve(self, path, name, seen=None):
+        if seen is None:
+            key = (path, name)
+            if key in self._resolve_cache:
+                return self._resolve_cache[key]
+            row = self._resolve(path, name, None)
+            self._resolve_cache[key] = row
+            return row
+        return self._resolve(path, name, seen)
+
+    def _resolve(self, path, name, seen):
         if not re.fullmatch(_IDENT, name):
             return None
         seen = set() if seen is None else set(seen)
@@ -345,7 +402,8 @@ class _Sources:
                         match = re.fullmatch("^" + re.escape(alias).replace(r"\*", "(.*)") + "$", module)
                         if match:
                             targets.append(destination.replace("*", match.group(1)) if "*" in alias else destination)
-                    if len(set(targets)) != 1 or targets[0] != _configuration_vite_target(self.text, path, module, metadata):
+                    if len(set(targets)) != 1 or targets[0] != _configuration_vite_target(
+                            self.text, path, module, metadata, self._vite_cache):
                         raise CPAMPContractError("production import compiler/bundler binding is unverified")
                     candidates = [_configuration_local(self.text, targets[0])]
                 else:
@@ -453,6 +511,80 @@ class _Sources:
                     continue
                 start = m.end() - 1
                 objects.append((None, _object(body[start:_end(body, start, "{")])))
+        if not objects:
+            # Some serializers build a local payload object and return it
+            # through a source-defined helper that preserves the enumerable
+            # payload fields (and may attach non-enumerable metadata). Use the
+            # local object only when the serializer's final return calls a
+            # resolvable production function with that object as an argument.
+            returns = list(re.finditer(r"\breturn\b", code))
+            if returns:
+                call_match = re.match(r"\s*(?:await\s+)?(" + _IDENT + r")\s*\(",
+                                      code[returns[-1].end():])
+                if call_match:
+                    call_start = returns[-1].end() + call_match.start(1)
+                    helper = next((call for call in _calls(body)
+                                   if call["start"] == call_start), None)
+                    helper_known = bool(
+                        helper and (
+                            self.declarations.get(row["path"], {}).get(helper["name"])
+                            or self.imports.get(row["path"], {}).get(helper["name"])))
+                    if helper_known:
+                        assigned = {}
+                        for match in re.finditer(
+                                r"\b(?:const|let|var)\s+(" + _IDENT + r")\b[^=;]*=\s*\{",
+                                code):
+                            start = body.find("{", match.end() - 1)
+                            assigned[match.group(1)] = (start, _object(
+                                body[start:_end(body, start, "{")]))
+                        used = [arg.strip() for arg in helper["args"]
+                                if arg.strip() in assigned]
+                        if len(used) == 1:
+                            objects.append((used[0], assigned[used[0]][1]))
+        if not objects:
+            # A wrapper may delegate to a same-module base serializer, then
+            # delete a bounded set of fields. Only accept an exact forwarding
+            # call and pure deletes; additions or transformed arguments would
+            # require separate semantic proof.
+            for variable in returned:
+                assignment = re.search(
+                    r"\b(?:const|let|var)\s+" + re.escape(variable)
+                    + r"\b[^=;]*=\s*(" + _IDENT + r")\s*\(([^;]*?)\)\s*;",
+                    code)
+                if not assignment:
+                    continue
+                base_row = self.callable(row["path"], assignment.group(1))
+                base_shape = self.shape(base_row) if base_row else None
+                if not base_shape or base_shape["array"]:
+                    continue
+                forwarded = [part.strip() for part in _split(assignment.group(2))]
+                if forwarded != row["params"] or base_row["params"] != row["params"]:
+                    continue
+                return_positions = list(re.finditer(
+                    r"\breturn\s+" + re.escape(variable) + r"\s*[;}]", code))
+                if len(return_positions) != 1:
+                    continue
+                between = _clean(body)[assignment.end():return_positions[0].start()]
+                deleted, remainder = set(), between
+                delete_pattern = re.compile(
+                    r"\bdelete\s+" + re.escape(variable)
+                    + r"(?:\s*\.\s*(" + _IDENT + r")|\[\s*(['\"])([^'\"]+)\2\s*\])\s*;")
+                for match in list(delete_pattern.finditer(remainder)):
+                    key = match.group(1) or match.group(3)
+                    if key not in base_shape["expressions"]:
+                        raise CPAMPContractError("serializer deletes an unknown field: " + key)
+                    deleted.add(key)
+                remainder = delete_pattern.sub("", remainder)
+                if remainder.strip():
+                    continue
+                expressions = {key: value for key, value in base_shape["expressions"].items()
+                               if key not in deleted}
+                if not expressions:
+                    continue
+                result = {"fields": sorted(expressions), "expressions": expressions,
+                          "array": False, "row": base_shape["row"]}
+                self.shapes[identity] = result
+                return result
         if not objects and not body.lstrip().startswith("{"):
             for m in re.finditer(r"(?:=>\s*\(|^\s*\()\s*\{", code):
                 start = m.end() - 1
@@ -514,6 +646,337 @@ def _record_map_key(code, key):
     return False
 
 
+def _calls_with_type_arguments(text, accept_name=None):
+    code = _code(text)
+    pattern = r"(?<![\w$.])(" + _IDENT + r"(?:\." + _IDENT + r")*)\s*(?:<[^<>(){};]*>)?\s*\("
+    for match in re.finditer(pattern, code):
+        name = match.group(1)
+        if accept_name is not None and not accept_name(name):
+            continue
+        start = match.end() - 1
+        try:
+            end = _end(text, start, "(")
+            arguments = _split(text[start + 1:end - 1])
+        except CPAMPContractError:
+            continue
+        yield {"name": name, "args": arguments, "start": match.start(), "end": end}
+
+
+def _local_assignments(body):
+    result = {}
+    for match in re.finditer(r"\b(?:const|let|var)\s+(" + _IDENT + r")\b[^=;]*=\s*", _code(body)):
+        try:
+            result[match.group(1)] = body[match.end():_end(body, match.end())].strip()
+        except CPAMPContractError:
+            continue
+    return result
+
+
+def _resolve_alias(expression, outer, local, seen=None):
+    expression = expression.strip()
+    seen = set() if seen is None else set(seen)
+    while re.fullmatch(_IDENT, expression) and (expression in outer or expression in local):
+        if expression in seen:
+            raise CPAMPContractError("recursive wrapper expression")
+        seen.add(expression)
+        expression = (local[expression] if expression in local else outer[expression]).strip()
+    return expression
+
+
+def _simple_call(expression):
+    expression = expression.strip()
+    match = re.match(r"^(" + _IDENT + r")\s*(?:<[^<>(){};]*>)?\s*\(", expression)
+    if not match:
+        return None
+    start = match.end() - 1
+    try:
+        end = _end(expression, start, "(")
+    except CPAMPContractError:
+        return None
+    if expression[end:].strip():
+        return None
+    return match.group(1), _split(expression[start + 1:end - 1])
+
+
+def _ternary_parts(value):
+    masked = _code(value)
+    stack, question, nested = [], None, 0
+    for index, char in enumerate(masked):
+        if char in "([{":
+            stack.append(char)
+        elif char in ")]}":
+            if stack:
+                stack.pop()
+        elif not stack:
+            if char == "?":
+                if masked[index + 1:index + 2] in (".", "?"):
+                    continue
+                if question is None:
+                    question = index
+                else:
+                    nested += 1
+            elif char == ":" and question is not None:
+                if nested:
+                    nested -= 1
+                else:
+                    return (value[:question].strip(), value[question + 1:index].strip(),
+                            value[index + 1:].strip())
+    return None
+
+
+def _header_filter_only_skips_content_type(sources, row):
+    if not row["params"]:
+        return False
+    body = re.sub(r"\s+", "", row["body"])
+    pattern = (
+        r"^\{if\(!(?P<h>" + _IDENT + r")\|\|typeof(?P=h)!=='object'\)return(?P=h);"
+        r"const(?P<n>" + _IDENT + r")(?::[^=;]+)?=\{\};"
+        r"for\(const\[(?P<k>" + _IDENT + r"),(?P<v>" + _IDENT + r")\]ofObject\.entries\((?P=h)\)\)\{"
+        r"if\((?P=k)\.toLowerCase\(\)===(?P<lit>'[^']*'|\"[^\"]*\")\)continue;"
+        r"(?P=n)\[(?P=k)\]=(?P=v);\}"
+        r"return(?P=n)(?:as[^;]*)?;\}$"
+    )
+    match = re.fullmatch(pattern, body)
+    if match is None or match.group("h") != row["params"][0]:
+        return False
+    try:
+        removed = _string(match.group("lit"))
+    except CPAMPContractError:
+        return False
+    return removed.lower() != "content-type"
+
+
+def _config_transform_preserves_headers(sources, row, seen=None):
+    if row["body"] is None or not row["params"]:
+        return False
+    identity = (row["path"], row["name"])
+    seen = set() if seen is None else set(seen)
+    if identity in seen:
+        return False
+    seen.add(identity)
+    code, body, param = _code(row["body"]), row["body"], row["params"][0]
+    variable = literal = None
+    for match in re.finditer(r"\b(?:const|let|var)\s+(" + _IDENT + r")\b[^=;]*=\s*\{", code):
+        start = match.end() - 1
+        candidate = body[start:_end(body, start, "{")]
+        parts = _split(candidate[1:-1])
+        spread = re.compile(r"^\.\.\.\s*(?:\(\s*" + re.escape(param)
+                            + r"\s*\|\|\s*\{\s*\}\s*\)|" + re.escape(param) + r")$")
+        if sum(1 for part in parts if spread.fullmatch(part)) == 1:
+            variable, literal = match.group(1), parts
+            break
+    if variable is None:
+        return False
+    for part in literal:
+        if part.startswith("..."):
+            continue
+        match = re.match(r"\s*(['\"]?)(" + _IDENT + r")\1\s*:", part)
+        if match and match.group(2).lower() == "headers":
+            return False
+    if not re.search(r"\breturn\s+" + re.escape(variable) + r"\b", code):
+        return False
+    guard = re.compile(r"if\s*\(\s*!\s*" + re.escape(param)
+                       + r"\s*\)\s*return\s+(?:undefined|null)\s*;?")
+    remaining_code = guard.sub("", code)
+    returns = re.findall(r"\breturn\s+([^;\n}]+)", remaining_code)
+    if not returns or any(not re.match(r"\s*" + re.escape(variable) + r"\b", value)
+                          for value in returns):
+        return False
+    compact = re.sub(r"\s+", "", remaining_code)
+    header_pattern = re.compile(
+        r"if\(" + re.escape(variable) + r"\.headers\)\{"
+        + re.escape(variable) + r"\.headers=(" + _IDENT + r")\(\s*"
+        + re.escape(variable) + r"\.headers\s*\);?\}"
+    )
+    for match in header_pattern.finditer(compact):
+        helper = sources.resolve(row["path"], match.group(1))
+        if (not helper or helper["body"] is None
+                or not _header_filter_only_skips_content_type(sources, helper)):
+            return False
+        sources.used.add(helper["path"])
+    remaining = header_pattern.sub("", compact)
+    if "headers" in remaining:
+        return False
+    sources.used.add(row["path"])
+    return True
+
+
+def _expression_truthiness(sources, path, expression, outer, local, seen=None):
+    expression = _resolve_alias(expression, outer, local)
+    if expression.startswith(("{", "[")):
+        return True
+    try:
+        return bool(_string(expression))
+    except CPAMPContractError:
+        pass
+    if expression in ("true", "false"):
+        return expression == "true"
+    if expression in ("null", "undefined"):
+        return False
+    if re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", expression):
+        return float(expression) != 0
+    ternary = _ternary_parts(expression)
+    if ternary:
+        condition, yes, no = ternary
+        truth = _expression_truthiness(sources, path, condition, outer, local, seen)
+        if truth is True:
+            return _expression_truthiness(sources, path, yes, outer, local, seen)
+        if truth is False:
+            return _expression_truthiness(sources, path, no, outer, local, seen)
+        return None
+    call = _simple_call(expression)
+    if call and len(call[1]) == 1:
+        row = sources.resolve(path, call[0])
+        if row and row["body"] is not None:
+            seen = set() if seen is None else set(seen)
+            identity = (row["path"], row["name"])
+            if identity in seen:
+                return None
+            next_seen = seen | {identity}
+            if (_config_transform_preserves_headers(sources, row, seen)
+                    and _expression_truthiness(sources, path, call[1][0], outer, local,
+                                               next_seen) is True):
+                return True
+    return None
+
+
+def _config_content_types(sources, path, expression, outer, local, seen=None):
+    expression = _resolve_alias(expression, outer, local)
+    if expression.startswith("{"):
+        try:
+            fields = _object(expression)
+        except CPAMPContractError:
+            return None
+        headers = fields.get("headers")
+        if headers is None:
+            return set()
+        if not headers.strip().startswith("{"):
+            return None
+        try:
+            header_fields = _object(headers)
+        except CPAMPContractError:
+            return None
+        values = set()
+        for key, value in header_fields.items():
+            if key.lower() != "content-type":
+                continue
+            try:
+                values.add(sources.string(path, value, mark=False))
+            except CPAMPContractError:
+                return None
+        return values
+    ternary = _ternary_parts(expression)
+    if ternary:
+        condition, yes, no = ternary
+        truth = _expression_truthiness(sources, path, condition, outer, local)
+        branches = (yes,) if truth is True else (no,) if truth is False else (yes, no)
+        result = set()
+        for branch in branches:
+            value = _config_content_types(sources, path, branch, outer, local, seen)
+            if value is None:
+                return None
+            result.update(value)
+        return result
+    call = _simple_call(expression)
+    if call and len(call[1]) == 1:
+        row = sources.resolve(path, call[0])
+        if (row and row["body"] is not None
+                and _config_transform_preserves_headers(sources, row, seen)):
+            return _config_content_types(sources, path, call[1][0], outer, local, seen)
+    return None
+
+
+def _expression_put_calls(expression):
+    return [call for call in _calls_with_type_arguments(expression)
+            if "." in call["name"] and call["name"].rsplit(".", 1)[1] == "put"]
+
+
+def _branch_put_writes(sources, path, expression, outer, local):
+    expression = expression.strip()
+    ternary = _ternary_parts(expression)
+    if ternary:
+        condition, yes, no = ternary
+        truth = _expression_truthiness(sources, path, condition, outer, local)
+        branches = (yes,) if truth is True else (no,) if truth is False else (yes, no)
+        result = []
+        for branch in branches:
+            result.extend(_branch_put_writes(sources, path, branch, outer, local))
+        return result
+    calls = _expression_put_calls(expression)
+    if len(calls) != 1 or len(calls[0]["args"]) < 2:
+        raise CPAMPContractError("CPAMP wrapped PUT call is missing or ambiguous")
+    arguments = calls[0]["args"]
+    endpoint = _resolve_alias(arguments[0], outer, local)
+    try:
+        endpoint = _string(endpoint)
+    except CPAMPContractError:
+        raise CPAMPContractError("CPAMP wrapped PUT endpoint is not a literal") from None
+    data = re.sub(r"\s+", "", _resolve_alias(arguments[1], outer, local))
+    content_types = set()
+    if len(arguments) >= 3:
+        content_types = _config_content_types(
+            sources, path, arguments[2], outer, local)
+        if content_types is None:
+            raise CPAMPContractError("CPAMP wrapped PUT Content-Type is unverified")
+    return [{"endpoint": endpoint, "data": data, "content_types": content_types}]
+
+
+def _wrapper_put_writes(sources, path, row, arguments):
+    outer = dict(zip(row["params"], arguments))
+    local = _local_assignments(row["body"])
+    fallback = []
+    for call in _calls_with_type_arguments(row["body"]):
+        for argument in call["args"]:
+            if not argument.lstrip().startswith("{"):
+                continue
+            try:
+                fields = _object(argument)
+            except CPAMPContractError:
+                continue
+            if "v8" in fields and "v0" in fields:
+                fallback.append((call, fields))
+    if len(fallback) != 1:
+        raise CPAMPContractError("CPAMP fallback wrapper definition is missing or ambiguous")
+    call, fields = fallback[0]
+    dispatch = sources.resolve(path, call["name"]) if "." not in call["name"] else None
+    if (not dispatch or dispatch["body"] is None or not dispatch["params"]):
+        raise CPAMPContractError("CPAMP fallback transport is not locally defined")
+    option_name = dispatch["params"][0]
+    dispatch_code = _code(dispatch["body"])
+    if not (re.search(r"\b" + re.escape(option_name) + r"\s*\.\s*v8\s*\(", dispatch_code)
+            and re.search(r"\b" + re.escape(option_name) + r"\s*\.\s*v0\s*\(", dispatch_code)):
+        raise CPAMPContractError("CPAMP fallback transport does not dispatch both PUT branches")
+    sources.used.add(dispatch["path"])
+    branches = {}
+    for key in ("v8", "v0"):
+        arrow = _arrow(fields[key])
+        if arrow is None or arrow[0]:
+            raise CPAMPContractError("CPAMP fallback wrapper has an unsupported branch arrow")
+        branches[key] = arrow[1]
+    all_puts = [call for call in _calls_with_type_arguments(row["body"])
+                if "." in call["name"] and call["name"].rsplit(".", 1)[1] == "put"]
+    if len(all_puts) != sum(len(_expression_put_calls(value)) for value in branches.values()):
+        raise CPAMPContractError("CPAMP fallback wrapper has an unproven PUT branch")
+    writes = []
+    for key in ("v8", "v0"):
+        writes.extend(_branch_put_writes(sources, row["path"], branches[key], outer, local))
+    if not writes:
+        raise CPAMPContractError("CPAMP fallback wrapper has no PUT call")
+    endpoint = writes[0]["endpoint"]
+    data = writes[0]["data"]
+    content_types = writes[0]["content_types"]
+    if any(item["endpoint"] != endpoint or item["data"] != data
+           or item["content_types"] != content_types for item in writes[1:]):
+        raise CPAMPContractError("CPAMP fallback wrapper branches disagree")
+    if len(content_types) != 1:
+        raise CPAMPContractError("CPAMP fallback PUT Content-Type is missing or ambiguous")
+    media = next(iter(content_types))
+    if "yaml" not in media.lower():
+        return []
+    sources.used.add(row["path"])
+    return [(endpoint, media, row["path"], [arguments[0]])]
+
+
 def _yaml_transport(sources):
     reads, writes = [], []
     for path, text in sources.text.items():
@@ -543,6 +1006,31 @@ def _yaml_transport(sources):
                     content_type = sources.string(path, media[0], mark=False)
                     if "yaml" in content_type.lower():
                         writes.append((endpoint, content_type, path, [args[0], media[0]]))
+        for call in _calls(text, accept_name=lambda name: "." not in name):
+            joined = " ".join(call["args"])
+            try:
+                row = sources.callable(path, call["name"])
+            except CPAMPContractError:
+                if (re.search(r"content-type", joined, re.I)
+                        and re.search(r"yaml", joined, re.I)):
+                    raise
+                continue
+            if not row or not row["body"] or not call["args"]:
+                continue
+            if not re.search(r"\.\s*put\s*(?:<[^>]*>)?\s*\(", _code(row["body"])):
+                continue
+            try:
+                sources.string(path, call["args"][0], mark=False)
+            except CPAMPContractError:
+                continue
+            try:
+                wrapped = _wrapper_put_writes(sources, path, row, call["args"])
+            except CPAMPContractError:
+                if (re.search(r"content-type", joined, re.I)
+                        and re.search(r"yaml", joined, re.I)):
+                    raise
+                continue
+            writes.extend(wrapped)
     pairs = {(ep, media, rp, wp) for ep, rp, _ in reads for other, media, wp, _ in writes if ep == other}
     if len(pairs) != 1:
         raise CPAMPContractError("CPAMP YAML text transport is missing or ambiguous")
@@ -634,8 +1122,6 @@ def _yaml_editor(sources, mapper):
         if not row["params"]:
             continue
         original, code = row["params"][0], _code(row["body"])
-        if not re.search(r"return\s+" + re.escape(original) + r"\b", code):
-            continue
         parsed = []
         for m in re.finditer(r"\b(?:const|let|var)\s+(" + _IDENT + r")\b[^=;]*=\s*(" + _IDENT + r")\s*\(\s*" + re.escape(original) + r"\b", code):
             variable, parser = m.groups()
@@ -643,14 +1129,99 @@ def _yaml_editor(sources, mapper):
                 parsed.append(variable)
         stringified = any(re.search(r"\b" + re.escape(v) + r"\.toString\s*\(", code) for v in parsed)
         error_guard = any(re.search(r"\b" + re.escape(v) + r"\.errors\.length", code) for v in parsed)
-        if not stringified or not error_guard:
+        # Newer editors always return a serialized variable assigned from
+        # parsed.toString(...); older ones could return the original text when
+        # no edits were needed. Accept either, but require the serialized
+        # document to actually flow to a return, not merely be computed.
+        serialized = set()
+        for v in parsed:
+            for m in re.finditer(
+                    r"\b(?:const|let|var)\s+(" + _IDENT + r")\b[^=;]*=\s*"
+                    + re.escape(v) + r"\.toString\s*\(", code):
+                serialized.add(m.group(1))
+        returned_serialized = bool(
+            any(re.search(r"\breturn\s+" + re.escape(v) + r"\.toString\s*\(", code)
+                for v in parsed)
+            or any(re.search(r"\breturn\s+" + re.escape(v) + r"\b", code)
+                   for v in serialized))
+        returned_original = bool(
+            re.search(r"\breturn\s+" + re.escape(original) + r"\b", code))
+        if not stringified or not error_guard or not (returned_serialized or returned_original):
             continue
         used = any(sources.targets(row["path"], call["name"], mapper) for call in _calls(row["body"]) if "." not in call["name"])
-        if stringified and error_guard and used:
+        if used:
             found.append(row)
     if len(found) != 1:
         raise CPAMPContractError("CPAMP YAML document editor is missing or ambiguous")
     sources.used.add(found[0]["path"])
+
+
+def _api_write_helpers(sources):
+    """Find source functions that directly issue provider data PUT requests."""
+    direct = {"apiClient.put": "v0", "apiClient.putV8": "v8", "apiClient.putRawV8": "v8"}
+    result = {}
+    for path, text in sources.text.items():
+        if "apiClient.put" not in text:
+            continue
+        for rows in sources.declarations.get(path, {}).values():
+            for row in rows:
+                if row["body"] is None:
+                    continue
+                calls = (list(_calls(row["body"]))
+                         + list(_calls_with_type_arguments(row["body"])))
+                kinds = {direct[call["name"]] for call in calls if call["name"] in direct}
+                if kinds:
+                    result[(row["path"], row["name"])] = {"row": row, "kinds": kinds}
+    return result
+
+
+def _block_object_methods(sources, needles):
+    """Yield block-bodied arrow properties (e.g. public provider API methods)."""
+    pattern = (r"(?m)(?:^|[,{]\s*)(" + _IDENT + r")\s*:\s*(?:async\s*)?"
+               r"\(([^()]*)\)\s*(?::[^{}=]+)?=>\s*\{")
+    for path, text in sources.text.items():
+        if not any(name in text for name in needles):
+            continue
+        code = _code(text)
+        for match in re.finditer(pattern, code):
+            start = match.end() - 1
+            try:
+                end = _end(text, start, "{")
+            except CPAMPContractError:
+                continue
+            yield {"path": path, "name": match.group(1),
+                   "params": _params(match.group(2)),
+                   "body": text[start + 1:end]}
+
+
+def _destructured_locals(body, parameter):
+    code = _code(body)
+    matches = list(re.finditer(
+        r"\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*" + re.escape(parameter)
+        + r"\s*;", code))
+    if len(matches) != 1:
+        return None
+    local = {}
+    try:
+        parts = _split(matches[0].group(1))
+    except CPAMPContractError:
+        return None
+    for part in parts:
+        part = part.strip()
+        if not part or part.startswith("..."):
+            return None
+        if ":" in part:
+            key, value = (piece.strip() for piece in part.split(":", 1))
+        else:
+            key = value = part
+        if not re.fullmatch(_IDENT, key) or not re.fullmatch(_IDENT, value):
+            return None
+        local[key] = value
+    return local
+
+
+def _argument_references(value, variable):
+    return bool(re.search(r"(?<![\w$])" + re.escape(variable) + r"(?![\w$])", value))
 
 
 def _field_writers(sources, shape):
@@ -738,7 +1309,68 @@ def _section_hint(sources, mappings):
     return next(iter(candidates.values())) if candidates else None
 
 
+def _production_files(files):
+    """Restrict a full CPAMP archive to the configured web source closure."""
+    if not isinstance(files, dict) or not any(path.startswith("apps/web/") for path in files):
+        return files
+    broad = {}
+    for path, text in files.items():
+        if not isinstance(text, str) or not path.startswith("apps/web/"):
+            continue
+        name = path.rsplit("/", 1)[-1]
+        if re.search(r"\.(?:test|spec)\.[cm]?[jt]sx?$", name) or name.endswith(".d.ts"):
+            continue
+        if path.startswith("apps/web/src/test/") or "/__tests__/" in path or "/__mocks__/" in path:
+            continue
+        if name in ("package.json", "tsconfig.json", "vite.config.ts", "vite.config.js",
+                    "vite.config.mts", "vite.config.mjs"):
+            broad[path] = text
+        elif path.endswith(".json"):
+            broad[path] = text
+        elif re.search(r"\.(?:[cm]?[jt]sx?)$", name):
+            broad[path] = text
+    seeds = set()
+    for path in broad:
+        name = path.rsplit("/", 1)[-1]
+        if (path.startswith("apps/web/src/services/api/")
+                or path.startswith("apps/web/src/entities/config/")
+                or path == "apps/web/src/hooks/useVisualConfig.ts"
+                or path == "apps/web/src/utils/openAIKeyEntries.ts"
+                or name in ("package.json", "tsconfig.json", "vite.config.ts", "vite.config.js",
+                            "vite.config.mts", "vite.config.mjs")
+                or name.startswith("tsconfig")):
+            seeds.add(path)
+    selected, pending = set(), list(seeds)
+    extensions = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json",
+                  "/index.ts", "/index.tsx")
+    while pending:
+        path = pending.pop()
+        if path in selected or path not in broad:
+            continue
+        selected.add(path)
+        if not re.search(r"\.(?:[cm]?[jt]sx?)$", path.rsplit("/", 1)[-1]):
+            continue
+        try:
+            modules = _configuration_imports(broad[path])
+        except CPAMPContractError:
+            return broad
+        for module in modules:
+            if module.startswith("."):
+                stem = posixpath.normpath(posixpath.join(posixpath.dirname(path), module))
+            elif module.startswith("@/"):
+                stem = "apps/web/src/" + module[2:]
+            else:
+                continue
+            candidates = [candidate for suffix in extensions
+                          if (candidate := stem + suffix) in broad]
+            if not candidates:
+                return broad
+            pending.extend(candidate for candidate in candidates if candidate not in selected)
+    return {path: broad[path] for path in broad if path in selected} or files
+
+
 def derive(files):
+    files = _production_files(files)
     sources = _Sources(files)
     transport = _yaml_transport(sources)
     mapper, mappings = _layout(sources)
@@ -746,6 +1378,8 @@ def derive(files):
     section_hint = _section_hint(sources, mappings)
     writers, relations, identities = {}, {}, []
     for path, text in sources.text.items():
+        if ".put" not in text:
+            continue
         for call in _calls(text, accept_name=lambda name: name.endswith(".put")):
             if len(call["args"]) < 2:
                 continue
@@ -804,6 +1438,208 @@ def derive(files):
             relations[section] = relation
             sources.string(path, call["args"][0])
             identities.extend(ref for ref in refs if not sources.shape(ref))
+            sources.used.add(path)
+        section_names = set(section_hint[1]) if section_hint else set()
+        write_helpers = _api_write_helpers(sources)
+        helper_names = {name for _path, name in write_helpers}
+        candidate_paths = {
+            path for path, text in sources.text.items()
+            if "section" in text and "serialize" in text
+            and any(name in text for name in helper_names)}
+
+        def add_relation(section, serializer, allowed=None):
+            shape = sources.shape(serializer)
+            if not shape or shape["array"]:
+                raise CPAMPContractError("provider serializer shape is not a concrete object")
+            fields = list(shape["fields"])
+            relation = {"writer": serializer["name"], "fields": fields}
+            if allowed is not None:
+                fields = sorted(set(fields) & set(allowed))
+                relation.update(fields=fields, raw_field_aliases=sorted(allowed))
+            if not fields:
+                raise CPAMPContractError("provider serializer has no proven fields")
+            links = _field_writers(sources, shape)
+            relation["field_writers"] = {
+                field: ref["name"] for field, ref in links.items() if field in fields}
+            for field, ref in links.items():
+                if field not in fields:
+                    continue
+                linked = sources.shape(ref)
+                if not linked:
+                    raise CPAMPContractError("provider field writer is unresolved")
+                if linked["array"]:
+                    relation.setdefault("model_writers", {})[field] = ref["name"]
+                else:
+                    if "nested_key_writer" in relation:
+                        raise CPAMPContractError("provider has multiple nested object-list writers")
+                    relation.update(nested_key_writer=ref["name"], nested_key_field=field)
+                if ref["name"] in writers and writers[ref["name"]] != linked["fields"]:
+                    raise CPAMPContractError("serializer name is ambiguous across modules")
+                writers[ref["name"]] = linked["fields"]
+                sources.used.add(ref["path"])
+            if serializer["name"] in writers and writers[serializer["name"]] != shape["fields"]:
+                raise CPAMPContractError("provider serializer name is ambiguous")
+            writers[serializer["name"]] = shape["fields"]
+            sources.used.add(serializer["path"])
+            if section in relations and relations[section] != relation:
+                raise CPAMPContractError("provider section has conflicting write paths")
+            relations[section] = relation
+
+        def safe_refs(path, body):
+            names = set()
+            for call in _calls(body):
+                if "." not in call["name"]:
+                    names.add(call["name"])
+                names.update(arg for arg in call["args"] if re.fullmatch(_IDENT, arg))
+            rows = {}
+            for name in names:
+                try:
+                    row = sources.callable(path, name)
+                except CPAMPContractError:
+                    continue
+                if row:
+                    rows[(row["path"], row["name"])] = row
+            return list(rows.values())
+
+        def primitive_names(path, kinds):
+            return {name for (row_path, name), info in write_helpers.items()
+                    if row_path == path and info["kinds"] & kinds}
+
+        # Latest provider writers bind {section, serialize, knownFields} in a
+        # parameter object to a source-defined helper that validates and writes
+        # through both v0 and v8 transports. Prove those bindings from the
+        # call-site literals and the helper's own destructuring and calls.
+        seen_calls = set()
+        for path in candidate_paths:
+            text = sources.text[path]
+            calls = list(_calls(text)) + list(_calls_with_type_arguments(text))
+            for call in calls:
+                key = (path, call["start"], call["end"])
+                if key in seen_calls:
+                    continue
+                seen_calls.add(key)
+                if len(call["args"]) != 1:
+                    continue
+                raw = call["args"][0]
+                if not raw.lstrip().startswith("{") or "section" not in raw or "serialize" not in raw:
+                    continue
+                try:
+                    obj = _object(raw)
+                except CPAMPContractError:
+                    continue
+                if "section" not in obj or "serialize" not in obj:
+                    continue
+                callee = sources.callable(path, call["name"])
+                if not callee:
+                    continue
+                callee_calls = (list(_calls(callee["body"]))
+                                + list(_calls_with_type_arguments(callee["body"])))
+                kinds = set()
+                for helper_call in callee_calls:
+                    info = write_helpers.get((callee["path"], helper_call["name"]))
+                    if info:
+                        kinds.update(info["kinds"])
+                if not kinds or len(callee["params"]) != 1:
+                    continue
+                locals_ = _destructured_locals(callee["body"], callee["params"][0])
+                if not locals_ or "section" not in locals_ or "serialize" not in locals_:
+                    continue
+                try:
+                    section = sources.string(path, obj["section"], mark=False).lstrip("/")
+                except CPAMPContractError:
+                    continue
+                if section_names and section not in section_names:
+                    continue
+                serialize_expr = obj["serialize"].strip()
+                if not re.fullmatch(_IDENT, serialize_expr):
+                    continue
+                serializer = sources.callable(path, serialize_expr)
+                if not serializer:
+                    raise CPAMPContractError("provider serializer binding is unavailable")
+                if not any(cc["name"] == locals_["serialize"] for cc in callee_calls):
+                    continue
+                executed = _calls(callee["body"], executable=True)
+                if "v0" in kinds:
+                    v0 = primitive_names(callee["path"], {"v0"})
+                    if not any(cc["name"] in v0
+                               and any(_argument_references(arg, locals_["section"])
+                                       for arg in cc["args"])
+                               for cc in executed):
+                        continue
+                if "v8" in kinds:
+                    v8 = primitive_names(callee["path"], {"v8"})
+                    family = locals_.get("family")
+                    if not family or not any(
+                            cc["name"] in v8
+                            and any(_argument_references(arg, family) for arg in cc["args"])
+                            for cc in executed):
+                        continue
+                allowed = None
+                if "knownFields" in obj and re.fullmatch(_IDENT, obj["knownFields"].strip()):
+                    try:
+                        allowed = sources.array(path, obj["knownFields"].strip(), mark=False)
+                    except CPAMPContractError:
+                        allowed = None
+                add_relation(section, serializer, allowed)
+                identities.extend(safe_refs(callee["path"], callee["body"]))
+                sources.used.add(callee["path"])
+                sources.used.add(path)
+
+        # Some public provider APIs (currently the OpenAI-compatible writer)
+        # are block-bodied arrow properties rather than declarations. They
+        # directly call low-level write helpers with a literal section and pass
+        # the serializer to a helper that also receives that same section.
+        for method in _block_object_methods(sources, helper_names):
+            path, body = method["path"], method["body"]
+            calls = list(_calls(body)) + list(_calls_with_type_arguments(body))
+            writes = []
+            for cc in calls:
+                info = write_helpers.get((path, cc["name"]))
+                if not info:
+                    continue
+                if not cc["args"]:
+                    continue
+                try:
+                    section = sources.string(path, cc["args"][0], mark=False).lstrip("/")
+                except CPAMPContractError:
+                    continue
+                if section_names and section not in section_names:
+                    continue
+                writes.append(section)
+            if not writes or len(set(writes)) != 1:
+                continue
+            section = writes[0]
+            candidates = {}
+            for cc in calls:
+                if (path, cc["name"]) in write_helpers or not cc["args"]:
+                    continue
+                try:
+                    first = sources.string(path, cc["args"][0], mark=False).lstrip("/")
+                except CPAMPContractError:
+                    continue
+                if first != section:
+                    continue
+                for arg in cc["args"][1:]:
+                    arg = arg.strip()
+                    if not re.fullmatch(_IDENT, arg):
+                        continue
+                    try:
+                        candidate = sources.callable(path, arg)
+                    except CPAMPContractError:
+                        continue
+                    if not candidate:
+                        continue
+                    try:
+                        candidate_shape = sources.shape(candidate)
+                    except CPAMPContractError:
+                        continue
+                    if candidate_shape and not candidate_shape["array"]:
+                        candidates[(candidate["path"], candidate["name"])] = candidate
+            if len(candidates) != 1:
+                continue
+            serializer = next(iter(candidates.values()))
+            add_relation(section, serializer)
+            identities.extend(safe_refs(path, body))
             sources.used.add(path)
     if not relations or not any(r.get("nested_key_writer") for r in relations.values()):
         raise CPAMPContractError("CPAMP provider/nested-key relationships are unrecognized")
@@ -1173,7 +2009,7 @@ def _configuration_vite_targets(files, path, module, used):
             continue
         if not re.match(r"path\s*\.\s*resolve\s*\(", code[occurrence.start():]):
             raise CPAMPContractError("configuration bundler namespace operation is not a verified readonly resolver")
-    imported = re.search(r"\bimport\s*\{\s*defineConfig(?:\s+as\s+(" + _IDENT + r"))?\s*\}\s*from\s*['\"]vite['\"]", text)
+    imported = re.search(r"\bimport\s*\{\s*defineConfig(?:\s+as\s+(" + _IDENT + r"))?\s*\}\s*from\s*['\"](?:vite|vitest/config)['\"]", text)
     if not imported or not code[imported.start():].startswith("import"):
         raise CPAMPContractError("configuration bundler export constructor is unverified")
     symbol = imported.group(1) or "defineConfig"
@@ -1226,23 +2062,56 @@ def _configuration_vite_targets(files, path, module, used):
     if not value.startswith(("{", "[")):
         raise CPAMPContractError("configuration bundler alias scope is unverified")
     rows = []
+    def parse_alias_fields(fields):
+        find = fields.get("find", "")
+        if find.startswith(("'", '"')):
+            selector = _string(find)
+        elif find.startswith("/"):
+            try:
+                match = re.fullmatch(r"/(.+)/([a-z]*)", find, re.S)
+                if not match:
+                    raise CPAMPContractError("configuration bundler alias regex is malformed")
+                body, flags = match.groups()
+                if any(flag not in "ims" for flag in flags):
+                    raise CPAMPContractError("configuration bundler alias regex flags are unverified")
+                check = re.compile(body, sum(
+                    ({"i": re.I, "m": re.M, "s": re.S}[flag] for flag in flags), 0))
+                if not check.search(module):
+                    return None
+            except re.error:
+                raise CPAMPContractError("configuration bundler alias regex is unverified") from None
+            selector = module
+        else:
+            raise CPAMPContractError("configuration bundler alias predicate is unverified")
+        return selector, fields.get("replacement", "")
+
     if value.startswith("{"):
         rows = [(_string(key) if key.startswith(("'", '"')) else key, expression)
                 for key, expression in _object(value).items()]
     else:
         for item in _split(value[1:-1]):
+            if item.strip().startswith("..."):
+                spread = item.strip()[3:].strip()
+                found = 0
+                for brace in (match.start() for match in re.finditer(r"\{", spread)):
+                    try:
+                        end = _end(spread, brace, "{")
+                        fields = _object(spread[brace:end])
+                    except CPAMPContractError:
+                        continue
+                    if "find" not in fields or "replacement" not in fields:
+                        continue
+                    parsed = parse_alias_fields(fields)
+                    if parsed:
+                        rows.append(parsed)
+                    found += 1
+                if not found:
+                    raise CPAMPContractError("configuration bundler alias spread is unverified")
+                continue
             fields = _object(item)
-            find = fields.get("find", "")
-            if find.startswith(("'", '"')):
-                selector = _string(find)
-            elif re.fullmatch(r"/\^[A-Za-z0-9_@./\\-]+\$/", find):
-                literal = find[2:-2].replace("\\/", "/")
-                if module != literal:
-                    continue
-                selector = module
-            else:
-                raise CPAMPContractError("configuration bundler alias predicate is unverified")
-            rows.append((selector, fields.get("replacement", "")))
+            parsed = parse_alias_fields(fields)
+            if parsed:
+                rows.append(parsed)
     for selector, expression in rows:
         if module != selector and not module.startswith(selector + "/"):
             continue
@@ -1257,8 +2126,18 @@ def _configuration_vite_targets(files, path, module, used):
     raise CPAMPContractError("configuration bundler alias has no bound consumer")
 
 
-def _configuration_vite_target(files, path, module, used):
-    targets = _configuration_vite_targets(files, path, module, used)
+def _configuration_vite_target(files, path, module, used, cache=None):
+    configuration = next(
+        (candidate for name in ("vite.config.ts", "vite.config.js", "vite.config.mts", "vite.config.mjs")
+         if (candidate := _configuration_ancestor(files, path, name)) is not None),
+        None)
+    key = (configuration, module)
+    if cache is not None and key in cache:
+        targets = cache[key]
+    else:
+        targets = _configuration_vite_targets(files, path, module, used)
+        if cache is not None:
+            cache[key] = targets
     if len(targets) != 1:
         raise CPAMPContractError("production declaration requires a singular source-bound build variant")
     return targets[0]

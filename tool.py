@@ -28,9 +28,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 try:
-    from urllib.parse import urlparse
+    from urllib.parse import urlparse, urlunparse
 except ImportError:
-    from urlparse import urlparse
+    from urlparse import urlparse, urlunparse
 
 # 并发执行器。**必须在这里全局导入**，不能只在某个函数内部 import ——
 # 这个文件里有三处用到线程池：
@@ -766,10 +766,106 @@ def mask(v):
 # =============================================================================
 # HTTP
 # =============================================================================
+_ERROR_HEADER_NAMES = frozenset(("x-cpa-version", "x-server-version", "retry-after"))
+_MAX_ERROR_HEADER_VALUE = 256
+
+
+class _ErrorHeaders(dict):
+    """Lowercase-keyed header snapshot that still supports HTTP-style lookups."""
+    def get(self, key, default=None):
+        return super(_ErrorHeaders, self).get(str(key).lower(), default)
+
+    def __getitem__(self, key):
+        return super(_ErrorHeaders, self).__getitem__(str(key).lower())
+
+    def __contains__(self, key):
+        return super(_ErrorHeaders, self).__contains__(str(key).lower())
+
+
+def _bounded_error_headers(headers):
+    """Keep only bounded, non-secret protocol headers from an HTTP error."""
+    try:
+        items = headers.items()
+    except (AttributeError, TypeError):
+        return _ErrorHeaders()
+    bounded = _ErrorHeaders()
+    for name, value in items:
+        key = str(name or "").strip().lower()
+        if key not in _ERROR_HEADER_NAMES or key in bounded:
+            continue
+        if isinstance(value, bytes):
+            value = value.decode("latin-1", "replace")
+        bounded[key] = str(value or "").strip()[:_MAX_ERROR_HEADER_VALUE]
+    return bounded
+
+
+def _redact_url_credentials(value):
+    """Render a URL without embedded userinfo; keep ordinary URLs unchanged."""
+    text = str(value or "")
+    try:
+        parsed = urlparse(text)
+        if parsed.username is None and parsed.password is None:
+            return text
+        host = parsed.hostname or ""
+        try:
+            port = parsed.port
+        except ValueError:
+            port = None
+    except (AttributeError, TypeError, ValueError):
+        return text
+    if ":" in host and not host.startswith("["):
+        host = "[%s]" % host
+    netloc = "[redacted]@%s%s" % (host, ":%d" % port if port is not None else "")
+    return urlunparse((parsed.scheme, netloc, parsed.path, parsed.params,
+                       parsed.query, parsed.fragment))
+
+
 class ApiError(Exception):
-    def __init__(self, status, body, url):
-        self.status, self.body, self.url = status, body, url
-        super(ApiError, self).__init__("HTTP %s %s" % (status, url))
+    def __init__(self, status, body, url, headers=None):
+        self.status, self.body, self.url = status, body, _redact_url_credentials(url)
+        self.headers = _bounded_error_headers(headers)
+        super(ApiError, self).__init__("HTTP %s %s" % (status, self.url))
+
+
+def _parse_cpa_version_number(value):
+    """Parse like Go strconv.Atoi: optional sign, ASCII digits, platform int range."""
+    if not value:
+        return None
+    sign = -1 if value[0] == "-" else 1
+    digits = value[1:] if value[0] in "+-" else value
+    if not digits or any(ch < "0" or ch > "9" for ch in digits):
+        return None
+    try:
+        number = sign * int(digits)
+    except ValueError:
+        return None
+    if number < -sys.maxsize - 1 or number > sys.maxsize:
+        return None
+    return number
+
+
+def _can_fallback_to_legacy_management(error):
+    """Allow legacy fallback only for route failures without an explicit CPA >= 8.2.
+
+    This mirrors CPAMP's server-side X-CPA-Version gate. A proxy's
+    X-Server-Version alone is deliberately not CPA version evidence.
+    """
+    if getattr(error, "status", None) not in (404, 405):
+        return False
+    headers = getattr(error, "headers", None) or {}
+    version = headers.get("x-cpa-version") or ""
+    text = str(version).strip().lower()
+    if text.startswith("v"):
+        text = text[1:]
+    major_text, dot, rest = text.partition(".")
+    if not dot:
+        return True
+    minor_text, _, _ = rest.partition(".")
+    major = _parse_cpa_version_number(major_text)
+    minor = _parse_cpa_version_number(minor_text)
+    if major is None or minor is None:
+        return True
+    return major < 8 or (major == 8 and minor < 2)
 
 
 class ProbeAuthorityRevoked(RuntimeError):
@@ -1013,12 +1109,13 @@ def _http(method, url, headers=None, body=None, timeout=None, retries=None,
                         _response_meta["invalid_encoding"] = True
                 return r.status, payload.decode("utf-8", "replace")
         except urllib.error.HTTPError as ex:
+            response_headers = _bounded_error_headers(ex.headers)
             try:
                 body_txt = ex.read().decode("utf-8", "replace")
             finally:
                 ex.close()
             if ex.code == 429 and _admin_request:
-                error = ApiError(ex.code, "管理接口限流", "<redacted>")
+                error = ApiError(ex.code, "管理接口限流", "<redacted>", response_headers)
                 error.retry_after = ex.headers.get("Retry-After") if ex.headers else None
                 raise error
             # 把 CF 的拦截翻译成人能看懂的话，否则只会看到一句 "error code: 1010"
@@ -1027,13 +1124,13 @@ def _http(method, url, headers=None, body=None, timeout=None, retries=None,
                                "被 Cloudflare 浏览器完整性检查拦截（error 1010）。"
                                "请在 settings.json 里把 user_agent 设成浏览器 UA，"
                                "或在 CF 上为本机 IP / 该路径放行。原文：" + body_txt[:120],
-                               url)
+                               url, response_headers)
             # 5xx / 429 值得再试；其余是请求本身的问题，立刻上报
             if ex.code in (429, 500, 502, 503, 504) and i < attempts - 1:
-                last = ApiError(ex.code, body_txt, url)
+                last = ApiError(ex.code, body_txt, url, response_headers)
                 time.sleep(1.5 * (i + 1))
                 continue
-            err = ApiError(ex.code, body_txt, url)
+            err = ApiError(ex.code, body_txt, url, response_headers)
             if ex.code in (429, 500, 502, 503, 504):
                 last = err
                 break          # 交给下面的代理兜底
@@ -1589,6 +1686,15 @@ class Sub2Api(object):
 # =============================================================================
 # CPA 配置读取（本地文件优先，否则联网）
 # =============================================================================
+def _normalize_cpa_management_base_url(value):
+    """Strip only a trailing v8/v0 management suffix, not other path segments."""
+    base = str(value or "").strip().rstrip("/")
+    for suffix in ("/v8/management", "/v0/management"):
+        if base.endswith(suffix):
+            return base[:-len(suffix)]
+    return base
+
+
 def fetch_cpa_text(s):
     path = project_path(s.get("config_path") or CONFIG_YAML)
     if os.path.exists(path):
@@ -1598,7 +1704,7 @@ def fetch_cpa_text(s):
         raise RuntimeError("本机 config.yaml 不存在；请用 --config 指定文件。")
     # 联网模式：需要密钥，尝试从 settings 或（若有）本地 config 抽取
     key = s.get("cpa_management_key") or ""
-    base = s.get("cpa_base_url", "").rstrip("/")
+    base = _normalize_cpa_management_base_url(s.get("cpa_base_url"))
     if not base or not key:
         raise RuntimeError(
             "既没有本地 config.yaml，也没有配置 CPA 联网密钥。\n"
@@ -1615,7 +1721,9 @@ def fetch_cpa_text(s):
     try:
         raw, meta = read_config("/v8/management/config.yaml?raw=true")
     except ApiError as error:
-        if error.status not in (404, 405):
+        # Only a route-level 404/405 from a CPA older than 8.2 may use /v0.
+        # An explicit 8.2+ header means built-in v0 routes are retired.
+        if not _can_fallback_to_legacy_management(error):
             raise
     else:
         expected = meta.get("file_sha256")

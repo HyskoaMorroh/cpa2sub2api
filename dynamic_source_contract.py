@@ -209,11 +209,13 @@ DEFAULT_SOURCES = {
         "internal/config/config_v8.go", "internal/registry/model_registry.go",
         "internal/registry/model_definitions.go", "internal/registry/model_updater.go",
         "internal/registry/models/models.json",
+        "sdk/cliproxy/modelcatalog/codex.go",
         "internal/runtime/executor/claude_executor.go",
         "internal/runtime/executor/helps/claude_upstream.go",
         "internal/runtime/executor/codex_executor_request.go",
         "internal/runtime/executor/openai_compat_executor.go",
         "sdk/cliproxy/service_models.go",
+        "sdk/cliproxy/modelcatalog/publication/routes.go",
         "sdk/cliproxy/auth/conductor_models.go",
         "sdk/cliproxy/auth/conductor_stream.go",
         "sdk/cliproxy/auth/response_model_rewriter.go"], "metadata_files": []},
@@ -254,7 +256,16 @@ DEFAULT_SOURCES = {
         "docs/llm-gateway.md": "https://code.claude.com/docs/en/llm-gateway.md"}},
     "cpamp": {"repo": "cpamp-hq/cpamp", "ref": "latest", "files": [
         "apps/web/src/services/api/configFile.ts", "apps/web/src/services/api/providers.ts",
+        "apps/web/src/services/api/v8Fallback.ts",
+        "apps/web/src/utils/openAIKeyEntries.ts",
         "apps/web/src/entities/config/sections.ts", "apps/web/src/hooks/useVisualConfig.ts"], "metadata_files": []},
+}
+
+OPTIONAL_SOURCE_FILES = {
+    ("cpa", "sdk/cliproxy/modelcatalog/codex.go"),
+    ("cpa", "sdk/cliproxy/modelcatalog/publication/routes.go"),
+    ("cpamp", "apps/web/src/services/api/v8Fallback.ts"),
+    ("cpamp", "apps/web/src/utils/openAIKeyEntries.ts"),
 }
 
 
@@ -998,6 +1009,73 @@ def _literals(text):
     return values
 
 
+def _codex_plan_embedding(definitions):
+    clean = _mask_comments(definitions)
+    matches = list(re.finditer(r"\btype\s+staticModelsJSON\s+struct\s*\{", clean))
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ContractError("CPA model catalogue schema is ambiguous")
+    body = _brace_body(clean, matches[0].end() - 1)
+    embedded = []
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped or "`" in line:
+            continue
+        embedded.append(stripped)
+    if not embedded:
+        return None
+    if len(embedded) != 1:
+        raise ContractError("CPA model catalogue embedding is ambiguous")
+    match = re.fullmatch(r"(?:[A-Za-z_]\w*\.)?CodexPlans\s*\[(.+)\]\s*", embedded[0])
+    if match is None:
+        raise ContractError("CPA model catalogue embedding is unrecognized")
+    arguments, depth, start = [], 0, 0
+    for index, char in enumerate(match.group(1)):
+        if char in "[(":
+            depth += 1
+        elif char in "])":
+            depth -= 1
+            if depth < 0:
+                raise ContractError("CPA model catalogue embedding is malformed")
+        elif char == "," and depth == 0:
+            arguments.append(match.group(1)[start:index].strip())
+            start = index + 1
+    arguments.append(match.group(1)[start:].strip())
+    if len(arguments) != 2 or any(not argument for argument in arguments):
+        raise ContractError("CPA model catalogue embedding is malformed")
+    return True
+
+
+def _codex_plan_fields(texts):
+    candidates = []
+    for path, text in texts.items():
+        clean = _mask_comments(text)
+        for match in re.finditer(r"\btype\s+CodexPlans\b[^{}]*?struct\s*\{", clean):
+            body = _brace_body(clean, match.end() - 1)
+            fields = {}
+            for line in body.splitlines():
+                if not line.strip():
+                    continue
+                if "`" not in line:
+                    raise ContractError("CPA CodexPlans field without a JSON tag")
+                item = re.fullmatch(r"\s*(\w+)(?:\s+([^`]+?))?\s*`([^`]+)`\s*", line)
+                if item is None:
+                    raise ContractError("unsupported CPA CodexPlans field declaration")
+                tags = dict(re.findall(r'(\w+):"([^"\n]*)"', item.group(3)))
+                raw_tag = tags.get("json", "")
+                name = raw_tag.split(",", 1)[0]
+                if not raw_tag or not name or name == "-":
+                    raise ContractError("CPA CodexPlans field lacks a JSON name")
+                if item.group(1) in fields or name in fields.values():
+                    raise ContractError("ambiguous CPA CodexPlans field")
+                fields[item.group(1)] = name
+            candidates.append((path, fields))
+    if len(candidates) != 1 or not candidates[0][1]:
+        raise ContractError("CPA CodexPlans schema is missing or ambiguous")
+    return candidates[0]
+
+
 def derive_model_catalog(texts, families):
     definitions_path = "internal/registry/model_definitions.go"
     data_path = "internal/registry/models/models.json"
@@ -1006,7 +1084,10 @@ def derive_model_catalog(texts, families):
     if not re.search(r"^//go:embed\s+models/models\.json\s*$", texts[updater_path], re.M):
         raise ContractError("CPA embedded model catalogue binding changed")
     schema = go_structs({definitions_path: definitions}, preferred_tag="json").get("registry.staticModelsJSON")
-    if not schema:
+    if schema is None:
+        raise ContractError("CPA model catalogue schema is unavailable")
+    embedded = _codex_plan_embedding(definitions)
+    if not schema and not embedded:
         raise ContractError("CPA model catalogue schema is unavailable")
     groups = _json(texts[data_path])
     for group, entries in groups.items():
@@ -1020,7 +1101,19 @@ def derive_model_catalog(texts, families):
             if entry["id"] in seen:
                 raise ContractError("duplicate CPA model catalogue identity: " + group)
             seen.add(entry["id"])
-    fields = {value["source_field"]: key for key, value in schema.items()}
+    fields = {}
+    source_files = [definitions_path, data_path, updater_path]
+    def add_fields(values, source_path=None):
+        for source_field, json_name in values.items():
+            if source_field in fields or json_name in fields.values():
+                raise ContractError("ambiguous CPA model catalogue field")
+            fields[source_field] = json_name
+        if source_path is not None:
+            source_files.append(source_path)
+    add_fields({value["source_field"]: key for key, value in schema.items()})
+    if embedded:
+        codex_path, plan_fields = _codex_plan_fields(texts)
+        add_fields(plan_fields, codex_path)
     getters = {}
     clean = _mask_comments(definitions)
     for match in re.finditer(r"func\s+(Get\w+Models)\([^)]*\)\s*\[\]\*ModelInfo\s*\{", clean):
@@ -1074,7 +1167,7 @@ def derive_model_catalog(texts, families):
             if group not in groups:
                 raise ContractError("CPA selected model catalogue group is missing: " + group)
             catalogue[section] = [{"name": item["id"]} for item in groups[group]]
-    return catalogue, {"source_files": [definitions_path, data_path, updater_path], "channels": channels,
+    return catalogue, {"source_files": source_files, "channels": channels,
         "scope": "reviewed embedded catalogue at the selected CPA source revision; runtime remote catalogue and account access are independent",
         "provider_access_verified": False, "remote_runtime_catalog_verified": False, "includes_runtime_added_builtins": False}
 
@@ -1092,8 +1185,21 @@ def _go_function_body(text, name):
 
 def derive_model_prefix(texts, structs, field_aliases, aliases):
     """Parse the source prefix algorithm for account conversion callers."""
-    prefix_file = "sdk/cliproxy/service_models.go"
-    body = _go_function_body(texts[prefix_file], "applyModelPrefixes")
+    definitions = []
+    for candidate in ("sdk/cliproxy/modelcatalog/publication/routes.go",
+                      "sdk/cliproxy/service_models.go"):
+        source = texts.get(candidate)
+        if not isinstance(source, str):
+            continue
+        clean = _mask_comments(source)
+        for function in ("ApplyModelPrefixes", "applyModelPrefixes"):
+            if re.search(r"\bfunc(?:\s+\([^)]*\))?\s+" + function + r"\s*\(",
+                         clean):
+                definitions.append((candidate, function))
+    if len(definitions) != 1:
+        raise ContractError("CPA model prefix function is missing or ambiguous")
+    prefix_file, function = definitions[0]
+    body = _go_function_body(texts[prefix_file], function)
     compact = re.sub(r"\s+", "", body)
     separator = re.search(r'clone\.ID\s*=\s*trimmedPrefix\s*\+\s*("(?:[^"\\]|\\.)*")\s*\+\s*baseID', body)
     idempotent_prefix = (
@@ -1105,19 +1211,23 @@ def derive_model_prefix(texts, structs, field_aliases, aliases):
     required_prefix = ("trimmedPrefix:=strings.TrimSpace(prefix)",
                        'iftrimmedPrefix==""||len(models)==0{returnmodels}',
                        "if_,exists:=seen[id];exists{return}", "seen[id]=struct{}{}",
-                       "out=append(out,model)", "addModel(&clone)")
+                       "out=append(out,model)")
     legacy_prefix = separator and "if!forceModelPrefix||trimmedPrefix==baseID{addModel(model)}" in compact
     # OAuth namespace IDs can reserve routes. Plain aliases in configured API-key
     # models do not set SourceModelID and keep the original first-winner order.
     reserved_separator = re.search(
         r'prefixedID\s*:=\s*trimmedPrefix\s*\+\s*("(?:[^"\\]|\\.)*")\s*\+\s*baseID\s*;?\s*'
         r'if\s+_,\s*exists\s*:=\s*explicitNames\[prefixedID\];\s*exists\s*\{\s*continue\s*\}\s*;?\s*'
-        r'clone\s*:=\s*cloneModelInfoForCatalogRoute\(model\)\s*;?\s*clone\.ID\s*=\s*prefixedID\b', body)
+        r'clone\s*:=\s*(?:cloneModelInfoForCatalogRoute|registry\.CloneModelInfo)\(model\)'
+        r'\s*;?\s*clone\.ID\s*=\s*prefixedID\b', body)
     reserves_source_ids = bool(reserved_separator and
         ('explicitNames:=make(map[string]struct{})if!forceModelPrefix{for_,model:=rangemodels{'
          'ifmodel!=nil&&model.SourceModelID!=""{explicitNames[strings.TrimSpace(model.ID)]=struct{}{}}}}') in compact
         and "if!forceModelPrefix||trimmedPrefix==baseID{addModel(model)}" in compact)
-    if not (legacy_prefix or idempotent_prefix or reserves_source_ids) or any(item not in compact for item in required_prefix):
+    adds_clone = "addModel(&clone)" in compact or "addModel(clone)" in compact
+    if (not (legacy_prefix or idempotent_prefix or reserves_source_ids)
+            or not adds_clone
+            or any(item not in compact for item in required_prefix)):
         raise ContractError("CPA model prefix algorithm is not recognized")
     separator = "/" if idempotent_prefix else json.loads((reserved_separator if reserves_source_ids else separator).group(1))
     force_fields = [field for field, value in structs.get("Config", {}).items()
@@ -1150,6 +1260,11 @@ def derive_model_routing(texts, structs, field_aliases, aliases):
         if stream == ("returnm.wrapStreamResultWithCancelAndAuthResolver(ctx,auth,nil,provider,resultModel,"
                       "routeModel,headers,buffered,remaining,aliasResult,ephemeralResult,opts,executionSeq,"
                       "cancelAttempt)"):
+            inner_stream = _go_function_body(texts[response_files[1]], "wrapStreamResultWithCancelAndAuthResolver")
+            stream = re.sub(r"\s+", "", inner_stream)
+        elif stream == ("returnm.wrapStreamResultWithCancelAndAuthResolver(ctx,auth,nil,provider,resultModel,"
+                        "routeModel,headers,buffered,remaining,aliasResult,ephemeralResult,opts,executionSeq,"
+                        "time.Time{},cancelAttempt)"):
             inner_stream = _go_function_body(texts[response_files[1]], "wrapStreamResultWithCancelAndAuthResolver")
             stream = re.sub(r"\s+", "", inner_stream)
     rewrite_source = texts[response_files[2]]
@@ -1390,6 +1505,119 @@ def reviewed_cpa_credential_roles(report):
         raise ContractError("CPA credential source role is unavailable") from None
 
 
+def _go_string_equality_literals(tokens, variable):
+    tokens = _go_strip_outer_parentheses(tokens)
+    if not tokens:
+        return None
+    values = []
+    for part in _go_split_tokens(tokens, "||"):
+        part = _go_strip_outer_parentheses(part)
+        if len(part) != 3 or part[0] != variable or part[1] != "==":
+            return None
+        value = _request_literal(part[2])
+        if not isinstance(value, str) or not value:
+            return None
+        values.append(value)
+    return values
+
+
+def _go_provider_field_rule(tokens, provider_variable, field_variable):
+    parts = _go_split_tokens(_go_strip_outer_parentheses(tokens), "&&")
+    if len(parts) != 2:
+        return None
+    providers = _go_string_equality_literals(parts[0], provider_variable)
+    fields = _go_string_equality_literals(parts[1], field_variable)
+    if providers is not None and fields is not None:
+        return providers, fields
+    fields = _go_string_equality_literals(parts[0], field_variable)
+    providers = _go_string_equality_literals(parts[1], provider_variable)
+    if providers is not None and fields is not None:
+        return providers, fields
+    return None
+
+
+def _derive_provider_group_fields(layout, families, sections):
+    from native_option_roles import _parameters
+    from source_compatibility import _end
+    if not re.search(r"\bfunc\s+IsAllowedV8GroupField\s*\(", _mask_comments(layout)):
+        return {}
+    try:
+        rows = _request_go_declarations(layout)
+    except Exception as error:
+        raise ContractError("CPA V8 group field function is not parsable") from error
+    functions = [row for row in rows.values()
+                 if row["kind"] == "func" and not row["receiver"]
+                 and row["name"] == "IsAllowedV8GroupField"]
+    if len(functions) != 1:
+        raise ContractError("CPA V8 group field function is missing or ambiguous")
+    parameters = _parameters(functions[0])
+    if len(parameters) != 2 or any(typ != "string" for _name, typ in parameters):
+        raise ContractError("CPA V8 group field function signature changed")
+    provider_variable, field_variable = parameters[0][0], parameters[1][0]
+    statements = [part for part in _go_split_tokens(functions[0]["body"], ";") if part]
+    if not statements:
+        raise ContractError("CPA V8 group field function is empty")
+    mapping, saw_return = {}, False
+    def add_rule(rule):
+        providers, fields = rule
+        for provider in providers:
+            mapping.setdefault(provider, set()).update(fields)
+    for index, statement in enumerate(statements):
+        if statement[0] == "if":
+            cursor = 1
+            while cursor < len(statement) and statement[cursor] != "{":
+                if statement[cursor] in ("(", "["):
+                    cursor = _end(statement, cursor)
+                cursor += 1
+            if cursor >= len(statement):
+                raise ContractError("CPA V8 group field condition is malformed")
+            end = _end(statement, cursor)
+            if end != len(statement) - 1:
+                raise ContractError("CPA V8 group field branch has unsupported syntax")
+            block = statement[cursor + 1:end]
+            if block[-1:] == (";",):
+                block = block[:-1]
+            if block != ("return", "true"):
+                raise ContractError("CPA V8 group field branch has unsupported result")
+            condition = _go_strip_outer_parentheses(statement[1:cursor])
+            if condition == ("sharedKeyFields", "[", field_variable, "]"):
+                continue
+            rule = _go_provider_field_rule(
+                statement[1:cursor], provider_variable, field_variable)
+            if rule is None:
+                raise ContractError("CPA V8 group field condition is unrecognized")
+            add_rule(rule)
+        elif statement[0] == "return":
+            if index != len(statements) - 1:
+                raise ContractError("CPA V8 group field function has unreachable branches")
+            saw_return = True
+            condition = statement[1:]
+            if condition == ("false",):
+                continue
+            rule = _go_provider_field_rule(condition, provider_variable, field_variable)
+            if rule is None:
+                raise ContractError("CPA V8 group field fallback condition is unrecognized")
+            add_rule(rule)
+        else:
+            raise ContractError("CPA V8 group field function has unsupported statement")
+    if not saw_return:
+        raise ContractError("CPA V8 group field function has no final return")
+    result = {provider: sorted(fields) for provider, fields in mapping.items()}
+    family_sections = {}
+    for section, family in families.items():
+        family_sections.setdefault(family, []).append(section)
+    for provider, fields in result.items():
+        if provider not in family_sections:
+            raise ContractError("CPA V8 group field provider is not a key family: " + provider)
+        for field in fields:
+            for section in family_sections[provider]:
+                if field not in sections[section]["fields"]:
+                    raise ContractError(
+                        "CPA V8 group field is absent from its legacy key struct: "
+                        + provider + "." + field)
+    return result
+
+
 def derive_cpa_layout(texts):
     structs = go_structs({p: t for p, t in texts.items() if p.endswith(".go") and ("/config/" in p or "/registry/" in p)})
     config = structs.get("Config")
@@ -1426,10 +1654,12 @@ def derive_cpa_layout(texts):
     metadata_fields = sorted(set(re.findall(r'deleteYAMLPath\((?:item|k),\s*"([^"]+)"\)', group_body)))
     if 'field == "connection-pool"' not in group_body or 'key.Content[i+1].Tag == "!!null"' not in group_body:
         raise ContractError("CPA canonical group inheritance source changed")
+    provider_group_fields = _derive_provider_group_fields(layout, families, sections)
     return {"managed_sections": sections, "structs": structs, "config_field_paths": paths,
             "canonical_field_paths": expanded, "canonical_paths": canonical, "canonical_aliases": aliases,
             "canonical_field_aliases": field_aliases, "group_metadata_fields": metadata_fields,
-            "key_families": families, "shared_group_fields": shared}
+            "key_families": families, "shared_group_fields": shared,
+            "provider_group_fields": provider_group_fields}
 
 
 def derive_cpa(texts):
@@ -1579,6 +1809,215 @@ def derive_model_metadata(texts):
     return result
 
 
+def _go_split_tokens(tokens, separator=","):
+    from source_compatibility import _end
+    parts, start, index = [], 0, 0
+    while index < len(tokens):
+        if tokens[index] in ("(", "[", "{"):
+            index = _end(tokens, index)
+        elif tokens[index] == separator:
+            parts.append(tuple(tokens[start:index]))
+            start = index + 1
+        index += 1
+    parts.append(tuple(tokens[start:]))
+    return parts
+
+
+def _go_strip_outer_parentheses(tokens):
+    from source_compatibility import _end
+    tokens = tuple(tokens)
+    while len(tokens) >= 2 and tokens[0] == "(" and _end(tokens, 0) == len(tokens) - 1:
+        tokens = tokens[1:-1]
+    return tokens
+
+
+def _go_top_level_if_blocks(tokens):
+    from source_compatibility import _end
+    result, depth, index = [], 0, 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "if" and depth == 0:
+            cursor = index + 1
+            condition_start = cursor
+            while cursor < len(tokens) and tokens[cursor] != "{":
+                if tokens[cursor] in ("(", "["):
+                    cursor = _end(tokens, cursor)
+                cursor += 1
+            if cursor < len(tokens):
+                end = _end(tokens, cursor)
+                result.append({
+                    "start": index, "condition": tuple(tokens[condition_start:cursor]),
+                    "block_start": cursor, "end": end, "block": tuple(tokens[cursor + 1:end]),
+                    "else": end + 1 < len(tokens) and tokens[end + 1] == "else",
+                })
+        if token == "{":
+            depth += 1
+        elif token == "}":
+            depth -= 1
+        index += 1
+    return result
+
+
+def _go_nonstream_replacement_proof(body, original_name, mapped_name):
+    calls = [call for call in _request_calls(body, positioned=True)
+             if call["callee"].rsplit(".", 1)[-1] == "replaceModelInResponseBody"]
+    if len(calls) != 1:
+        return False
+    call = calls[0]
+    arguments = call["arguments"]
+    if (len(arguments) != 3 or arguments[0] != ("body",)
+            or arguments[1] != (mapped_name,) or arguments[2] != (original_name,)):
+        return False
+    containing = [block for block in _go_top_level_if_blocks(body)
+                  if block["start"] < call["start"] < block["end"]]
+    if len(containing) != 1:
+        return False
+    block = containing[0]
+    if (block["else"]
+            or _go_strip_outer_parentheses(block["condition"])
+            != (original_name, "!=", mapped_name)):
+        return False
+    expected = ("body", "=") + tuple(body[call["start"]:call["end"] + 1])
+    actual = block["block"]
+    if actual[-1:] == (";",):
+        actual = actual[:-1]
+    return actual == expected
+
+
+def _go_struct_field_names(row):
+    names = set()
+    for part in _go_split_tokens(row["body"], ";"):
+        if not part:
+            continue
+        index, declared = 0, []
+        while index < len(part):
+            if not re.fullmatch(r"[A-Za-z_]\w*", part[index]):
+                return None
+            declared.append(part[index])
+            index += 1
+            if index < len(part) and part[index] == ",":
+                index += 1
+                continue
+            break
+        if index >= len(part):
+            return None
+        names.update(declared)
+    return names
+
+
+def _go_options_literal_fields(tokens, option_type, declared_fields):
+    from source_compatibility import _end
+    if len(tokens) < 2 or tokens[0] != option_type or tokens[1] != "{" or tokens[-1] != "}":
+        return None
+    fields = set()
+    for part in _go_split_tokens(tokens[2:-1], ","):
+        if not part:
+            continue
+        colon, index = None, 0
+        while index < len(part):
+            if part[index] in ("(", "[", "{"):
+                index = _end(part, index) + 1
+                continue
+            if part[index] == ":":
+                colon = index
+                break
+            index += 1
+        if colon is None or len(part[:colon]) != 1 or colon + 1 >= len(part):
+            return None
+        key = part[0]
+        if not re.fullmatch(r"[A-Za-z_]\w*", key) or key not in declared_fields:
+            return None
+        fields.add(key)
+    return fields
+
+
+def _go_option_bypasses_replacement(body, option_variable, option_fields, replacement_start):
+    def mentions_option(tokens):
+        for index in range(len(tokens) - 2):
+            if (tokens[index] == option_variable and tokens[index + 1] == "."
+                    and tokens[index + 2] in option_fields):
+                return True
+        return False
+    def direct_return(tokens):
+        depth = 0
+        for token in tokens:
+            if token == "{":
+                depth += 1
+            elif token == "}":
+                depth -= 1
+            elif token == "return" and depth == 0:
+                return True
+        return False
+    for block in _go_top_level_if_blocks(body):
+        if block["end"] >= replacement_start:
+            continue
+        if ((mentions_option(block["condition"]) or mentions_option(block["block"]))
+                and direct_return(block["block"])):
+            return True
+    return False
+
+
+def _go_nonstream_wrapper_proof(wrapper, declarations, original_name, mapped_name):
+    from native_option_roles import _parameters
+    body = wrapper["body"]
+    if not body or body[0] != "return":
+        return False
+    calls = _request_calls(body, positioned=True)
+    complete = [call for call in calls
+                if call["start"] == 1 and call["end"] == len(body) - 1]
+    if len(complete) != 1:
+        return False
+    call = complete[0]
+    callee = call["callee"].split(".")
+    if (len(callee) != 2 or callee[0] != wrapper["receiver_name"]
+            or not re.fullmatch(r"[A-Za-z_]\w*", callee[1])):
+        return False
+    helpers = [row for row in declarations.values()
+               if row["kind"] == "func" and row["receiver"] == wrapper["receiver"]
+               and row["name"] == callee[1]]
+    if len(helpers) != 1:
+        return False
+    helper = helpers[0]
+    wrapper_parameters = _parameters(wrapper)
+    helper_parameters = _parameters(helper)
+    if (len(helper_parameters) != len(wrapper_parameters) + 1
+            or len(call["arguments"]) != len(helper_parameters)):
+        return False
+    for index, (name, _typ) in enumerate(wrapper_parameters):
+        if call["arguments"][index] != (name,):
+            return False
+    option_type = helper_parameters[-1][1]
+    if not re.fullmatch(r"[A-Za-z_]\w*", option_type):
+        return False
+    option_rows = [row for row in declarations.values()
+                   if row["kind"] == "type" and row["name"] == option_type]
+    if len(option_rows) != 1 or "struct" not in option_rows[0]["header"]:
+        return False
+    declared_fields = _go_struct_field_names(option_rows[0])
+    option_fields = (None if declared_fields is None
+                     else _go_options_literal_fields(
+                         call["arguments"][-1], option_type, declared_fields))
+    if option_fields is None:
+        return False
+    original_positions = [index for index, (name, _typ) in enumerate(wrapper_parameters)
+                          if name == original_name]
+    mapped_positions = [index for index, (name, _typ) in enumerate(wrapper_parameters)
+                        if name == mapped_name]
+    if len(original_positions) != 1 or len(mapped_positions) != 1:
+        return False
+    helper_original = helper_parameters[original_positions[0]][0]
+    helper_mapped = helper_parameters[mapped_positions[0]][0]
+    if not _go_nonstream_replacement_proof(helper["body"], helper_original, helper_mapped):
+        return False
+    replacement_calls = [item for item in _request_calls(helper["body"], positioned=True)
+                         if item["callee"].rsplit(".", 1)[-1] == "replaceModelInResponseBody"]
+    if len(replacement_calls) != 1:
+        return False
+    return not _go_option_bypasses_replacement(
+        helper["body"], helper_parameters[-1][0], option_fields,
+        replacement_calls[0]["start"])
+
+
 def derive_native_openai_response_mapping(texts):
     source_files = ["backend/internal/service/openai_gateway_forward.go",
                     "backend/internal/service/openai_gateway_response_handling.go",
@@ -1592,7 +2031,22 @@ def derive_native_openai_response_mapping(texts):
     sse_match = re.search(r"range\s*\[\]string\s*\{", sse_body)
     sse_paths = re.findall(r'"([^"\\]*)"', _brace_body(sse_body, sse_match.end() - 1)) if sse_match else []
     stream = re.sub(r"\s+", "", _go_function_body(responses, "handleStreamingResponseWithReasoning"))
-    normal = re.sub(r"\s+", "", _go_function_body(responses, "handleNonStreamingResponse"))
+    response_declarations = _request_go_declarations(responses)
+    normal_rows = [row for row in response_declarations.values()
+                   if row["kind"] == "func" and row["receiver"] == "OpenAIGatewayService"
+                   and row["name"] == "handleNonStreamingResponse"]
+    request_declarations = _request_go_declarations(request)
+    replace_rows = [row for row in request_declarations.values()
+                    if row["kind"] == "func" and row["name"] == "replaceModelInResponseBody"]
+    from native_option_roles import _parameters
+    replace_parameters = ([name for name, _typ in _parameters(replace_rows[0])]
+                          if len(replace_rows) == 1 else [])
+    mapping_proven = (
+        len(normal_rows) == 1
+        and replace_parameters == ["body", "fromModel", "toModel"]
+        and (_go_nonstream_replacement_proof(normal_rows[0]["body"], "originalModel", "mappedModel")
+             or _go_nonstream_wrapper_proof(normal_rows[0], response_declarations,
+                                            "originalModel", "mappedModel")))
     passthrough = re.search(r"if\s+passthroughEnabled\s*\{", body)
     if (not json_paths or not sse_paths or not passthrough
             or "return s.forwardOpenAIPassthrough(" not in _brace_body(body, passthrough.end() - 1)
@@ -1600,7 +2054,7 @@ def derive_native_openai_response_mapping(texts):
             or "s.handleStreamingResponseWithReasoning(ctx,resp,c,account,startTime,originalModel,upstreamModel," not in compact
             or "s.handleNonStreamingResponse(ctx,resp,c,account,originalModel,upstreamModel)" not in compact
             or "s.replaceModelInSSELine(line,mappedModel,originalModel)" not in stream
-            or "s.replaceModelInResponseBody(body,mappedModel,originalModel)" not in normal):
+            or not mapping_proven):
         raise ContractError("Sub2API ordinary OpenAI response model mapping is unavailable")
     return {"verified": True, "requires_passthrough": False, "rewrites_all_mapped_models": True,
             "json_paths": list(dict.fromkeys(json_paths)), "sse_paths": list(dict.fromkeys(sse_paths)),
@@ -2496,7 +2950,9 @@ def derive(kind, texts):
                 digest=seed.get("files",{}).get(hint)
                 matches=[p for p,value in source_hashes.items() if digest and value==digest]
                 if len(matches)==1:path=matches[0]
-            if path is None:raise ContractError("schema role missing or ambiguous after source move: "+hint)
+            if path is None:
+                if (kind,hint) in OPTIONAL_SOURCE_FILES:continue
+                raise ContractError("schema role missing or ambiguous after source move: "+hint)
             selected[hint]=texts[path];source_bindings[hint]=path
         texts=selected
     def bind_paths(value):
@@ -5517,6 +5973,27 @@ def validate_document(document, report):
     except (KeyError, TypeError):
         return ["CPA authoritative schema is unavailable; account fields are unverified"]
     errors = []
+    provider_group_fields = derived.get("provider_group_fields", {})
+    if provider_group_fields is None:
+        provider_group_fields = {}
+    if (not isinstance(provider_group_fields, dict)
+            or any(not isinstance(provider, str) or not isinstance(fields, list)
+                   or any(not isinstance(field, str) or not field for field in fields)
+                   for provider, fields in provider_group_fields.items())):
+        return ["CPA provider group field mapping is unavailable"]
+    provider_named_types = set()
+    for provider, field_names in provider_group_fields.items():
+        for section_name, family in derived["key_families"].items():
+            if family != provider:
+                continue
+            descriptor = sections.get(section_name)
+            if not isinstance(descriptor, dict):
+                continue
+            for field_name in field_names:
+                typ = descriptor["fields"].get(field_name, {}).get("type", "")
+                name = re.sub(r"^(?:\[\]|\*)+", "", typ)
+                if name not in structs and re.search(r"(?:^|\.)[A-Z]", name):
+                    provider_named_types.add(name)
     root_fields = set(structs.get("Config", {}))
     for path in list(derived.get("canonical_field_paths", {})) + list(derived.get("canonical_aliases", {})) + list(derived.get("canonical_aliases", {}).values()):
         root_fields.add(path.split(".", 1)[0])
@@ -5570,7 +6047,11 @@ def validate_document(document, report):
                 elif child is not None:
                     visit(child, structs[name], path + "." + key)
             elif not typ.startswith("map[") and re.search(r"(?:^|\.)[A-Z]", name):
-                errors.append(path + "." + key + ": named source type is unresolved")
+                if name in provider_named_types:
+                    if child is not None and not isinstance(child, (bool, int, float, str)):
+                        errors.append(path + "." + key + ": expected scalar for named source type")
+                else:
+                    errors.append(path + "." + key + ": named source type is unresolved")
             else:
                 primitive(child, typ, path + "." + key)
     for section, descriptor in sections.items():
@@ -5597,7 +6078,17 @@ def validate_document(document, report):
                 if not isinstance(group, dict) or not isinstance(group.get("keys"), list):
                     errors.append(path + ": group keys must be a list")
                     continue
-                fields = dict(descriptor["fields"]) if family == "openai-compatibility" else {key: descriptor["fields"].get(key, {"type": "string"}) for key in derived["shared_group_fields"] + ["name", "base-url"]}
+                provider_fields = provider_group_fields.get(family, [])
+                fields = dict(descriptor["fields"]) if family == "openai-compatibility" else {
+                    key: descriptor["fields"].get(key, {"type": "string"})
+                    for key in derived["shared_group_fields"] + ["name", "base-url"]
+                }
+                if family != "openai-compatibility":
+                    for field in provider_fields:
+                        if field not in descriptor["fields"]:
+                            errors.append(path + ": provider group field schema is unresolved")
+                        else:
+                            fields[field] = descriptor["fields"][field]
                 fields.update({key: {"type": "any"} for key in derived.get("group_metadata_fields", [])})
                 visit({k: v for k, v in group.items() if k != "keys"}, fields, path)
                 key_fields = {key: val for key, val in descriptor["fields"].items() if key != "base-url"}
@@ -5668,7 +6159,10 @@ def normalize_document(document, report):
                     entries.append(item)
                     continue
                 for key in group["keys"]:
-                    item = {field: copy.deepcopy(value) for field, value in group.items() if field == "base-url" or field in derived["shared_group_fields"]}
+                    inherited_fields = set(derived["shared_group_fields"])
+                    inherited_fields.update(derived.get("provider_group_fields", {}).get(family, []))
+                    item = {field: copy.deepcopy(value) for field, value in group.items()
+                            if field == "base-url" or field in inherited_fields}
                     for field, value in key.items():
                         if field in metadata or value is None:
                             continue

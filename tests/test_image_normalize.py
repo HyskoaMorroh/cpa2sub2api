@@ -19,6 +19,81 @@ def sample_png(size, mode="RGB"):
 
 
 class ImageNormalizeTests(unittest.TestCase):
+    def test_provider_denials_veto_image_replay_before_matching_limits(self):
+        error = {"message": "Maximum image size is 17 KiB per image"}
+        causes = [{"status": status} for status in (401, "402", 403, "429")]
+        causes.extend([{"code": "payment_required"}, {"code": "permission_error"},
+                       {"type": "subscription_error"}])
+        for cause in causes:
+            with self.subTest(cause=cause):
+                self.assertIsNone(_image_limit_from_error(json.dumps({"error": error, "cause": cause}).encode()))
+                self.assertEqual(_image_limit_from_error(json.dumps({"error": error, "metadata": cause}).encode()), 17408)
+
+    def test_qualified_image_limits_require_an_enforced_single_image_cap(self):
+        for text, cap in (
+                ('Maximum image size is 16 KiB. Payment required.', None),
+                ('图片最大为16 KiB，所有附件加起来', None),
+                ('图片限制为16 KiB，现已放开', None),
+                ('图片最大为16 KiB，这只是个例子', None),
+                ('Maximum image size is 16 KiB (payment_required)', None),
+                ('Image size limit is 16 KiB per 60 seconds', None),
+                ('Maximum image size is 16 KiB per 10 requests', None),
+                ('Maximum image size is 16 KiB for 4 images', None),
+                ('Maximum image size is 16 KiB / 3 uploads', None),
+                ('Maximum image size is 16 KiB every 5 mins', None),
+                ('单张图片限制为 16 KiB，每 10 秒', None),
+                ('单张图片限制为 16 KiB，当前渠道无大小限制', None),
+                ('单张图片限制为 16 KiB，当前渠道不设限', None),
+                ('单张图片限制为 16 KiB，已豁免', None),
+                ('图片上限为 16 KiB，每 3 张图片', None),
+                ('Maximum image size is 16 KiB (ignored)', None),
+                ('Maximum image size is 16 KiB (informational only)', None),
+                ('Maximum image size is 16 KiB. Enforcement is off.', None),
+                ('Maximum image size is 16 KiB (exempt)', None),
+                ('Maximum image size is 16 KiB per 50 API calls', None),
+                ('Maximum image size is 16 KiB for both images', None),
+                ('Maximum image size is 16 KiB per 5s', None),
+                ('Maximum image size is 16 KiB for this request', None),
+                ('Maximum image size is 16 KiB for the whole payload', None),
+                ('Image size limit is 16 KiB', 16384),
+                ('Maximum image size is 16 KiB / image', 16384),
+                ('Maximum image size is 16 KiB per image', 16384),
+                ('Maximum image size is 16 KiB for images', 16384),
+                ('图片上限为 16 KiB，每 1 张图片', 16384),
+                ('图片上限为 16 KiB，每一张', 16384),
+                ('Maximum image size is 16 KiB for multiple images', None),
+                ('此图片超过 20 KiB，实际限制为 16 KiB', 16384),
+                ('The image is 20 KiB, the actual per-image limit is 16 KiB.', 16384),
+                ('model rejects images larger than 16384 bytes (got 49353 bytes)', 16384),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(_image_limit_from_error(text.encode()), cap)
+                body = json.dumps({"error": {"message": text}}, ensure_ascii=False).encode()
+                self.assertEqual(_image_limit_from_error(body), cap)
+
+    def test_qualified_limits_do_not_reencode_or_replay_inline_content(self):
+        from official_cpa_runtime import _image_retry_body
+        picture = sample_png(128)
+        self.assertGreater(len(picture), 16384)
+        data = "data:image/png;base64," + base64.b64encode(picture).decode()
+        part = {"type": "input_image", "image_url": data}
+        body = json.dumps({"input": [{"role": "user", "content": [part]}]}).encode()
+        for reason in ("Image size limit is 16 KiB per 60 seconds", "Maximum image size is 16 KiB for 4 images",
+                       "单张图片限制为 16 KiB，当前渠道无大小限制", "Maximum image size is 16 KiB (ignored)",
+                       'Maximum image size is 16 KiB. Payment required.',
+                       '图片最大为16 KiB，所有附件加起来',
+                       '图片限制为16 KiB，现已放开',
+                       '图片最大为16 KiB，这只是个例子',
+                       'Maximum image size is 16 KiB (payment_required)',
+                       "Maximum request size 30 MB", "Maximum image size 16 KiB (exempt)"):
+            with self.subTest(reason=reason):
+                self.assertIsNone(_image_retry_body(body, reason=reason.encode()))
+                self.assertEqual(json.loads(body)["input"][0]["content"][0]["image_url"], data)
+        reduced = _image_retry_body(body, reason=b"Maximum image size is 16 KiB per image")
+        encoded = json.loads(reduced)["input"][0]["content"][0]["image_url"]
+        self.assertLessEqual(len(base64.b64decode(encoded.split(",")[1])), 16384)
+        self.assertIsNone(_image_retry_body(reduced, reason=b"Maximum image size is 16 KiB per image"))
+
     def test_default_is_passthrough_and_keeps_compatibility_constant(self):
         raw = sample_png(600)
         self.assertGreater(len(raw), image_normalize.MAX_IMAGE_BYTES)
@@ -415,6 +490,32 @@ class ImageNormalizeTests(unittest.TestCase):
         ):
             with self.subTest(message=message):
                 self.assertIsNone(_image_limit_from_error(message.encode()))
+
+
+    def test_strict_single_image_equality_only_changes_the_retry_ceiling(self):
+        from official_cpa_runtime import _image_retry_body
+        raw = sample_png(128)
+        limit = len(raw)
+        url = 'data:image/png;base64,' + base64.b64encode(raw).decode()
+        part = {'type': 'input_image', 'image_url': url}
+        body = json.dumps({'input': [{'role': 'user', 'content': [part]}]}).encode()
+        for cue in ('Image must be less than', 'Image must be smaller than', 'Image must be below',
+                    'Each image must be under', '单张图片必须小于', 'Image must be <', '图片必须小于：'):
+            message = f'{cue} {limit} bytes'
+            with self.subTest(cue=cue):
+                self.assertEqual(_image_limit_from_error(message.encode()), limit)
+                rewritten = _image_retry_body(body, reason=json.dumps({'error': {'message': message}}))
+                self.assertIsNotNone(rewritten)
+                data = json.loads(rewritten)['input'][0]['content'][0]['image_url']
+                self.assertLess(len(base64.b64decode(data.split(',')[1])), limit)
+        for cue in ('Image must be at most', 'Image must be <=', 'Image must be ≤', '图片不得超过'):
+            self.assertIsNone(_image_retry_body(body, reason=f'{cue} {limit} bytes'))
+        self.assertIsNone(_image_retry_body(body, reason=f'Image must be below {limit}.2 bytes'))
+        self.assertIsNone(_image_retry_body(body, reason=f'Image must be under {limit} bytes per request'))
+        self.assertEqual(_image_limit_from_error(b'Image must be under 1.001 MB', for_retry=True), 1000999)
+        self.assertEqual(_image_limit_from_error(b'Image must be below 1.000000001 MiB', for_retry=True), 1048576)
+        self.assertEqual(_image_limit_from_error(b'Image must be below 16.000000000000000000000000001 KiB', for_retry=True), 16384)
+        self.assertIsNone(_image_limit_from_error(b'Image must be below 1 byte', for_retry=True))
 
     def test_image_retry_keeps_limit_and_reason_call_contracts(self):
         import json

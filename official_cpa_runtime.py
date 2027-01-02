@@ -69,7 +69,7 @@ _IMAGE_LIMIT_PATTERNS = tuple(re.compile(pattern, re.I) for pattern in (
     rf"\b{_IMAGE_LIMIT_SCOPE}\b(?:\s+is)?\s+{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}",
     rf"\b{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_SCOPE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}",
     rf"\b{_IMAGE_LIMIT_CUE}\b{_IMAGE_LIMIT_LINK}{_IMAGE_LIMIT_VALUE}\s+(?:for\s+)?(?:per[\s_/-]*image|each[\s_-]+image)\b",
-    rf"\b{_IMAGE_LIMIT_SCOPE}\b\s+must\s+be\s*(?:<=|≤)\s*{_IMAGE_LIMIT_VALUE}",
+    rf"\b{_IMAGE_LIMIT_SCOPE}\b\s+must\s+be\s*(?:<=|≤|<)\s*{_IMAGE_LIMIT_VALUE}",
     rf"(?:每张|单张|每个|单个)?(?:图片|图像)(?:文件)?(?:大小|尺寸大小)?(?:最大(?:允许)?(?:限制|大小)?|上限|不能超过|不得超过|不超过|不能大于|不得大于|超过|大于|限制为|必须小于)(?:为|是|不超过)?[：:\s]*{_IMAGE_LIMIT_VALUE}",
 ))
 _IMAGE_LIMIT_FACTORS = {
@@ -104,6 +104,14 @@ _COMPETING_REJECTION = re.compile(
     r'upstream_stream_duration_exceeded|upstream response exceeded the maximum stream duration|'
     r'upstream (?:http/2|http2) stream failed|upstream_(?:idle_timeout|aborted)|stream disconnected', re.I)
 _IMAGE_AMBIGUOUS = re.compile(
+    r'payment[ _-]+required|payment[ _-]+failed|insufficient[ _-]+funds|(?:需要|要求|请先)(?:付款|付费|支付|充值)|(?:余额|费用)不足|'
+    r'(?:全部|所有|多个|多张|本批|本次)(?:的)?(?:附件|文件|图片|图像|上传内容)|(?:加起来|相加|合起来|累加|汇总|合算|总和|总量)|'
+    r'(?:现已|已经|已|现|本次)(?:放开|解除|不再执行|停用|撤销)(?:限制)?|仅(?:为|供)(?:举例|示意|演示)|(?:例子|举例|示例|范例|示意值)|'
+    r'(?:\b(?:per|for|each|every|within|over)[\s_-]+|/\s*)(?:(?:the|this|that|all|a|an|both|each|entire|whole|single|api|file|last|next|rolling)[\s_-]+){0,4}(?:[0-9][0-9,.]{0,16}[\s_-]*(?:api[\s_-]+)?|(?:two|three|four|five|six|seven|eight|nine|ten)[\s_-]+)?'
+    r'(?:users?|organi[sz]ations?|orgs?|projects?|keys?|tenants?|workspaces?|teams?|devices?|ips?|groups?|messages?|requests?|batches|batch|accounts?|sessions?|conversations?|clients?|calls?|uploads?|payloads?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|ms|s|secs?|mins?|hrs?|h)(?![a-z])|(?:\b(?:per|for|each|every|within|over)[\s_-]+|/\s*)(?:(?:the|this|that|a|an|each|entire|whole|single|api|file|last|next|rolling)[\s_-]+){0,4}(?:[0-9][0-9,.]{0,16}|two|three|four|five|six|seven|eight|nine|ten|multiple|several|all|both)[\s_-]*(?:images|files|pictures|attachments)(?![a-z])|'
+    r'\b(?:ignored|exempt(?:ed|ion)?|informational(?:[ _-]only)?|non[ _-]?binding|(?:enforcement|(?:this[ _-]+)?limit)[ _-]+(?:is[ _-]+)?off)\b|'
+    r'(?:/\s*|每(?:隔)?\s*)(?![1一]\s*张)[0-9一二三四五六七八九十百千万两,.]{1,16}\s*(?:毫秒|秒|分(?:钟)?|小时|天|日|周|月|年|张|个请求|条消息|次|个用户)|'
+    r'(?:没有|无|不设|不受)(?:单张)?(?:图片|图像)?(?:文件)?(?:大小|容量|字节数)?(?:上限|限制)|不设限|豁免|仅作说明|仅供告知|(?:限制|上限)(?:已被|被|已)?忽略|'
     r'(?:\b(?:per|for|each|every)[\s_-]+|/\s*)(?:(?:the|all|each|entire|whole|single|api|file)[\s_-]+){0,3}'
     r'(?:users?|organi[sz]ations?|orgs?|projects?|keys?|tenants?|workspaces?|teams?|devices?|ips?|groups?|'
     r'messages?|requests?|batches|batch|accounts?|sessions?|conversations?|clients?|calls?|uploads?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)(?![a-z])|'
@@ -139,6 +147,22 @@ def _replay_json(raw):
     return json.loads(raw, object_pairs_hook=unique, parse_constant=reject_constant)
 
 
+def _provider_rejection(item):
+    # Only fields carried by ordinary upstream error envelopes are evidence
+    # here. Sub2API Ops fields (is_business_limited, upstream_error_code, ...)
+    # are not part of this runtime's CLIProxyAPI-facing response contract.
+    for key in ('code', 'type', 'status', 'http_status', 'status_code', 'reason'):
+        code = item.get(key)
+        if not isinstance(code, (int, str)):
+            continue
+        code = str(code).lower().strip()
+        if (code in ('401', '402', '403', '429')
+                or re.fullmatch(r'payment[ _-](?:required|failed)|insufficient[ _-]funds|subscription_error|permission_error', code)
+                or _COMPETING_REJECTION.search(code)):
+            return True
+    return False
+
+
 def _replay_conflict(value, *, image=False):
     """Check the entire error envelope before extracting just one message."""
     if not isinstance(value, dict):
@@ -164,7 +188,9 @@ def _replay_conflict(value, *, image=False):
             continue
         pending.extend(item[key] for key in ('response', 'error', 'errors', 'cause', 'detail', 'details', 'inner_error', 'incomplete_details')
                        if isinstance(item.get(key), (list, dict, str)))
-        if any(str(item.get(key)) in ('401', '403', '429') for key in ('status', 'status_code', 'http_status', 'code')):
+        if _provider_rejection(item):
+            return True
+        if any(str(item.get(key)) in ('401', '402', '403', '429') for key in ('status', 'status_code', 'http_status', 'code')):
             return True
         event_type = item.get('type')
         if (isinstance(event_type, str) and event_type.startswith('response.')
@@ -178,7 +204,7 @@ def _replay_conflict(value, *, image=False):
                        and text_config.get('verbosity') in (None, 'low', 'medium', 'high'))
         if ((text_config and not format_only) or any(item.get(key) for key in (
                 'output', 'output_text', 'choices', 'delta', 'tool_calls', 'item', 'refusal', 'content', 'part', 'result', 'tool_call', 'function_call'))
-                or item.get('status') in ('completed', 'incomplete', 'cancelled', 'canceled', 'done', 401, 403, 429)
+                or item.get('status') in ('completed', 'incomplete', 'cancelled', 'canceled', 'done', 401, 402, 403, 429)
                 or item.get('type') in ('response.completed', 'response.incomplete', 'response.done',
                                         'response.cancelled', 'response.canceled')
                 or (isinstance(usage, dict) and any(usage.get(key) not in (None, 0, '0')
@@ -220,7 +246,15 @@ def _error_message_text(value, *, strict=False, image=True):
     return ''
 
 
-def _image_limit_from_error(body: bytes) -> int | None:
+def _scaled_image_bytes(number, unit):
+    # Decimal's default precision may round a tiny fractional byte to equality.
+    from decimal import localcontext
+    with localcontext() as ctx:
+        ctx.prec = len(number.as_tuple().digits) + 16
+        return number * _IMAGE_LIMIT_FACTORS[unit]
+
+
+def _image_limit_from_error(body: bytes, *, for_retry=False) -> int | None:
     """Read only an explicitly rejected per-image byte cap, never an observed size."""
     if not isinstance(body, bytes) or len(body) > _ERROR_PREFIX_BYTES:
         return None
@@ -241,7 +275,7 @@ def _image_limit_from_error(body: bytes) -> int | None:
     if not text or _COMPETING_REJECTION.search(text) or _ambiguous_image_scope(text):
         return None
     text, figures = _image_size_evidence(text)
-    return _confirmed_image_limit(text, figures)
+    return _confirmed_image_limit(text, figures, for_retry=for_retry)
 
 
 def _image_size_evidence(text):
@@ -260,12 +294,12 @@ def _image_size_evidence(text):
     stripped = re.sub(
         rf"(?:\b(?:received|got|actual (?:file )?size(?: is)?)|当前图片(?:大小)?为|实际大小(?:为|是)?)\s*[:：]?\s*{_IMAGE_LIMIT_VALUE}",
         '', text, flags=re.I)
-    figures = {Decimal(match['number'].replace(',', '')) * _IMAGE_LIMIT_FACTORS[match['unit'].lower()]
+    figures = {_scaled_image_bytes(Decimal(match['number'].replace(',', '')), match['unit'].lower())
                for match in re.finditer(_IMAGE_LIMIT_VALUE, stripped, re.I)}
     return text, figures
 
 
-def _confirmed_image_limit(text, figures):
+def _confirmed_image_limit(text, figures, *, for_retry=False):
     if len(figures) != 1:
         return None
     limits = set()
@@ -276,7 +310,14 @@ def _confirmed_image_limit(text, figures):
                     group = match.groupdict()
                     number = Decimal(group['number'].replace(',', ''))
                     unit = group['unit'].lower()
-                    limit = int(number * _IMAGE_LIMIT_FACTORS[unit])
+                    size = _scaled_image_bytes(number, unit)
+                    limit = int(size)
+                    # Keep the advertised size for observation. The retry image
+                    # must also fit strict inequalities at an exact byte boundary.
+                    if for_retry and size == limit and re.search(
+                            r"\bmust\s+be\s*(?:under\b|below\b|(?:less|smaller)\s+than\b|<(?![=]))|必须小于",
+                            match.group(0), re.I):
+                        limit -= 1
                 except (InvalidOperation, KeyError, ValueError, OverflowError):
                     continue
                 if 0 < limit <= 2**63 - 1:
@@ -304,7 +345,7 @@ def _sse_event_parts(event_bytes: bytes) -> tuple[str, bytes, str]:
 async def _peek_sse_image_limit(upstream):
     """Buffer a bounded pre-content SSE prefix to detect an explicit image cap."""
     prefix, reason = await _peek_image_error(upstream)
-    return _image_limit_from_error(reason), prefix
+    return _image_limit_from_error(reason, for_retry=True), prefix
 
 
 
@@ -468,7 +509,7 @@ def _image_retry_body(body, limit=None, *, reason=None):
             return unchanged
         limit = reason
     if isinstance(limit, (str, bytes, bytearray)):
-        limit = _image_limit_from_error(limit.encode('utf-8') if isinstance(limit, str) else bytes(limit))
+        limit = _image_limit_from_error(limit.encode('utf-8') if isinstance(limit, str) else bytes(limit), for_retry=True)
     if type(limit) is not int or limit <= 0 or image_normalize is None:
         return unchanged
     try:
@@ -974,7 +1015,7 @@ class _FallbackCompletion:
 
     def _inspect(self, payload, event=''):
         try:
-            value = json.loads(payload)
+            value = _replay_json(payload)
         except (ValueError, RecursionError):
             self.valid = False
             return
@@ -982,7 +1023,8 @@ class _FallbackCompletion:
             self.valid = False
             return
         response = value.get('response', {})
-        if not isinstance(response, dict) or any(obj.get('error') or obj.get('incomplete_details') for obj in (value, response)):
+        if not isinstance(response, dict) or any(obj.get('error') is not None or obj.get('incomplete_details') is not None
+                                                 for obj in (value, response)):
             self.valid = False
             return
         declared = value.get('type', '')

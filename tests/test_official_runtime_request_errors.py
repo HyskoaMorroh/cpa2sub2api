@@ -215,6 +215,27 @@ class InvalidRuntimeRequestTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(b"response.failed", streamed[0])
             self.assertEqual(service.active, 0)
 
+    async def test_sse_image_probe_preserves_strict_limit_when_preparing_the_retry(self):
+        for phrase, expected in [('must be less than', 16515), ('must be <=', 16516), ('must be under', 16515)]:
+            message = f'Image {phrase} 16516 bytes'
+            frame = ('data: ' + json.dumps({'type': 'response.failed', 'response': {'status': 'failed',
+                'error': {'message': message}}}) + '\n\n').encode()
+            class Content:
+                def __init__(self):
+                    self.buffer = frame
+
+                async def read(self, n):
+                    chunk, self.buffer = self.buffer[:n], self.buffer[n:]
+                    return chunk
+
+                def at_eof(self):
+                    return not self.buffer
+
+            stream = SimpleNamespace(status=200, headers={'Content-Type':'text/event-stream'}, content=Content())
+            limit, prefix = await runtime._peek_sse_image_limit(stream)
+            self.assertEqual(prefix, frame)
+            self.assertEqual(limit, expected)
+
     async def test_normal_sse_prefix_is_forwarded_without_retry(self):
         class FakeContent:
             def __init__(self, chunks):
@@ -657,6 +678,18 @@ class PersistentEffortCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
             self.assertFalse(service.activate_lock.locked())
+
+    async def test_ambiguous_completion_is_delivered_without_learning_a_fallback(self):
+        for raw in [b'{"type":"response.failed","type":"response.completed"}',
+                    b'{"type":"response.completed","status":"failed","status":"completed"}',
+                    b'{"type":"response.completed","response":{"status":"failed","st\\u0061tus":"completed"}}',
+                    b'{"type":"response.completed","sequence_number":NaN}',
+                    b'{"type":"response.completed","response":{"incomplete_details":{}}}',
+                    b'{"type":"response.completed","error":{}}']:
+            for stream in (True, False):
+                wire = b'data: ' + raw + b'\n\n' if stream else raw
+                with self.subTest(raw=raw, stream=stream):
+                    await self.exercise_fallback(wire, False, stream=stream)
 
     def test_proof_is_bounded_and_ignores_compressed_or_invalid_input(self):
         event = b'data: {"type":"response.completed"}\n\n'
