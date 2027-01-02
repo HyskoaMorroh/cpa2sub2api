@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
+<title id="title">2027-01-02 发布与自动晋级：从提交到线上只读快照</title>
+<desc id="desc">cpa2sub2api 的 60fd576 发布 runtime/config-sync/updater 镜像，cpa-injector 的 v66 过滤器由 584bbf8 修复并发布 filter 镜像；ARM1 的 updater 在真实空闲窗口取得准入后自动晋级，最终 runtime、config-sync 和双臂 filter 均健康。</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8fbff"/><stop offset="1" stop-color="#eaf3ff"/></linearGradient>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#48749e"/></marker>
+  <style>
+    .h1 {font-family:Microsoft YaHei,Noto Sans CJK SC,sans-serif;font-size:26px;font-weight:700;fill:#102a4c}
+    .sub {font-family:Microsoft YaHei,Noto Sans CJK SC,sans-serif;font-size:12px;fill:#526b88}
+    .bt {font-family:Microsoft YaHei,Noto Sans CJK SC,sans-serif;font-size:15px;font-weight:700}
+    .ct {font-family:Microsoft YaHei,Noto Sans CJK SC,sans-serif;font-size:11px}
+    .lt {font-family:Microsoft YaHei,Noto Sans CJK SC,sans-serif;font-size:11.2px}
+    .tm {font-family:Microsoft YaHei,Noto Sans CJK SC,sans-serif;font-size:12px;font-weight:700;fill:#123b63}
+    .n {font-family:Microsoft YaHei,Noto Sans CJK SC,sans-serif;font-size:12px;font-weight:700;fill:#ffffff;text-anchor:middle}
+  </style>
+</defs>
+<rect width="1200" height="900" fill="url(#bg)"/>
+<text class="h1" x="42" y="50">2027-01-02 发布与自动晋级：从提交到线上只读快照</text>
+<text class="sub" x="44" y="76">提交、CI、Docker Hub 摘要、容器 revision 和 health 是彼此独立的证据层；镜像发布不等于已经晋级</text>
+
+<rect x="42" y="98" width="354" height="160" rx="12" fill="#eef8ff" stroke="#9ec7e8" stroke-width="1.5"/>
+<text class="bt" x="62" y="129" fill="#0f4c81">① 代码与 CI</text>
+<text class="ct" x="62" y="156" fill="#214e73">cpa2 60fd576 · push CI 53246692760 全绿</text>
+<text class="ct" x="62" y="177" fill="#214e73">  → 全部 job 成功；370 pass / 9 skip</text>
+<text class="ct" x="62" y="198" fill="#214e73">injector 92b0685 · Generator 53248765009 全绿</text>
+<text class="ct" x="62" y="219" fill="#214e73">e4c2983 初次 core 失败（Pirten 单位用例）</text>
+<text class="ct" x="62" y="240" fill="#214e73">584bbf8 修复 → core 53249865050 全绿</text>
+
+<rect x="424" y="98" width="352" height="160" rx="12" fill="#f3fbf5" stroke="#9bd0aa" stroke-width="1.5"/>
+<text class="bt" x="444" y="129" fill="#166534">② 镜像与下游</text>
+<text class="ct" x="444" y="156" fill="#1f5c37">main c3dd26fe… · config 1d4d297c…</text>
+<text class="ct" x="444" y="177" fill="#1f5c37">updater ebd279dc… · revision 60fd576</text>
+<text class="ct" x="444" y="198" fill="#1f5c37">filter b3a0b615… · source.injector 584bbf8</text>
+<text class="ct" x="444" y="219" fill="#1f5c37">dispatch run 53250168135 全绿</text>
+<text class="ct" x="444" y="240" fill="#1f5c37">filter 发布；build/config-sync 按设计 skipped</text>
+
+<rect x="806" y="98" width="352" height="160" rx="12" fill="#fff8eb" stroke="#e7c37c" stroke-width="1.5"/>
+<text class="bt" x="826" y="129" fill="#8a5200">③ 双臂 filter 更新</text>
+<text class="ct" x="826" y="156" fill="#784a08">ARM1 / ARM2 于 04:55Z 切到 filter v66</text>
+<text class="ct" x="826" y="177" fill="#784a08">injector 584bbf8 · build 04:48:54Z</text>
+<text class="ct" x="826" y="198" fill="#784a08">双臂 healthy；ARM1 active=3、ARM2=0</text>
+<text class="ct" x="826" y="219" fill="#784a08">容器 revision label=60fd576 · filterVersion=66</text>
+<text class="ct" x="826" y="240" fill="#784a08">06:03Z 只读复核；自动更新，不是人工重启</text>
+
+<path d="M 399 178 L 420 178" stroke="#48749e" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 779 178 L 802 178" stroke="#48749e" stroke-width="2" marker-end="url(#arrow)"/>
+
+<text class="bt" x="42" y="292" fill="#123b63">④ ARM1 runtime/config-sync 自动晋级时间线（updater 自身 revision 60fd576）</text>
+
+<rect x="42" y="306" width="1116" height="42" rx="10" fill="#fff" stroke="#c9dcee" stroke-width="1.2"/>
+<circle cx="68" cy="327" r="13" fill="#2f6fa3"/>
+<text class="n" x="68" y="332">1</text>
+<text class="tm" x="92" y="332">05:08:36Z</text>
+<text class="lt" x="210" y="332" fill="#214e73">updater 发现 runtime/config-sync 候选 d9d1e29 → 60fd576；preflight 开始，05:08:49Z 起非阻塞空闲观察</text>
+
+<rect x="42" y="352" width="1116" height="42" rx="10" fill="#f8fff9" stroke="#c4e4cd" stroke-width="1.2"/>
+<circle cx="68" cy="373" r="13" fill="#2d8b55"/>
+<text class="n" x="68" y="378">2</text>
+<text class="tm" x="92" y="378">05:31:36Z</text>
+<text class="lt" x="210" y="378" fill="#1f5c37">77590 次非阻塞探测后取得空闲准入；未占锁等待、未宣布 drain、不阻塞新请求</text>
+
+<rect x="42" y="398" width="1116" height="42" rx="10" fill="#fff" stroke="#c9dcee" stroke-width="1.2"/>
+<circle cx="68" cy="419" r="13" fill="#2f6fa3"/>
+<text class="n" x="68" y="424">3</text>
+<text class="tm" x="92" y="424">05:32:01Z</text>
+<text class="lt" x="210" y="424" fill="#214e73">preflight passed；runtime/config-sync 新容器以 revision 60fd576 启动并健康检查</text>
+
+<rect x="42" y="444" width="1116" height="42" rx="10" fill="#f8fff9" stroke="#c4e4cd" stroke-width="1.2"/>
+<circle cx="68" cy="465" r="13" fill="#2d8b55"/>
+<text class="n" x="68" y="470">4</text>
+<text class="tm" x="92" y="470">05:33:51Z</text>
+<text class="lt" x="210" y="470" fill="#1f5c37">promoted latest successfully；config-sync ready；runtime generation 6792b787…</text>
+
+<rect x="42" y="490" width="1116" height="42" rx="10" fill="#fff8eb" stroke="#ecd29d" stroke-width="1.2"/>
+<circle cx="68" cy="511" r="13" fill="#c07b10"/>
+<text class="n" x="68" y="516">5</text>
+<text class="tm" x="92" y="516">06:03:23Z</text>
+<text class="lt" x="210" y="516" fill="#784a08">最终只读：runtime ready active=4（binary/expected/consumer 96d7d7bb…）；config-sync targets_synced=true；filter v66</text>
+
+<rect x="42" y="554" width="682" height="162" rx="12" fill="#f7f4ff" stroke="#c5b8e8" stroke-width="1.5"/>
+<text class="bt" x="62" y="586" fill="#513a8a">⑤ 最终只读运行事实（2027-01-02T06:03Z）</text>
+<text class="lt" x="62" y="616" fill="#40316a">filter：ARM1/ARM2 v66 healthy；injector 584bbf8；activeRequests 3 / 0</text>
+<text class="lt" x="62" y="640" fill="#40316a">runtime：ready · active=4；binary=expected=consumer 96d7d7bb…</text>
+<text class="lt" x="62" y="664" fill="#40316a">config-sync：ready · targets_synced=true；runtime/config-sync revision 60fd576</text>
+<text class="lt" x="62" y="688" fill="#40316a">04:53–05:21 两轮 324 账号同步期间曾 degraded/短暂超时；05:21:39 自动恢复</text>
+<text class="lt" x="62" y="712" fill="#40316a">05:33:51Z 晋级完成；未停止 updater、未固定版本、未人工 drain</text>
+
+<rect x="742" y="554" width="416" height="162" rx="12" fill="#fff6f3" stroke="#e8b9ac" stroke-width="1.5"/>
+<text class="bt" x="762" y="586" fill="#8a341c">⑥ 保留边界与验证说明</text>
+<text class="lt" x="762" y="614" fill="#6d3a28">Ops 默认 errors 视图排除 business-limited / 429 / 529</text>
+<text class="lt" x="762" y="638" fill="#6d3a28">CPAMP 56 条 optional-writer 警告保留，不放宽严格校验</text>
+<text class="lt" x="762" y="662" fill="#6d3a28">Windows Chrome UI 偶发失败如实记录；生成器 CI 通过</text>
+<text class="lt" x="762" y="686" fill="#6d3a28">本地临时目录需至少 1 GiB headroom；用 D 盘临时目录验收</text>
+<text class="lt" x="762" y="710" fill="#6d3a28">旧函数、旧路径、回滚保护与停止协议保留，不整树覆盖</text>
+
+<rect x="42" y="738" width="1116" height="92" rx="12" fill="#eef8ff" stroke="#9ec7e8" stroke-width="1.5"/>
+<text class="bt" x="62" y="768" fill="#0f4c81">证据链：提交 → CI run → Docker Hub digest/label → VPS 容器 revision → /health 只读快照</text>
+<text class="lt" x="62" y="794" fill="#214e73">上游不固定：构建与部署仍动态解析最新官方源码；提交号、run ID、摘要只作为本次核验回执。</text>
+<text class="lt" x="62" y="816" fill="#214e73">文档提交不触发镜像重建；只有真实空闲窗口和锁内复核通过才晋级，镜像发布不等于线上已运行。</text>
+
+<text class="sub" x="42" y="862">cpa-injector filter v66 / injector 584bbf80892b227d60f4c494c6e64a0f1866ab66 · cpa2sub2api runtime 60fd57665ee5dbedb8c16ba3746e347818bf9942</text>
+<text class="sub" x="42" y="884">2027-01-02 · 自动晋级成功证据：05:31:36Z idle admission → 05:33:51Z promoted latest successfully → 06:03:23Z ready</text>
+</svg>

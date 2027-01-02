@@ -7952,6 +7952,7 @@ python -B -m unittest discover -s tests -t . -q
 git diff --check
 </code></pre>
 <p>定向图片/完成证据 56 项、CPAMP 管理回退 15 项、动态契约/CPAMP/CPA group fields 38 项通过；完整回归 <b>370 项通过、9 项环境跳过、0 失败</b>。用最新完整源码归档调用 <code>derive</code> 三系统均成功：Sub2API <code>native_openai_response_mapping.verified=True</code>、CPA <code>model_prefix.verified=True</code> 且含动态 provider group fields、CPAMP yaml_transport 为 <code>/config.yaml</code> + <code>application/yaml</code>。</p>
+<figure style="margin:16px 0"><img src="images/runtime-promotion-final-20270102.svg" style="width:100%;height:auto" alt="2027-01-02 发布与自动晋级时间线：cpa2sub2api 60fd576、cpa-injector v66/filter 584bbf8、Docker Hub 镜像摘要、双臂 filter 更新、ARM1 updater 取得空闲准入及 runtime/config-sync 自动晋级到 60fd576，最终 health ready"><figcaption>图 76-2：本次新增的发布与自动晋级时间线。代码与 CI、Docker Hub 摘要、双臂 filter v66 更新、ARM1 updater 在 05:31:36Z 取得空闲准入并于 05:33:51Z 完成 runtime/config-sync 晋级，全部对齐到 06:03Z 只读健康快照；同时记录同步期间短暂 degraded 的自动恢复及保留边界。</figcaption></figure>
 <h4>边界、回滚与发布</h4>
 <ul>
 <li><b>边界：</b>Ops 列表仍用默认 <code>errors</code> 视图（不请求 <code>view=all</code>，有意排除 business-limited/429/529）；runtime 不读 Ops 专属字段。CPAMP 回退显式 8.2+ 永不回退 v0；基址仅剥离精确后缀。跨系统零版本差异不被宣称，Cpa2/CPAMP 可选 writer 警告保留由活跃文档严格校验处理。</li>
@@ -7959,6 +7960,6 @@ git diff --check
 <li><b>回滚：</b>每项源码/严格校验可独立回退；旧直接形状、旧注释、分组读回、operator 归属、原始配置哈希、同源重定向、additive scope 和受保护发布 tag 逻辑保留。旧工作区不整树覆盖，旧草稿/workflow/缓存不复用。</li>
 <li><b>发布事实：</b><code>60fd576…</code> push CI run <code>53246692760</code> 全绿（2027-01-02T04:20:47Z）；Docker Hub main <code>sha256:c3dd26fe…</code>、config-sync <code>sha256:1d4d297c…</code>、updater <code>sha256:ebd279dc…</code>，revision 均 <code>60fd576…</code>（main/config-sync source labels：CPA <code>96d7d7bb…</code>、CPAMP <code>0af1e8f4…</code>、Sub2API <code>3fee6b9a…</code>；updater 无 source.* labels）。cpa-injector <code>584bbf8…</code> core CI <code>53249865050</code> 全绿并 dispatch；cpa2 run <code>53250168135</code> 全绿，filter 索引 <code>sha256:b3a0b615…</code>、source.injector <code>584bbf8…</code>（created 04:50:06Z）。截至 2027-01-02T06:03Z 双臂 filter v66 healthy；ARM1 runtime <code>ready</code>（binary/expected/consumer <code>96d7d7bb…</code>，activeRequests=4），config-sync <code>ready</code> targets_synced=true；runtime/config-sync 已由 updater 在 05:31:36Z 经 77590 次非阻塞探测取得空闲准入后，于 05:33:51Z 自动晋级到 revision <code>60fd576…</code> 并 healthy，updater 未停止、未固定。完整时间线和同步期间短暂 degraded 的恢复事实见<a href="旧工作区修复与最新上游动态契约-20270102.md">主题记录</a>。</li>
 </ul>
-<p>相关：<a href="旧工作区修复与最新上游动态契约-20270102.md">旧工作区修复与最新上游动态契约（主题）</a> · <a href="images/legacy-repair-latest-contract-20270102.svg">图 76-1 原图</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS</a>。</p>
+<p>相关：<a href="旧工作区修复与最新上游动态契约-20270102.md">旧工作区修复与最新上游动态契约（主题）</a> · <a href="images/legacy-repair-latest-contract-20270102.svg">图 76-1 原图</a> · <a href="images/runtime-promotion-final-20270102.svg">图 76-2 原图</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS</a>。</p>
 </section>
 </body></html>
