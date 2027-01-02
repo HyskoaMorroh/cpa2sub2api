@@ -7912,4 +7912,53 @@ git diff --check
 </ul>
 <p>相关：<a href="权限范围分组与跨项目闭环-20270102.md">权限范围分组与跨项目闭环（主题）</a> · <a href="images/additive-scope-groups-20270102.svg">图 75-1 原图</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS</a>。</p>
 </section>
+<section id="legacy-repair-contracts-20270102" style="width:min(94%,1150px);margin:28px auto;overflow-wrap:anywhere">
+<style>#legacy-repair-contracts-20270102 pre, #legacy-repair-contracts-20270102 pre code { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+<h3>76. 2027-01-02 · 旧工作区修复与最新上游动态契约</h3>
+<div class="note"><b>状态：</b>已完成并核验（截至 2027-01-02T05:22Z）：代码 <code>60fd576…</code> 的 push CI <code>53246692760</code> 全绿，完整回归 370 通过/9 环境跳过/0 失败；main/config-sync/updater 已发布且 revision 均为 <code>60fd576…</code>。cpa-injector 最终 filter 提交 <code>584bbf8…</code> 的 core CI <code>53249865050</code> 和 dispatch 成功；cpa2 dispatch run <code>53250168135</code> 全绿，filter 索引 <code>sha256:b3a0b615…</code>（source.injector <code>584bbf8…</code>）已发布，ARM1/ARM2 filter 均 v66 healthy。ARM1 runtime/config-sync 仍为 <code>d9d1e29…</code>，runtime <code>/health=ready</code>（binary/expected/consumer <code>96d7d7bb…</code>）；updater <code>60fd576…</code> 未停止、未固定、未晋级，仍在非阻塞空闲窗口等待。</div>
+<p>本轮以干净 release 树为基线，审计旧 <code>feat/drain-intent</code> 工作区和三个最新官方上游。旧工作区领先的五个提交已进入 release，不以整树覆盖；只抽取旧 runtime/测试里真正未合并、仍正确的六项行为，并修复最新 CPA/Sub2API/CPAMP 源码形状变化导致的动态契约失败。对应主题为 <a href="旧工作区修复与最新上游动态契约-20270102.md">旧工作区修复与最新上游动态契约</a>。</p>
+<div class="ok"><b>结论：</b>代码提交 <code>60fd57665ee5dbedb8c16ba3746e347818bf9942</code>；完整回归 <b>370 项通过、9 项环境跳过、0 失败</b>（189.275 秒，Python 3.14.7 + Windows）。以最新完整 Git archive 文本实际调用 <code>derive</code>，Sub2API、CPA、CPAMP 三系统全部成功。旧 Ops 专用字段/加载器不进入 runtime；CPAMP 8.2+ 管理接口不盲目回退 v0；源码新形状无法证明时失败关闭，不固定上游提交。</div>
+<h4>一、旧工作区未合并修复（只抽取适用行为）</h4>
+<ul>
+<li><b>严格单图上限：</b>识别 <code>must be under/below/less than</code> 严格不等式；高精度 Decimal 换算；严格上限且重试尺寸恰等于整数限制时减 1 字节；SSE 预探测与普通重试体都走严格 <code>for_retry</code> 语义。</li>
+<li><b>provider 拒绝优先：</b>普通 CPA 响应信封的 401/402/403/429、<code>payment_required</code>、<code>permission_error</code>、<code>subscription_error</code>、<code>status/code/type/reason</code> 等先于图片上限否决重放；合计/整批、每 N 秒/N 请求、已解除、示例、ignored/exempt、payment/余额等范围歧义不重放。</li>
+<li><b>歧义完成证据：</b><code>_FallbackCompletion._inspect</code> 用 <code>_replay_json</code> 拒绝重复 key/NaN；<code>error:{} </code>、<code>incomplete_details:{}</code> 用 <code>is not None</code> 区分存在与否，避免误学 persistent fallback。</li>
+<li><b>死代码清理：</b>旧补丁的 <code>_ops_rejection_codes</code>/<code>_OPS_REJECTION_CODES</code>/OPS policy 文件加载器没有生产链，且 <code>is_business_limited</code>、<code>upstream_status_code</code>、<code>upstream_error_code</code> 是 Sub2API Ops 日志/详情字段，不是本 runtime 面对的 CLIProxyAPI 响应信封。故不合并该依赖；这不是弱化 filter 的 Ops 来源契约。旧 workflow 缺少新增测试、旧 DeepLX 草稿、缓存和未跟踪副本不纳入。</li>
+</ul>
+<h4>二、最新上游动态契约</h4>
+<ul>
+<li><b>CPA 目录：</b><code>staticModelsJSON</code> 泛型嵌入 <code>CodexPlans</code>；解析器同时读取 <code>model_definitions.go</code> 与 <code>sdk/cliproxy/modelcatalog/codex.go</code>，按字段名/JSON 标签绑定，支持显式旧形状，拒绝缺源/未知嵌入/重复/畸形标签；runtime builtins 不计入内嵌目录。改名标签回归不依赖 <code>codex-*</code> 前缀。</li>
+<li><b>CPA 前缀/流改写：</b>前缀算法已迁到 <code>publication/routes.go</code> 的导出 <code>ApplyModelPrefixes</code>，动态定位并通过语义/参数/源 ID 保留证明；流式包装新增 <code>time.Time{}</code> 参数后仍核对 rewriter、chunk、finish 标记。</li>
+<li><b>CPA V8 组字段：</b>从 <code>IsAllowedV8GroupField</code> 动态解析 vertex:stream-function-call-arguments、gemini/interactions:allow-vertex-signatures、codex:disable-image-generation；<code>validate_document</code> 按 provider/legacy key 类型校验，<code>normalize_document</code> 继承组默认并保留 key false/0 覆盖、null 继承上游语义。</li>
+<li><b>Sub2API 普通非流式映射：</b>最新调用经 <code>handleNonStreamingResponseWithOptions</code> 包装。解析器验证单 return、参数位置、helper/options 声明、options 字面量只含已声明字段、唯一 <code>if originalModel != mappedModel</code> 和参数 <code>(body, mappedModel, originalModel)</code>；options 不得进入替换条件或提前返回绕过，旧直接调用仍支持。</li>
+<li><b>CPAMP YAML 传输与编辑器：</b>从 <code>v8FirstPut</code>/<code>runV8WithFallback</code> 本地包装器证明 v8/v0 同一端点、同一内容、<code>application/yaml</code>、唯一读写对；编辑器支持最新“解析→errors 检查→doc.toString→返回变量”与旧“无改动返回原文本”形状，计算但未返回序列化结果失败关闭。</li>
+<li><b>CPAMP 管理回退与基址：</b>404/405 时只读 <code>X-CPA-Version</code>：缺失/不可解析/&lt;8.2 才回退 <code>/v0/management</code>；显式 8.2+ 不回退；<code>X-Server-Version</code> 不算 CPA 版本。错误头只保留有界 x-cpa-version/x-server-version/retry-after；错误消息与 URL 凭据脱敏；基址只剥离精确 management 后缀。版本解析按 Go Atoi 语义，已用 39 组输入与服务端逻辑差分。</li>
+</ul>
+<h4>三、CPAMP 最新供应商写路径</h4>
+<ul>
+<li>最新 <code>providers.ts</code> 改用 <code>saveNativeFamilyV8First</code>/create/update 的参数对象（section/family/serialize/knownFields）与 <code>saveOpenAIProviders</code> 方法；旧解析器只扫直接 <code>.put</code>，已失败。现动态发现低层写函数，核对 helper 解构、serializer 调用、v0 使用 section、v8 使用 family 后才建立 provider relation。</li>
+<li>支持基 serializer 包装：精确参数转发到已证明基 serializer 后只允许删除已知字段；新增字段、改写参数、未知 delete 失败关闭；局部 payload 通过源内已声明 helper 返回时才采信。修复新注释撇号造成字符串屏蔽错位的问题，并支持 <code>vitest/config</code>、条件 spread alias 与 JS 字面正则。</li>
+<li>完整源仅进入配置相关源码闭包（143 个 web 文件、约 3.4MB），测试/Go/未导入 locale 不参与；闭包无法解析时回退完整生产集。<code>openAIKeyEntries.ts</code> 为可选动态源；身份别名来自 <code>providerKeyIdentity</code> 源。</li>
+<li>最新完整 derive 得到 7 个实际有写路径的 provider section（<code>meta-api-key</code> 当前只有读取，不虚构 writer）；OpenAI 兼容有嵌套 <code>api-key-entries</code> writer，各 provider 模型数组 writer 均链接。<code>validate_against_cpa</code> 仍将 CPAMP 可选写入能力与 CPA legacy 派生路径差异列为 56 条 <code>possible_writer_issues</code> 警告（旧 bundled CPAMP 对同一 CPA 已有 47 条同类警告），不放宽 <code>validate_document</code>，三系统 derive 均成功。</li>
+</ul>
+<figure style="margin:16px 0"><img src="images/legacy-repair-latest-contract-20270102.svg" style="width:100%;height:auto" alt="旧工作区修复与最新上游动态契约：严格图片上限、provider 拒绝和歧义完成证据；CPA CodexPlans 与 V8 组字段、Sub2API options wrapper、CPAMP 写入包装器及管理回退版本门；未知或歧义形状失败关闭"><figcaption>图 76-1：旧工作区只抽取可证明的 runtime 行为；最新 CPA/Sub2API/CPAMP 契约逐项从官方源码证明，未知形状失败关闭。</figcaption></figure>
+<h4>验证命令与结果</h4>
+<pre><code>cd D:\Documents\deepseek-harness\default-workspace\release-cpa2sub2api-admission
+python -B -m unittest tests.test_image_normalize tests.test_official_runtime_request_errors -q
+python -B -m unittest tests.test_tool_cpa_management_api -q
+python -B -m unittest tests.test_dynamic_source_contract tests.test_cpamp_contract tests.test_cpa_group_fields -q
+python -B -m unittest discover -s tests -t . -q
+# Ran 370 tests ... OK (skipped=9)
+git diff --check
+</code></pre>
+<p>定向图片/完成证据 56 项、CPAMP 管理回退 15 项、动态契约/CPAMP/CPA group fields 38 项通过；完整回归 <b>370 项通过、9 项环境跳过、0 失败</b>。用最新完整源码归档调用 <code>derive</code> 三系统均成功：Sub2API <code>native_openai_response_mapping.verified=True</code>、CPA <code>model_prefix.verified=True</code> 且含动态 provider group fields、CPAMP yaml_transport 为 <code>/config.yaml</code> + <code>application/yaml</code>。</p>
+<h4>边界、回滚与发布</h4>
+<ul>
+<li><b>边界：</b>Ops 列表仍用默认 <code>errors</code> 视图（不请求 <code>view=all</code>，有意排除 business-limited/429/529）；runtime 不读 Ops 专属字段。CPAMP 回退显式 8.2+ 永不回退 v0；基址仅剥离精确后缀。跨系统零版本差异不被宣称，Cpa2/CPAMP 可选 writer 警告保留由活跃文档严格校验处理。</li>
+<li><b>不固定上游：</b>CPA <code>96d7d7bb…</code>、Sub2API <code>3fee6b9a…</code>、CPAMP <code>0af1e8f45…</code>（v2.0.4）仅作本次核验回执；构建和同步仍解析 GitHub 最新 ref，失败关闭。</li>
+<li><b>回滚：</b>每项源码/严格校验可独立回退；旧直接形状、旧注释、分组读回、operator 归属、原始配置哈希、同源重定向、additive scope 和受保护发布 tag 逻辑保留。旧工作区不整树覆盖，旧草稿/workflow/缓存不复用。</li>
+<li><b>发布事实：</b><code>60fd576…</code> push CI run <code>53246692760</code> 全绿（2027-01-02T04:20:47Z）；Docker Hub main <code>sha256:c3dd26fe…</code>、config-sync <code>sha256:1d4d297c…</code>、updater <code>sha256:ebd279dc…</code>，revision 均 <code>60fd576…</code>（main/config-sync source labels：CPA <code>96d7d7bb…</code>、CPAMP <code>0af1e8f4…</code>、Sub2API <code>3fee6b9a…</code>；updater 无 source.* labels）。cpa-injector <code>584bbf8…</code> core CI <code>53249865050</code> 全绿并 dispatch；cpa2 run <code>53250168135</code> 全绿，filter 索引 <code>sha256:b3a0b615…</code>、source.injector <code>584bbf8…</code>（created 04:50:06Z）。截至 2027-01-02T05:22Z 双臂 filter v66 healthy；ARM1 runtime <code>ready</code>（binary/expected/consumer <code>96d7d7bb…</code>，activeRequests=3），config-sync <code>ready</code> targets_synced=true；runtime/config-sync 容器 revision <code>d9d1e29…</code>，updater <code>60fd576…</code> 仍在空闲窗口等待，尚未晋级。完整时间线和同步期间短暂 degraded 的恢复事实见<a href="旧工作区修复与最新上游动态契约-20270102.md">主题记录</a>。</li>
+</ul>
+<p>相关：<a href="旧工作区修复与最新上游动态契约-20270102.md">旧工作区修复与最新上游动态契约（主题）</a> · <a href="images/legacy-repair-latest-contract-20270102.svg">图 76-1 原图</a> · <a href="dynamic-source-contracts.md">动态源码兼容复核</a> · <a href="../README.md">README</a> · <a href="../AGENTS.md">AGENTS</a>。</p>
+</section>
 </body></html>

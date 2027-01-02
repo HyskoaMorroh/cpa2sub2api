@@ -174,3 +174,16 @@ Pirten `1.17.0` 将 `contextLimitError` 从字面量改为由 `contextLimit.sour
 - 同名目标组若状态非 active、平台不符、非 exclusive 或描述 marker 不符，预演给出 `scope_group_mismatch`/`not_active`/`platform_mismatch` 并阻止写入；建组后、绑定前重新分页读回，写入后与删除前继续做分组终检。
 - 现有 API Key 不自动迁移：只读核对期间为 29 把 Key、28 把绑定基础组。新 scope 组可由管理员按需绑定；已有基础组访问不被拆走。单元覆盖见 `tests/test_group_readback.py::ScopedGroups`；全量 **323 项通过、9 项环境跳过**。
 - 证据：[权限范围分组与跨项目闭环](权限范围分组与跨项目闭环-20270102.md) · [教程第 75 节](VPS全链路部署与故障排查-20261209.html#scope-groups-closure-20270102)。
+
+## 2027-01-02 旧工作区修复与最新上游契约（60fd576）
+
+- 旧 `feat/drain-intent` 工作区中确未进入 release 的 runtime 行为已合并：严格单图上限（Decimal、严格不等式减 1 字节）、支付/权限等 provider 拒绝优先、合计/按时间等范围歧义不重放、重复 key/NaN/空 error 对象的完成证据不被误学。旧 Ops 专用拒绝码加载器与 Ops 字段不进入 runtime，因为其没有生产链且不是 CLIProxyAPI 回应字段。
+- CPA 最新源码：`staticModelsJSON` 泛型嵌入 `CodexPlans` 时同时读取 `sdk/cliproxy/modelcatalog/codex.go`，按 JSON 标签构建目录；前缀函数迁移到 `sdk/cliproxy/modelcatalog/publication/routes.go` 的 `ApplyModelPrefixes`；流式强制响应映射支持新增的 `time.Time{}` 参数包装后核对 rewriter/chunk/finish；V8 provider group fields 从 `IsAllowedV8GroupField` 动态导出并在验证/归一化中继承（key false/0 覆盖、null 继承上游语义）。
+- Sub2API 最新非流式响应已经改为 options wrapper；解析器只接受单 return 转发、源内 helper/options 声明完整、options 字面量字段已声明、替换调用位于唯一 `originalModel != mappedModel` 条件且参数顺序正确；options 不得门控替换或提前返回。旧直接调用仍兼容。
+- CPAMP 最新 YAML 写入经 `runV8WithFallback`/`v8FirstPut` 包装；传输契约核对两个分支端点、内容、`application/yaml` 及唯一读写对。编辑器支持最新“解析→错误检查→`doc.toString()`→返回变量”形状并兼容旧返回原文形状，未返回序列化结果时失败关闭。
+- CPAMP 最新 `providers.ts` 改由参数对象 helper 和 `saveOpenAIProviders` 方法写 provider。解析器动态发现低层写函数，核对 section/family/serialize 解构、v0/v8 写调用链、唯一 section/serializer 绑定、包装 serializer 的纯删除、源内已知 helper 返回本地 payload；并修复注释撇号导致字符串屏蔽错位的问题。CPAMP 完整源过滤为配置相关源码闭包（143 个文件，约 3.4MB）；闭包无法证明时回退完整生产集。`openAIKeyEntries.ts` 为新增可选来源。
+- CPAMP 管理回退：只读 `X-CPA-Version`，缺失/不可解析/<8.2 且 404/405 才回退 v0；显式 8.2+ 不回退；`X-Server-Version` 不算 CPA 版本；错误响应头有界保留、URL 凭据脱敏；基址只剥离精确 `/v8/management` 或 `/v0/management` 后缀。
+- 完整 Git archive 实证三个 `derive` 均成功：Sub2API `native_openai_response_mapping.verified=True`；CPA `model_prefix.verified=True` 含动态 provider group fields；CPAMP YAML transport 为 `/config.yaml` + `application/yaml`，识别 7 个实际写 provider section、OpenAI 嵌套 key writer 和各 provider 的 model writers。`meta-api-key` 在当前上游只有读取，不虚构 save writer。
+- CPAMP `validate_against_cpa` 仍返回 56 条 `possible_writer_issues` 警告：12 条布局别名差异、43 条 CPAMP 新版模型/嵌套 writer 字段不在 CPA legacy 派生路径、1 条 `test-model`；这些属于可选 UI 写入能力差异，沿用原设计的警告语义，不放宽 `validate_document`，也不影响三系统 `derive` 通过。旧 bundled CPAMP 契约对同一最新 CPA 本来即有 47 条同类警告，本轮的源码闭包/解析修复没有把警告伪装成已消失。
+- 完整 cpa2 回归 **370 项通过、9 项环境跳过、0 失败**（189.275 秒）；代码提交 `60fd57665ee5dbedb8c16ba3746e347818bf9942`。
+- 证据：[旧工作区修复与最新上游动态契约](旧工作区修复与最新上游动态契约-20270102.md) · [教程第 76 节](VPS全链路部署与故障排查-20261209.html#legacy-repair-contracts-20270102)。- 最终发布回执（2027-01-02T05:22Z）：cpa2 push run `53246692760` 与 dispatch run `53250168135` 均全绿，`swhesong/cpa2sub2api-filter:latest` 索引 `sha256:b3a0b615…`（source.injector `584bbf8…`）；ARM1/ARM2 filter 均 v66 healthy，ARM1 runtime `ready`，updater 尚未晋级且仍在非阻塞空闲窗口观察。细节见主题与教程第 76 节。

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
+<title id="title">cpa2sub2api 旧工作区修复与最新上游动态契约闭环</title>
+<desc id="desc">从旧工作区只抽取未进入发布树的图片与完成证据修复；以最新官方源码推导 CPA 模型目录与 V8 组字段、Sub2API 响应映射包装器、CPAMP YAML 写入包装器和管理回退版本门，未知变化失败关闭。</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8fbff"/><stop offset="1" stop-color="#eaf3ff"/></linearGradient>
+</defs>
+<rect width="1200" height="900" fill="url(#bg)"/>
+<text x="42" y="50" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="26" font-weight="700" fill="#102a4c">cpa2sub2api：旧工作区修复与最新上游动态契约</text>
+<text x="44" y="76" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="12" fill="#526b88">2027-01-02 · 只整合有证据的正向增量；源码形状变化失败关闭，提交号只作回执</text>
+
+<rect x="42" y="102" width="1116" height="112" rx="12" fill="#f0f8ff" stroke="#9dc4e4" stroke-width="1.5"/>
+<text x="62" y="132" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="700" fill="#0e4b7a">输入边界：旧 feat/drain-intent 工作区只作修复证据，发布树才是基线</text>
+<text x="62" y="160" font-size="11.5" fill="#214e73">旧工作区领先的五个旧提交已经在 release 中按其他提交整合；不整树覆盖、不复制旧 workflow、旧草稿、缓存或运行产物。</text>
+<text x="62" y="183" font-size="11.5" fill="#214e73">只抽取 runtime 与测试中确实未进入 release 的六个回归能力；只属于 Sub2API Ops 内部结果的拒绝字段不冒充 CPA 响应信封。</text>
+<text x="62" y="203" font-size="11.5" fill="#214e73">发布代码、测试、说明和教程分别提交；代码推送触发镜像，纯文档提交不触发重建。</text>
+
+<rect x="42" y="242" width="540" height="248" rx="12" fill="#fff8f4" stroke="#efc5b4" stroke-width="1.5"/>
+<text x="62" y="272" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="16" font-weight="700" fill="#8a341c">A · 旧工作区未合并修复：图片重放与完成证据</text>
+<text x="62" y="300" font-size="11.5" fill="#6d3a28">严格单图上限：under / below / less than 按严格不等式；高精度 Decimal 换算；</text>
+<text x="62" y="323" font-size="11.5" fill="#6d3a28">重试体恰等于严格上限时减 1 字节；SSE 预探测与重试路径一致。</text>
+<text x="62" y="351" font-size="11.5" fill="#6d3a28">provider denial 否决重放：402、payment_required、permission_error、</text>
+<text x="62" y="374" font-size="11.5" fill="#6d3a28">subscription_error、status/code/type/reason 等响应信封证据优先。</text>
+<text x="62" y="402" font-size="11.5" fill="#6d3a28">歧义范围不重试：合计/整批、每 N 秒/N 请求、已解除、示例、ignored 等。</text>
+<text x="62" y="430" font-size="11.5" fill="#6d3a28">完成证据只读取唯一 key 的 JSON：重复 key / NaN 拒绝学习；</text>
+<text x="62" y="453" font-size="11.5" fill="#6d3a28">error:{}、incomplete_details:{} 的“存在”不当作空对象而误学限额。</text>
+
+<rect x="618" y="242" width="540" height="248" rx="12" fill="#f3fbf5" stroke="#9bd0aa" stroke-width="1.5"/>
+<text x="638" y="272" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="16" font-weight="700" fill="#166534">B · 最新 CLIProxyAPI：动态契约不再失效</text>
+<text x="638" y="300" font-size="11.5" fill="#1f5c37">模型目录：staticModelsJSON 泛型嵌入 CodexPlans；从选中源码解析</text>
+<text x="638" y="323" font-size="11.5" fill="#1f5c37">字段的 JSON 标签与 builtins 边界；缺来源或未知嵌入失败关闭。</text>
+<text x="638" y="351" font-size="11.5" fill="#1f5c37">V8 provider group fields：从 IsAllowedV8GroupField 动态推导</text>
+<text x="638" y="374" font-size="11.5" fill="#1f5c37">vertex / gemini / interactions / codex 的组级默认可继承字段；</text>
+<text x="638" y="402" font-size="11.5" fill="#1f5c37">验证时按 provider 放行，归一化时继承到每个 key，key 显式值优先。</text>
+<text x="638" y="430" font-size="11.5" fill="#1f5c37">共享字段与 provider 专属字段分开证明；未知 provider/字段不静默丢弃。</text>
+<text x="638" y="453" font-size="11.5" fill="#1f5c37">源码移动按角色校验，补全函数/文件后仍以动态引用构建。</text>
+
+<rect x="42" y="518" width="360" height="210" rx="12" fill="#fff" stroke="#b9cde0" stroke-width="1.5"/>
+<text x="62" y="548" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="700" fill="#123b63">C · Sub2API 响应映射</text>
+<text x="62" y="577" font-size="11.5" fill="#2c4861">普通非流式响应经同名 ...WithOptions</text>
+<text x="62" y="600" font-size="11.5" fill="#2c4861">包装器调用 replaceModelInResponseBody。</text>
+<text x="62" y="628" font-size="11.5" fill="#2c4861">只证明单层、固定参数、无改变</text>
+<text x="62" y="651" font-size="11.5" fill="#2c4861">替换语义的额外分支；否则失败关闭。</text>
+<text x="62" y="679" font-size="11.5" fill="#2c4861">保留原生 auth/passthrough 语义检查。</text>
+<text x="62" y="703" font-size="11.5" fill="#2c4861">不靠版本号或名称猜测。</text>
+
+<rect x="420" y="518" width="360" height="210" rx="12" fill="#fff" stroke="#b9cde0" stroke-width="1.5"/>
+<text x="440" y="548" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="700" fill="#123b63">D · CPAMP YAML 传输</text>
+<text x="440" y="577" font-size="11.5" fill="#2c4861">解析 v8FirstPut / runV8WithFallback 等</text>
+<text x="440" y="600" font-size="11.5" fill="#2c4861">本地包装器的真实 PUT 目标与内容。</text>
+<text x="440" y="628" font-size="11.5" fill="#2c4861">只有唯一写入/读回对才通过：</text>
+<text x="440" y="651" font-size="11.5" fill="#2c4861">同一端点、application/yaml、同一内容。</text>
+<text x="440" y="679" font-size="11.5" fill="#2c4861">未知包装、多个候选、改写内容</text>
+<text x="440" y="703" font-size="11.5" fill="#2c4861">或跨端点一律失败关闭。</text>
+
+<rect x="798" y="518" width="360" height="210" rx="12" fill="#fff" stroke="#b9cde0" stroke-width="1.5"/>
+<text x="818" y="548" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="700" fill="#123b63">E · CPAMP 管理回退版本门</text>
+<text x="818" y="577" font-size="11.5" fill="#2c4861">404/405 时看 X-CPA-Version：</text>
+<text x="818" y="600" font-size="11.5" fill="#2c4861">缺失/不可解析/&lt;8.2 才回退 v0；</text>
+<text x="818" y="628" font-size="11.5" fill="#2c4861">显式 8.2+ 失败且不二次请求。</text>
+<text x="818" y="651" font-size="11.5" fill="#2c4861">X-Server-Version 不是 CPA 版本。</text>
+<text x="818" y="679" font-size="11.5" fill="#2c4861">仅剥离精确 /v8/management 或</text>
+<text x="818" y="703" font-size="11.5" fill="#2c4861">/v0/management；错误头有界且脱敏。</text>
+
+<rect x="42" y="752" width="1116" height="62" rx="12" fill="#f7f4ff" stroke="#c5b8e8" stroke-width="1.5"/>
+<text x="62" y="779" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="14" font-weight="700" fill="#513a8a">验证与发布闭环</text>
+<text x="62" y="801" font-size="11.5" fill="#40316a">定向测试 + 完整 unittest；以最新官方 Git archive 文本实际调用 derive，不读取生产配置；CI → Docker Hub 摘要/labels → VPS 只读核对运行 revision/health/updater。</text>
+
+<rect x="42" y="832" width="1116" height="46" rx="12" fill="#fff5f2" stroke="#e8b9ac" stroke-width="1.5"/>
+<text x="62" y="860" font-size="11.5" fill="#7a3525">边界：Sub2API Ops 默认 errors 视图仍有意排除 business-limited / 429 / 529；不把 Ops 专属字段当 CPA 响应证据，不请求 view=all 冒充完整限流观测。</text>
+</svg>
